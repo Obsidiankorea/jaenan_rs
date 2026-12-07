@@ -159,7 +159,7 @@ mod t {
     async fn cloud_get_() {
         let d = std::env::temp_dir().join("jaenan_sample_t");
         let _ = std::fs::remove_dir_all(&d);
-        unsafe { std::env::set_var("JAENAN_HOME", &d) };
+        crate::home::set_test_root(Some(d.clone()));
         let f = "snow_202602241500.json.gz";
         assert!(super::ensure(f).await.unwrap().is_some());
         assert!(super::ensure(f).await.unwrap().is_none()); // 두 번째는 받지 않는다

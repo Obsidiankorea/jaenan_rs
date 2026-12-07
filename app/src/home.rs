@@ -7,13 +7,29 @@
 use serde_json::{Map, Value};
 use std::path::PathBuf;
 
+#[cfg(test)]
+thread_local! {
+    /// 시험 하나만의 앱 폴더 — 환경변수(JAENAN_HOME)는 같이 도는 시험이 모두 보아서(samples 시험이 엉뚱한 폴더를 읽었다) 시험은 이것을 쓴다
+    static TEST_ROOT: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// 이 시험 스레드에서만 앱 폴더를 바꾼다(None = 되돌림)
+#[cfg(test)]
+pub fn set_test_root(p: Option<PathBuf>) {
+    TEST_ROOT.with(|r| *r.borrow_mut() = p);
+}
+
 pub fn root() -> PathBuf {
+    #[cfg(test)]
+    if let Some(p) = TEST_ROOT.with(|r| r.borrow().clone()) {
+        return p;
+    }
     if let Ok(h) = std::env::var("JAENAN_HOME") {
         return PathBuf::from(h);
     }
     if cfg!(debug_assertions) || cfg!(test) {
         // app → 저장소 뿌리(시험은 --release 로 돌아도 — CI)
-        // canonicalize 는 윈도에서 \\?\ 를 붙여 화면 · 한글에 그대로 나간다 — 부모 둘만 올라간다
+        // canonicalize 는 윈도에서 \\?\ 를 붙여 화면 · 한글에 그대로 나간다 — 부모 하나만 올라간다
         return std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .ancestors()
             .nth(1)

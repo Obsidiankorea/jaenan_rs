@@ -114,7 +114,7 @@ mod tests {
             .join(rel);
         std::fs::create_dir_all(d.join(rel).parent().unwrap()).unwrap();
         std::fs::copy(&src, d.join(rel)).unwrap();
-        unsafe { std::env::set_var("JAENAN_HOME", &d) };
+        crate::home::set_test_root(Some(d.clone()));
         assert_eq!(super::list("meeting")[0]["custom"], false);
         let (my, made) = super::ensure("meeting").unwrap();
         assert!(made && my.starts_with(d.join("내 서식")));
@@ -125,7 +125,7 @@ mod tests {
         assert!(super::reset("meeting").unwrap().is_some());
         assert_eq!(jaenan_reports::tpl(&d, rel), d.join(rel));
         assert_eq!(super::list("kakao"), serde_json::json!([]));
-        unsafe { std::env::remove_var("JAENAN_HOME") };
+        crate::home::set_test_root(None);
         let _ = std::fs::remove_dir_all(&d);
     }
 }
