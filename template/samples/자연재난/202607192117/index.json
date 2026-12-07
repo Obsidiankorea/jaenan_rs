@@ -1,0 +1,2634 @@
+{
+"00a1abe46a0d209df719": {
+"bytes": 16723,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "00a1abe46a0d209df719.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190550"
+},
+"00d89d165586ae19acbd": {
+"bytes": 22488,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "00d89d165586ae19acbd.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180620"
+},
+"0119b2f8b9089f52443e": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "0119b2f8b9089f52443e.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191210"
+},
+"019cdb4a766fc92b2ff6": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "019cdb4a766fc92b2ff6.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191040"
+},
+"01f79d68d2ca4f0d50ba": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "01f79d68d2ca4f0d50ba.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191010"
+},
+"027181fd8bf60e7a65d4": {
+"bytes": 20954,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "027181fd8bf60e7a65d4.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180400"
+},
+"0295a45651b3e649bdb1": {
+"bytes": 21363,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "0295a45651b3e649bdb1.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191920"
+},
+"0297f26561fedae6492f": {
+"bytes": 13523,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "0297f26561fedae6492f.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180940"
+},
+"02e171bc9d9fbb57ecf1": {
+"bytes": 13203,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "02e171bc9d9fbb57ecf1.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181500"
+},
+"0311125da505062557be": {
+"bytes": 22488,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "0311125da505062557be.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180610"
+},
+"0378a49920c02bbcf66f": {
+"bytes": 23443,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "0378a49920c02bbcf66f.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190330"
+},
+"03c9cd96a1f528f28191": {
+"bytes": 23763,
+"ctype": "image/png",
+"enc": null,
+"file": "03c9cd96a1f528f28191.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ03/cgi/dfs/nph-dfs_shrt_ana_5d?acc=3&auto_man=m&color=E&data0=GEMD&data1=R06&dtm=H0&effect=NTL&interval=1&map=G1&mask=M&mode=I&move=1&overlay=S&rand=1412&size=600&tm_ef=202607210600&tm_fc=202607191100&zoom_level=2&zoom_rate=2&zoom_x=6600000&zoom_y=1700000"
+},
+"03ef681c2151ba88234b": {
+"bytes": 96697,
+"ctype": "text/plain; charset=UTF-8",
+"enc": "UTF-8",
+"file": "03ef681c2151ba88234b.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/cgi-bin/url/nph-aws2_min?disp=0&help=0&stn=0&tm2=202607192117"
+},
+"04bd0adf65afd5103fcb": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "04bd0adf65afd5103fcb.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191000"
+},
+"04ef93b6796cf2ef7c43": {
+"bytes": 58401,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "04ef93b6796cf2ef7c43.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/awsh.php?help=0&tm=202607191900&var=RN"
+},
+"057ea79b55457ec5c28e": {
+"bytes": 96697,
+"ctype": "text/plain; charset=UTF-8",
+"enc": "UTF-8",
+"file": "057ea79b55457ec5c28e.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/cgi-bin/url/nph-aws2_min?disp=0&help=0&stn=0&tm2=202607192105"
+},
+"0703a73e89471328895b": {
+"bytes": 17523,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "0703a73e89471328895b.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190520"
+},
+"07e77e60053398e43555": {
+"bytes": 17043,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "07e77e60053398e43555.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191500"
+},
+"086eda64d4b18eeafe89": {
+"bytes": 24723,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "086eda64d4b18eeafe89.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607182230"
+},
+"0903f9a10143b05a9376": {
+"bytes": 17523,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "0903f9a10143b05a9376.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190440"
+},
+"09530c98b820ec40e215": {
+"bytes": 45350,
+"ctype": "image/png",
+"enc": null,
+"file": "09530c98b820ec40e215.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/cgi-bin/aws/nph-sfc_obs_img?acc=2717&gov=KMA&lat=35.9&legend=1&lon=127.8&lonlat=0&map=HD&obj=mq&obs=rn_acc&size=600&stn=1&title=1&tm=202607192117&typ=0&val=1&wv=0&zoom=2"
+},
+"0b18829886d95cca592a": {
+"bytes": 26639,
+"ctype": "image/png",
+"enc": null,
+"file": "0b18829886d95cca592a.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ03/cgi/dfs/nph-dfs_shrt_ana_5d?acc=3&auto_man=m&color=E&data0=GEMD&data1=R06&dtm=H0&effect=NTL&interval=1&map=G1&mask=M&mode=I&move=1&overlay=S&rand=1412&size=600&tm_ef=202607202100&tm_fc=202607191100&zoom_level=2&zoom_rate=2&zoom_x=6600000&zoom_y=1700000"
+},
+"0b2ab4a68795e15a227e": {
+"bytes": 25354,
+"ctype": "image/png",
+"enc": null,
+"file": "0b2ab4a68795e15a227e.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ03/cgi/dfs/nph-dfs_shrt_ana_5d?acc=3&auto_man=m&color=E&data0=GEMD&data1=R06&dtm=H0&effect=NTL&interval=1&map=G1&mask=M&mode=I&move=1&overlay=S&rand=1412&size=600&tm_ef=202607200000&tm_fc=202607191100&zoom_level=2&zoom_rate=2&zoom_x=6600000&zoom_y=1700000"
+},
+"0b5519927b41574c05fa": {
+"bytes": 22488,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "0b5519927b41574c05fa.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180530"
+},
+"0b581220148426af62e6": {
+"bytes": 21043,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "0b581220148426af62e6.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191740"
+},
+"0e456d6d18597b853607": {
+"bytes": 26643,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "0e456d6d18597b853607.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190100"
+},
+"0f8b48c8406eaf67fc95": {
+"bytes": 21363,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "0f8b48c8406eaf67fc95.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607192020"
+},
+"0fd44756ab6dc76caef1": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "0fd44756ab6dc76caef1.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191340"
+},
+"0ff90ac63ae96d86e539": {
+"bytes": 26163,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "0ff90ac63ae96d86e539.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190000"
+},
+"10d3c72ae3fce31e51b4": {
+"bytes": 23916,
+"ctype": "image/png",
+"enc": null,
+"file": "10d3c72ae3fce31e51b4.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ03/cgi/dfs/nph-dfs_shrt_ana_5d?acc=3&auto_man=m&color=E&data0=GEMD&data1=R06&dtm=H0&effect=NTL&interval=1&map=G1&mask=M&mode=I&move=1&overlay=S&rand=1412&size=600&tm_ef=202607210000&tm_fc=202607191100&zoom_level=2&zoom_rate=2&zoom_x=6600000&zoom_y=1700000"
+},
+"119900ced22244cb4435": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "119900ced22244cb4435.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181040"
+},
+"11b1987c4b4a737ce963": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "11b1987c4b4a737ce963.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607182020"
+},
+"1275f81f2582490d290f": {
+"bytes": 17523,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "1275f81f2582490d290f.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190400"
+},
+"12868552f4bbb0cd82ff": {
+"bytes": 19834,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "12868552f4bbb0cd82ff.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180330"
+},
+"12bdbd54bce4838e3955": {
+"bytes": 13523,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "12bdbd54bce4838e3955.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180950"
+},
+"12bdc7108b4a14c3e5e1": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "12bdc7108b4a14c3e5e1.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181640"
+},
+"14264255a300b4d60146": {
+"bytes": 19443,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "14264255a300b4d60146.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180150"
+},
+"14e0ac801073dbe3c777": {
+"bytes": 14808,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "14e0ac801073dbe3c777.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180850"
+},
+"1843dc3f70d8f05cc226": {
+"bytes": 19834,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "1843dc3f70d8f05cc226.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180200"
+},
+"18dd7ab86e803b3cfdf1": {
+"bytes": 14808,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "18dd7ab86e803b3cfdf1.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180830"
+},
+"19d12705bbfa739d1906": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "19d12705bbfa739d1906.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191110"
+},
+"19ff47275df496f90b08": {
+"bytes": 13843,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "19ff47275df496f90b08.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190900"
+},
+"1a5095bc4cf4f6068456": {
+"bytes": 14163,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "1a5095bc4cf4f6068456.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190740"
+},
+"1be068cd802c78c337b5": {
+"bytes": 13203,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "1be068cd802c78c337b5.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181510"
+},
+"1c2ab719516626c19604": {
+"bytes": 14163,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "1c2ab719516626c19604.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190710"
+},
+"1f38d8961e5405ec917b": {
+"bytes": 13523,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "1f38d8961e5405ec917b.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180930"
+},
+"1f5737968b8ca2eca458": {
+"bytes": 19834,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "1f5737968b8ca2eca458.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180240"
+},
+"1fbeb5e7342430898a79": {
+"bytes": 15283,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "1fbeb5e7342430898a79.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181110"
+},
+"1feccf5b6fa93d81b012": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "1feccf5b6fa93d81b012.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607182205"
+},
+"1ff97033a15f1e478361": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "1ff97033a15f1e478361.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181840"
+},
+"20890372e5645f533108": {
+"bytes": 21043,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "20890372e5645f533108.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191630"
+},
+"211d2485e0ed9b759a0a": {
+"bytes": 17547,
+"ctype": "image/png",
+"enc": null,
+"file": "211d2485e0ed9b759a0a.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ03/cgi/dfs/nph-dfs_shrt_ana_5d?acc=3&auto_man=m&color=E&data0=GEMD&data1=R06&dtm=H0&effect=NTL&interval=1&map=G1&mask=M&mode=I&move=1&overlay=S&rand=1412&size=600&tm_ef=202607212100&tm_fc=202607191100&zoom_level=2&zoom_rate=2&zoom_x=6600000&zoom_y=1700000"
+},
+"21afac1cd3f1e704ad13": {
+"bytes": 13843,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "21afac1cd3f1e704ad13.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190830"
+},
+"21d09711f5f9c511cad9": {
+"bytes": 26163,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "21d09711f5f9c511cad9.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190040"
+},
+"22b030183ff02d675528": {
+"bytes": 22488,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "22b030183ff02d675528.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180510"
+},
+"23a045400e6a159fcec2": {
+"bytes": 96697,
+"ctype": "text/plain; charset=UTF-8",
+"enc": "UTF-8",
+"file": "23a045400e6a159fcec2.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/cgi-bin/url/nph-aws2_min?disp=0&help=0&stn=0&tm2=202607192100"
+},
+"24b45cdd6851513206fb": {
+"bytes": 21043,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "24b45cdd6851513206fb.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191720"
+},
+"26ab7b9abff30cb89da9": {
+"bytes": 15283,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "26ab7b9abff30cb89da9.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181140"
+},
+"26c39e2a7cf9a56c3032": {
+"bytes": 14808,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "26c39e2a7cf9a56c3032.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180730"
+},
+"26cc0e283ef752853a43": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "26cc0e283ef752853a43.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181030"
+},
+"2761a5a194c286c0f9bc": {
+"bytes": 13843,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "2761a5a194c286c0f9bc.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181600"
+},
+"27f2157d608cb766a45a": {
+"bytes": 21688,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "27f2157d608cb766a45a.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180650"
+},
+"280cb188e86e500ae26a": {
+"bytes": 24723,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "280cb188e86e500ae26a.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607182210"
+},
+"291f00dac0bb6994e963": {
+"bytes": 27498,
+"ctype": "image/png",
+"enc": null,
+"file": "291f00dac0bb6994e963.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ03/cgi/dfs/nph-dfs_shrt_ana_5d?acc=3&auto_man=m&color=E&data0=GEMD&data1=R06&dtm=H0&effect=NTL&interval=1&map=G1&mask=M&mode=I&move=1&overlay=S&rand=1412&size=600&tm_ef=202607210900&tm_fc=202607191100&zoom_level=2&zoom_rate=2&zoom_x=6600000&zoom_y=1700000"
+},
+"2956dc63ff16540a4644": {
+"bytes": 17523,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "2956dc63ff16540a4644.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190450"
+},
+"2a5aad44a21dcc84602a": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "2a5aad44a21dcc84602a.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191020"
+},
+"2c7effe70a06745882b7": {
+"bytes": 96697,
+"ctype": "text/plain; charset=UTF-8",
+"enc": "UTF-8",
+"file": "2c7effe70a06745882b7.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/cgi-bin/url/nph-aws2_min?disp=0&help=0&stn=0&tm2=202607192104"
+},
+"2c901b713a21d2318bef": {
+"bytes": 21363,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "2c901b713a21d2318bef.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607192010"
+},
+"2cdeedd0869bcdf4ca41": {
+"bytes": 16083,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "2cdeedd0869bcdf4ca41.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181000"
+},
+"2e3313d5d39152b34bc8": {
+"bytes": 24935,
+"ctype": "image/png",
+"enc": null,
+"file": "2e3313d5d39152b34bc8.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ03/cgi/dfs/nph-dfs_shrt_ana_5d?acc=3&auto_man=m&color=E&data0=GEMD&data1=R06&dtm=H0&effect=NTL&interval=1&map=G1&mask=M&mode=I&move=1&overlay=S&rand=1412&size=600&tm_ef=202607200600&tm_fc=202607191100&zoom_level=2&zoom_rate=2&zoom_x=6600000&zoom_y=1700000"
+},
+"2e584eff37196a710698": {
+"bytes": 25843,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "2e584eff37196a710698.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607182350"
+},
+"2e7b9b2fc8e81576796c": {
+"bytes": 13843,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "2e7b9b2fc8e81576796c.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190640"
+},
+"2f401b5e6b1956232c25": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "2f401b5e6b1956232c25.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607182150"
+},
+"2f4fc1ebf1038c7f6ccb": {
+"bytes": 13203,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "2f4fc1ebf1038c7f6ccb.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181310"
+},
+"300bec0dd06589faec2d": {
+"bytes": 21043,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "300bec0dd06589faec2d.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191610"
+},
+"34387c3974bc15e4dae9": {
+"bytes": 13203,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "34387c3974bc15e4dae9.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181420"
+},
+"35e15d8c9c3123d3cead": {
+"bytes": 23443,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "35e15d8c9c3123d3cead.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190220"
+},
+"35eaf3a427a1b7105ad1": {
+"bytes": 19763,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "35eaf3a427a1b7105ad1.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180030"
+},
+"35f290e73495719ef62e": {
+"bytes": 19763,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "35f290e73495719ef62e.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180040"
+},
+"37c88e527422e6f13f4b": {
+"bytes": 19763,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "37c88e527422e6f13f4b.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180050"
+},
+"37f0594838c4e4c56b65": {
+"bytes": 21363,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "37f0594838c4e4c56b65.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607192030"
+},
+"3a4329b82ad85ce76e1f": {
+"bytes": 13203,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "3a4329b82ad85ce76e1f.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181350"
+},
+"3abcb7196a41cb0972fe": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "3abcb7196a41cb0972fe.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191240"
+},
+"3b4ddd8aeeea168e7e2d": {
+"bytes": 17523,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "3b4ddd8aeeea168e7e2d.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190430"
+},
+"3bdc3564478239b9ff4b": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "3bdc3564478239b9ff4b.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607182100"
+},
+"3bee9a18bab428478d3d": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "3bee9a18bab428478d3d.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181730"
+},
+"3c5e13d69b03ac539cd2": {
+"bytes": 17523,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "3c5e13d69b03ac539cd2.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190510"
+},
+"3e27138bd02cf0022a27": {
+"bytes": 21043,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "3e27138bd02cf0022a27.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191640"
+},
+"3ec864991447f3175653": {
+"bytes": 23443,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "3ec864991447f3175653.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190240"
+},
+"3ed901a1ed36b729a3db": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "3ed901a1ed36b729a3db.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181850"
+},
+"3efc053897dcbb8d10fd": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "3efc053897dcbb8d10fd.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181050"
+},
+"3f7461d5a875f3cdd784": {
+"bytes": 20563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "3f7461d5a875f3cdd784.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180020"
+},
+"4131cdd257bf3c893d53": {
+"bytes": 19443,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "4131cdd257bf3c893d53.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180130"
+},
+"41a7f771d6888c888e08": {
+"bytes": 15283,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "41a7f771d6888c888e08.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181150"
+},
+"4250cce3c4dbfcea8543": {
+"bytes": 26643,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "4250cce3c4dbfcea8543.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190050"
+},
+"43236b435021a258be6e": {
+"bytes": 16243,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "43236b435021a258be6e.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181230"
+},
+"4506985d800b081640b6": {
+"bytes": 25843,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "4506985d800b081640b6.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607182340"
+},
+"458ff298aedfff2f9842": {
+"bytes": 16243,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "458ff298aedfff2f9842.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181240"
+},
+"45ab80254ea90680599c": {
+"bytes": 19443,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "45ab80254ea90680599c.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180110"
+},
+"460a93aa8fb5ba675680": {
+"bytes": 24723,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "460a93aa8fb5ba675680.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607182240"
+},
+"462cde42726849cbca40": {
+"bytes": 19834,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "462cde42726849cbca40.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180210"
+},
+"47b069fd134d4948506d": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "47b069fd134d4948506d.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181650"
+},
+"47c3d1b749cf9a86d58f": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "47c3d1b749cf9a86d58f.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607182010"
+},
+"47c95abcb2c5c0bc8353": {
+"bytes": 13203,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "47c95abcb2c5c0bc8353.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181400"
+},
+"4845a068dbf75fb0f72f": {
+"bytes": 21363,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "4845a068dbf75fb0f72f.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607192000"
+},
+"487d615e9dede3c17e27": {
+"bytes": 16723,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "487d615e9dede3c17e27.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190530"
+},
+"48e9617a2150df23e03f": {
+"bytes": 34268,
+"ctype": "image/png",
+"enc": null,
+"file": "48e9617a2150df23e03f.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ03/cgi/dfs/nph-dfs_shrt_ana_5d?acc=3&auto_man=m&color=E&data0=GEMD&data1=R06&dtm=H0&effect=NTL&interval=1&map=G1&mask=M&mode=I&move=1&overlay=S&rand=1412&size=600&tm_ef=202607200300&tm_fc=202607191100&zoom_level=2&zoom_rate=2&zoom_x=6600000&zoom_y=1700000"
+},
+"4a0a6ee43d0ce44ae4ce": {
+"bytes": 13843,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "4a0a6ee43d0ce44ae4ce.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190820"
+},
+"4a19f6cf9d9e96fea001": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "4a19f6cf9d9e96fea001.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181830"
+},
+"4c09ebd381528d89df2b": {
+"bytes": 96697,
+"ctype": "text/plain; charset=UTF-8",
+"enc": "UTF-8",
+"file": "4c09ebd381528d89df2b.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/cgi-bin/url/nph-aws2_min?disp=0&help=0&stn=0&tm2=202607192115"
+},
+"4d4ffa02fcee8aecf4ff": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "4d4ffa02fcee8aecf4ff.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191130"
+},
+"4e04cba71a099f9df65b": {
+"bytes": 21523,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "4e04cba71a099f9df65b.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191910"
+},
+"4f99540d81bfb5a58bcc": {
+"bytes": 96697,
+"ctype": "text/plain; charset=UTF-8",
+"enc": "UTF-8",
+"file": "4f99540d81bfb5a58bcc.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/cgi-bin/url/nph-aws2_min?disp=0&help=0&stn=0&tm2=202607192107"
+},
+"50ea43041076be6b5944": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "50ea43041076be6b5944.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191200"
+},
+"515220805d4458811944": {
+"bytes": 21043,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "515220805d4458811944.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191800"
+},
+"519406e14901df8eb3bf": {
+"bytes": 21523,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "519406e14901df8eb3bf.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191830"
+},
+"536bbdee380ed5797f65": {
+"bytes": 19834,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "536bbdee380ed5797f65.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180340"
+},
+"53d22b90fc195b9b9b29": {
+"bytes": 14808,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "53d22b90fc195b9b9b29.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180810"
+},
+"55c16c4e3ff385fcfbe1": {
+"bytes": 13843,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "55c16c4e3ff385fcfbe1.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190910"
+},
+"572450576d87b6b88988": {
+"bytes": 31521,
+"ctype": "image/png",
+"enc": null,
+"file": "572450576d87b6b88988.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ03/cgi/dfs/nph-dfs_shrt_ana_5d?acc=3&auto_man=m&color=E&data0=GEMD&data1=R06&dtm=H0&effect=NTL&interval=1&map=G1&mask=M&mode=I&move=1&overlay=S&rand=1412&size=600&tm_ef=202607201500&tm_fc=202607191100&zoom_level=2&zoom_rate=2&zoom_x=6600000&zoom_y=1700000"
+},
+"586929a110dd2f5dc75f": {
+"bytes": 21043,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "586929a110dd2f5dc75f.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191810"
+},
+"58a8a9fe821715c338bd": {
+"bytes": 23443,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "58a8a9fe821715c338bd.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190210"
+},
+"5a44ec64690e0bf0b52a": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "5a44ec64690e0bf0b52a.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181930"
+},
+"5b0aa4c96764c6052df3": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "5b0aa4c96764c6052df3.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181900"
+},
+"5bccbdbeddef4913497f": {
+"bytes": 13843,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "5bccbdbeddef4913497f.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190700"
+},
+"5bf5641eceddf3152d0b": {
+"bytes": 58401,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "5bf5641eceddf3152d0b.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/awsh.php?help=0&tm=202607192000&var=RN"
+},
+"5c176aea045a0d0bc059": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "5c176aea045a0d0bc059.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181720"
+},
+"5c48f6aca9ca470e75b1": {
+"bytes": 21688,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "5c48f6aca9ca470e75b1.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180720"
+},
+"5df161007d14a873fbcb": {
+"bytes": 13523,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "5df161007d14a873fbcb.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180900"
+},
+"5f01fe6fa8e08798b758": {
+"bytes": 26003,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "5f01fe6fa8e08798b758.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190140"
+},
+"5f183f49e07d63393371": {
+"bytes": 13843,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "5f183f49e07d63393371.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190930"
+},
+"606bd233f9d3ad24c61d": {
+"bytes": 14808,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "606bd233f9d3ad24c61d.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180750"
+},
+"616b3c73d396518fee2f": {
+"bytes": 13843,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "616b3c73d396518fee2f.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190610"
+},
+"62c12c27b38815676e6f": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "62c12c27b38815676e6f.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607182140"
+},
+"62ee832fccbe7a88dc9a": {
+"bytes": 96697,
+"ctype": "text/plain; charset=UTF-8",
+"enc": "UTF-8",
+"file": "62ee832fccbe7a88dc9a.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/cgi-bin/url/nph-aws2_min?disp=0&help=0&stn=0&tm2=202607192110"
+},
+"63376403fe5b90884f3c": {
+"bytes": 26163,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "63376403fe5b90884f3c.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190030"
+},
+"646de1048a2b9fa2ac70": {
+"bytes": 19834,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "646de1048a2b9fa2ac70.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180310"
+},
+"651195385dd2e660ff74": {
+"bytes": 26163,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "651195385dd2e660ff74.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190020"
+},
+"652b27e320092f5b9baa": {
+"bytes": 20954,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "652b27e320092f5b9baa.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180420"
+},
+"6687780fafa760665ff4": {
+"bytes": 13843,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "6687780fafa760665ff4.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190840"
+},
+"66aff8a9412a9b7b0f63": {
+"bytes": 21043,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "66aff8a9412a9b7b0f63.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191620"
+},
+"6753d1ea85536ee2bfae": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "6753d1ea85536ee2bfae.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191250"
+},
+"687d6402144001b41c94": {
+"bytes": 21363,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "687d6402144001b41c94.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191940"
+},
+"6889f0197bc20f26d9b6": {
+"bytes": 19443,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "6889f0197bc20f26d9b6.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180140"
+},
+"69c43b0cda612fbcde15": {
+"bytes": 13203,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "69c43b0cda612fbcde15.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181520"
+},
+"6a3834cb65b6034b0950": {
+"bytes": 19834,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "6a3834cb65b6034b0950.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180230"
+},
+"6b77cf3387b90853c575": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "6b77cf3387b90853c575.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191050"
+},
+"6c924334735ffedc9fc4": {
+"bytes": 25843,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "6c924334735ffedc9fc4.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607182310"
+},
+"6cdacf8ec8fd4ba1a36e": {
+"bytes": 15283,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "6cdacf8ec8fd4ba1a36e.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181130"
+},
+"6dc95773f72a1b77aab5": {
+"bytes": 31615,
+"ctype": "image/png",
+"enc": null,
+"file": "6dc95773f72a1b77aab5.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ03/cgi/dfs/nph-dfs_shrt_ana_5d?acc=3&auto_man=m&color=E&data0=GEMD&data1=R06&dtm=H0&effect=NTL&interval=1&map=G1&mask=M&mode=I&move=1&overlay=S&rand=1412&size=600&tm_ef=202607211500&tm_fc=202607191100&zoom_level=2&zoom_rate=2&zoom_x=6600000&zoom_y=1700000"
+},
+"6dce6d86fe617f2e7148": {
+"bytes": 21203,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "6dce6d86fe617f2e7148.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607192117"
+},
+"6e0e49689e640131ade1": {
+"bytes": 20563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "6e0e49689e640131ade1.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180010"
+},
+"6e45a6e218daf9516fa0": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "6e45a6e218daf9516fa0.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181740"
+},
+"7019097fe23d330d2b72": {
+"bytes": 14163,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "7019097fe23d330d2b72.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190730"
+},
+"716dd369ab3c55910656": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "716dd369ab3c55910656.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191300"
+},
+"71702e5d4458974b33d0": {
+"bytes": 23443,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "71702e5d4458974b33d0.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190340"
+},
+"72e6a9e3dba9ba098724": {
+"bytes": 16243,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "72e6a9e3dba9ba098724.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181250"
+},
+"74d79f47edfd52fd6c68": {
+"bytes": 25843,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "74d79f47edfd52fd6c68.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607182300"
+},
+"74e0b3758f8cd7e5a2f4": {
+"bytes": 19834,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "74e0b3758f8cd7e5a2f4.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180320"
+},
+"763295637d3676574764": {
+"bytes": 21203,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "763295637d3676574764.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607192100"
+},
+"778d1f30a5172107e48b": {
+"bytes": 17523,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "778d1f30a5172107e48b.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190500"
+},
+"77f53944596912981341": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "77f53944596912981341.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607182207"
+},
+"78c5cea096714bee264d": {
+"bytes": 13203,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "78c5cea096714bee264d.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181340"
+},
+"794c8ad8cce5aebd7819": {
+"bytes": 13843,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "794c8ad8cce5aebd7819.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190620"
+},
+"79d4816cdbce40223db8": {
+"bytes": 17043,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "79d4816cdbce40223db8.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191530"
+},
+"79e18b5f14b1542a5b94": {
+"bytes": 21523,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "79e18b5f14b1542a5b94.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191915"
+},
+"7c406cca7be91addb3ea": {
+"bytes": 19443,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "7c406cca7be91addb3ea.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180120"
+},
+"7e31d87a3679209e4689": {
+"bytes": 23443,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "7e31d87a3679209e4689.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190359"
+},
+"7e49050ef48c7a95a403": {
+"bytes": 16723,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "7e49050ef48c7a95a403.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191430"
+},
+"7f045ca5c0bd6bd976fb": {
+"bytes": 13203,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "7f045ca5c0bd6bd976fb.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181320"
+},
+"7f29db2cf0eb69f761c4": {
+"bytes": 31838,
+"ctype": "image/png",
+"enc": null,
+"file": "7f29db2cf0eb69f761c4.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ03/cgi/dfs/nph-dfs_shrt_ana_5d?acc=3&auto_man=m&color=E&data0=GEMD&data1=R06&dtm=H0&effect=NTL&interval=1&map=G1&mask=M&mode=I&move=1&overlay=S&rand=1412&size=600&tm_ef=202607211200&tm_fc=202607191100&zoom_level=2&zoom_rate=2&zoom_x=6600000&zoom_y=1700000"
+},
+"7f3fc2104150ccd118d5": {
+"bytes": 21043,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "7f3fc2104150ccd118d5.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191700"
+},
+"7fc6a6a0a6471bfa7610": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "7fc6a6a0a6471bfa7610.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607182050"
+},
+"82228594d6082a9bd890": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "82228594d6082a9bd890.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607182110"
+},
+"82b07a740900fa2ca259": {
+"bytes": 23443,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "82b07a740900fa2ca259.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190320"
+},
+"82e71d2d16388de9657d": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "82e71d2d16388de9657d.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181750"
+},
+"8447abd64f3388ccae3f": {
+"bytes": 23443,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "8447abd64f3388ccae3f.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190355"
+},
+"8514331f987f4a83df49": {
+"bytes": 13203,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "8514331f987f4a83df49.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181430"
+},
+"866de37349a3c235a642": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "866de37349a3c235a642.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181810"
+},
+"86dcc977230dab9aae63": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "86dcc977230dab9aae63.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191030"
+},
+"87738a0f1f72861ae109": {
+"bytes": 16723,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "87738a0f1f72861ae109.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191450"
+},
+"8854398b183f23341550": {
+"bytes": 21523,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "8854398b183f23341550.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191840"
+},
+"88b81670f4c1aa52f1b6": {
+"bytes": 21754,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "88b81670f4c1aa52f1b6.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180430"
+},
+"89cd79c781eb7983ddda": {
+"bytes": 17523,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "89cd79c781eb7983ddda.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190410"
+},
+"89f71d61fb8d867e0644": {
+"bytes": 23443,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "89f71d61fb8d867e0644.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190300"
+},
+"8a5abcb404ed735cb2e9": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "8a5abcb404ed735cb2e9.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607182209"
+},
+"8acb642cd5bc59dd35ea": {
+"bytes": 21523,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "8acb642cd5bc59dd35ea.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191918"
+},
+"8aefedba69bde4644304": {
+"bytes": 16243,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "8aefedba69bde4644304.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181210"
+},
+"8b51020634c371b6c43a": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "8b51020634c371b6c43a.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191320"
+},
+"8c3b7d8f167f6c0e43cb": {
+"bytes": 21043,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "8c3b7d8f167f6c0e43cb.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191600"
+},
+"8d990dc3e62767c18410": {
+"bytes": 21688,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "8d990dc3e62767c18410.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180700"
+},
+"8e4cd1a026a9e5712b66": {
+"bytes": 16723,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "8e4cd1a026a9e5712b66.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191440"
+},
+"8e61962fc105225671b2": {
+"bytes": 58322,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "8e61962fc105225671b2.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/awsh.php?help=0&tm=202607190000&var=RN"
+},
+"8f9b37534db2de55f8cd": {
+"bytes": 30208,
+"ctype": "image/png",
+"enc": null,
+"file": "8f9b37534db2de55f8cd.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ03/cgi/dfs/nph-dfs_shrt_ana_5d?acc=3&auto_man=m&color=E&data0=GEMD&data1=R06&dtm=H0&effect=NTL&interval=1&map=G1&mask=M&mode=I&move=1&overlay=S&rand=1412&size=600&tm_ef=202607211800&tm_fc=202607191100&zoom_level=2&zoom_rate=2&zoom_x=6600000&zoom_y=1700000"
+},
+"8fbbdfdfa2c25bfafccc": {
+"bytes": 21043,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "8fbbdfdfa2c25bfafccc.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191650"
+},
+"90069a0f15dba8bf911e": {
+"bytes": 21043,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "90069a0f15dba8bf911e.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191730"
+},
+"9117cb57f5d49a5eb33b": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "9117cb57f5d49a5eb33b.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191420"
+},
+"926f93471ec6f3343dc5": {
+"bytes": 26003,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "926f93471ec6f3343dc5.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190120"
+},
+"94e0906e1f1059b89b2b": {
+"bytes": 19834,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "94e0906e1f1059b89b2b.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180250"
+},
+"95d5bc6d043add9a4a72": {
+"bytes": 13843,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "95d5bc6d043add9a4a72.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190650"
+},
+"95dd0914529a92d80c9c": {
+"bytes": 25843,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "95dd0914529a92d80c9c.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607182320"
+},
+"978ed86deeef562abc4d": {
+"bytes": 14163,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "978ed86deeef562abc4d.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190720"
+},
+"98a77d9b22a06fe0fa39": {
+"bytes": 13203,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "98a77d9b22a06fe0fa39.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181440"
+},
+"9ae8a232e4f8ad65f6f2": {
+"bytes": 16243,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "9ae8a232e4f8ad65f6f2.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181200"
+},
+"9afb2fdc5454e0dd8e2b": {
+"bytes": 17043,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "9afb2fdc5454e0dd8e2b.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191520"
+},
+"9b0a55037e5cfaed081a": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "9b0a55037e5cfaed081a.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191230"
+},
+"9d0a7c52dd5dcf6ca72a": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "9d0a7c52dd5dcf6ca72a.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607182120"
+},
+"9d2cf0c428b359db91f9": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "9d2cf0c428b359db91f9.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191400"
+},
+"9ebc0ea7771b87f082d7": {
+"bytes": 23443,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "9ebc0ea7771b87f082d7.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190358"
+},
+"a16271ad059a65bd953f": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "a16271ad059a65bd953f.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607182200"
+},
+"a18fa6663f4d885b7cb4": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "a18fa6663f4d885b7cb4.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607182000"
+},
+"a44d608f538e21bce226": {
+"bytes": 26060,
+"ctype": "image/png",
+"enc": null,
+"file": "a44d608f538e21bce226.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ03/cgi/wrn/nph-wrn7?city=1&lat=35.4&lon=128.25&name=0&out=0&range=95&size=600&tm=202607192117&tmef=0&wrn=W%2CR%2CC%2CD%2CO%2CN%2CV%2CT%2CS%2CY%2CH%2CF%2CK"
+},
+"a46497f4e82e230c4a11": {
+"bytes": 14808,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "a46497f4e82e230c4a11.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180840"
+},
+"a4da89db00e77b17ea2e": {
+"bytes": 13843,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "a4da89db00e77b17ea2e.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190630"
+},
+"a5364ddc85097fbc6924": {
+"bytes": 13203,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "a5364ddc85097fbc6924.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181330"
+},
+"a5d9d8ffe9ff51a3ae6a": {
+"bytes": 15283,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "a5d9d8ffe9ff51a3ae6a.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181100"
+},
+"a5fc628d68effcd18bfd": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "a5fc628d68effcd18bfd.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181820"
+},
+"a638d810ca0c24ccbcc5": {
+"bytes": 25481,
+"ctype": "image/png",
+"enc": null,
+"file": "a638d810ca0c24ccbcc5.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ03/cgi/dfs/nph-dfs_shrt_ana_5d?acc=3&auto_man=m&color=E&data0=GEMD&data1=R06&dtm=H0&effect=NTL&interval=1&map=G1&mask=M&mode=I&move=1&overlay=S&rand=1412&size=600&tm_ef=202607210300&tm_fc=202607191100&zoom_level=2&zoom_rate=2&zoom_x=6600000&zoom_y=1700000"
+},
+"a8358a492e2823678d44": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "a8358a492e2823678d44.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191100"
+},
+"a8b41e9021996dcbba7c": {
+"bytes": 13843,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "a8b41e9021996dcbba7c.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190600"
+},
+"a93fb61bf5aee5338b9c": {
+"bytes": 24723,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "a93fb61bf5aee5338b9c.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607182250"
+},
+"a95a3d35941de180cf0b": {
+"bytes": 13203,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "a95a3d35941de180cf0b.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181540"
+},
+"a997665d0b1b284652a1": {
+"bytes": 24723,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "a997665d0b1b284652a1.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607182220"
+},
+"aa1d8c86194e7c62aa18": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "aa1d8c86194e7c62aa18.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191350"
+},
+"aac803f69b29476b0975": {
+"bytes": 13843,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "aac803f69b29476b0975.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190950"
+},
+"ab34881bd4881320bd8a": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "ab34881bd4881320bd8a.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191310"
+},
+"abcd06f454d8aca6cfbb": {
+"bytes": 23443,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "abcd06f454d8aca6cfbb.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190350"
+},
+"ac2c1790b4393054ac5a": {
+"bytes": 13203,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "ac2c1790b4393054ac5a.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181530"
+},
+"adc01bcdbd20f87579da": {
+"bytes": 16083,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "adc01bcdbd20f87579da.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181010"
+},
+"af21c8d2c7631415e6a3": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "af21c8d2c7631415e6a3.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191140"
+},
+"af22c66651e97f36b376": {
+"bytes": 21363,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "af22c66651e97f36b376.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191930"
+},
+"b111f42b37dfad87addd": {
+"bytes": 15283,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "b111f42b37dfad87addd.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181120"
+},
+"b274f0a3d523c8559987": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "b274f0a3d523c8559987.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607182040"
+},
+"b354c3753e3d19514689": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "b354c3753e3d19514689.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191120"
+},
+"b555d61187f88db40d49": {
+"bytes": 21203,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "b555d61187f88db40d49.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607192110"
+},
+"b557700196204ac36930": {
+"bytes": 17523,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "b557700196204ac36930.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190420"
+},
+"b5970789c425dc500968": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "b5970789c425dc500968.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181630"
+},
+"b645f3c07a6a4471a315": {
+"bytes": 29452,
+"ctype": "image/png",
+"enc": null,
+"file": "b645f3c07a6a4471a315.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ03/cgi/dfs/nph-dfs_shrt_ana_5d?acc=3&auto_man=m&color=E&data0=GEMD&data1=R06&dtm=H0&effect=NTL&interval=1&map=G1&mask=M&mode=I&move=1&overlay=S&rand=1412&size=600&tm_ef=202607201800&tm_fc=202607191100&zoom_level=2&zoom_rate=2&zoom_x=6600000&zoom_y=1700000"
+},
+"b69553fbc54686020b15": {
+"bytes": 13203,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "b69553fbc54686020b15.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181550"
+},
+"b7c38526e645b4b335ef": {
+"bytes": 21688,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "b7c38526e645b4b335ef.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180630"
+},
+"b8efd507c06f2f19f6b1": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "b8efd507c06f2f19f6b1.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191220"
+},
+"b903b876f13233fe3e85": {
+"bytes": 21043,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "b903b876f13233fe3e85.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191750"
+},
+"b9a213de6eb74fdc43cb": {
+"bytes": 21754,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "b9a213de6eb74fdc43cb.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180500"
+},
+"baf98061e7b97df1b7ff": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "baf98061e7b97df1b7ff.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607182208"
+},
+"bafa89ff869d0c1af22e": {
+"bytes": 21523,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "bafa89ff869d0c1af22e.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191919"
+},
+"bbad99157f9779e389a2": {
+"bytes": 96697,
+"ctype": "text/plain; charset=UTF-8",
+"enc": "UTF-8",
+"file": "bbad99157f9779e389a2.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/cgi-bin/url/nph-aws2_min?disp=0&help=0&stn=0&tm2=202607192114"
+},
+"bc658dc296c0b81c628f": {
+"bytes": 23443,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "bc658dc296c0b81c628f.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190250"
+},
+"bc7dccf7f62e9af458ca": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "bc7dccf7f62e9af458ca.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191330"
+},
+"bdbff4cb7d32f6ac1b68": {
+"bytes": 21754,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "bdbff4cb7d32f6ac1b68.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180450"
+},
+"beca5ec3f72600ff4a5a": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "beca5ec3f72600ff4a5a.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181920"
+},
+"bef246f634dba014d5e3": {
+"bytes": 26003,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "bef246f634dba014d5e3.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190110"
+},
+"bf17686dffdf9e9285ef": {
+"bytes": 26003,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "bf17686dffdf9e9285ef.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190150"
+},
+"c066aa710669c6e976e6": {
+"bytes": 16723,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "c066aa710669c6e976e6.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190540"
+},
+"c08884b8ba1e520b1978": {
+"bytes": 58401,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "c08884b8ba1e520b1978.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/awsh.php?help=0&tm=202607192100&var=RN"
+},
+"c0dcd0378ef4fddb4c58": {
+"bytes": 22488,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "c0dcd0378ef4fddb4c58.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180520"
+},
+"c0ec86be9be64e925648": {
+"bytes": 21363,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "c0ec86be9be64e925648.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191950"
+},
+"c1c8d620a0a2edbcb4e9": {
+"bytes": 13843,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "c1c8d620a0a2edbcb4e9.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190850"
+},
+"c247041c4ef19073ead1": {
+"bytes": 21043,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "c247041c4ef19073ead1.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191710"
+},
+"c3681e0fb63058a2c4e3": {
+"bytes": 21688,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "c3681e0fb63058a2c4e3.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180710"
+},
+"c3adc7f9bd457c29d44d": {
+"bytes": 22488,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "c3adc7f9bd457c29d44d.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180550"
+},
+"c56a92b3c7c950f5fc34": {
+"bytes": 21688,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "c56a92b3c7c950f5fc34.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180640"
+},
+"c5bbe2faee0f9b31d7f5": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "c5bbe2faee0f9b31d7f5.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181800"
+},
+"c7212a230ef9e2f8b9b2": {
+"bytes": 58322,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "c7212a230ef9e2f8b9b2.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/awsh.php?help=0&tm=202607191600&var=RN"
+},
+"c9a1655f641d696d31cc": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "c9a1655f641d696d31cc.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191150"
+},
+"cae23376aa2532687e5a": {
+"bytes": 21754,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "cae23376aa2532687e5a.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180440"
+},
+"ccad3ee76faf49cdd9aa": {
+"bytes": 96697,
+"ctype": "text/plain; charset=UTF-8",
+"enc": "UTF-8",
+"file": "ccad3ee76faf49cdd9aa.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/cgi-bin/url/nph-aws2_min?disp=0&help=0&stn=0&tm2=202607192113"
+},
+"cd57d20ffb9b84e03d4c": {
+"bytes": 13203,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "cd57d20ffb9b84e03d4c.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181300"
+},
+"cda47ee630cb5689e44c": {
+"bytes": 17203,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "cda47ee630cb5689e44c.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191550"
+},
+"ce9f0f9d8a999011333c": {
+"bytes": 58322,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "ce9f0f9d8a999011333c.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/awsh.php?help=0&tm=202607191800&var=RN"
+},
+"ceed1b0e33f5885c9174": {
+"bytes": 14808,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "ceed1b0e33f5885c9174.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180740"
+},
+"d0689ca2d27048cfecf9": {
+"bytes": 31004,
+"ctype": "image/png",
+"enc": null,
+"file": "d0689ca2d27048cfecf9.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ03/cgi/dfs/nph-dfs_shrt_ana_5d?acc=3&auto_man=m&color=E&data0=GEMD&data1=R06&dtm=H0&effect=NTL&interval=1&map=G1&mask=M&mode=I&move=1&overlay=S&rand=1412&size=600&tm_ef=202607201200&tm_fc=202607191100&zoom_level=2&zoom_rate=2&zoom_x=6600000&zoom_y=1700000"
+},
+"d1a854cefd7766c32d44": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "d1a854cefd7766c32d44.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181620"
+},
+"d242f9d0340ace728a8f": {
+"bytes": 96697,
+"ctype": "text/plain; charset=UTF-8",
+"enc": "UTF-8",
+"file": "d242f9d0340ace728a8f.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/cgi-bin/url/nph-aws2_min?disp=0&help=0&stn=0&tm2=202607192111"
+},
+"d4c2af7bfcc018871528": {
+"bytes": 21523,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "d4c2af7bfcc018871528.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191917"
+},
+"d4c78c93d36f973d0f52": {
+"bytes": 96697,
+"ctype": "text/plain; charset=UTF-8",
+"enc": "UTF-8",
+"file": "d4c78c93d36f973d0f52.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/cgi-bin/url/nph-aws2_min?disp=0&help=0&stn=0&tm2=202607192112"
+},
+"d5c3e175ddee473c4463": {
+"bytes": 19834,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "d5c3e175ddee473c4463.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180220"
+},
+"d606b24ed41009edb4b4": {
+"bytes": 13523,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "d606b24ed41009edb4b4.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180910"
+},
+"d64a13badb8629df99e8": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "d64a13badb8629df99e8.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181950"
+},
+"d6ce2f2c7f7e8a9491e1": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "d6ce2f2c7f7e8a9491e1.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181610"
+},
+"d85548e2ac4c21be8ed0": {
+"bytes": 21363,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "d85548e2ac4c21be8ed0.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607192050"
+},
+"d90e3898b6f19b56b6b9": {
+"bytes": 58322,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "d90e3898b6f19b56b6b9.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/awsh.php?help=0&tm=202607191700&var=RN"
+},
+"d983418eddadf74c9164": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "d983418eddadf74c9164.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181940"
+},
+"de3c1d1fbf86e82d0563": {
+"bytes": 33524,
+"ctype": "image/png",
+"enc": null,
+"file": "de3c1d1fbf86e82d0563.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ03/cgi/rdr/nph-rdr_cmp1_img?acc=&aws=0&cmp=HSR&color=C4&gov=&grid=2&itv=5&legend=1&map=HR&obs=ECHD&qcd=HSLP&size=600&tm=202607192115&zoom_level=2&zoom_x=4300000&zoom_y=3200000"
+},
+"de4b0138657cbfd8819d": {
+"bytes": 953,
+"ctype": "application/xml;charset=UTF-8",
+"enc": "UTF-8",
+"file": "de4b0138657cbfd8819d.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ02/openApi/VilageFcstMsgService/getWthrSituation?dataType=XML&numOfRows=10&pageNo=1&stnId=159"
+},
+"dec72bd60e5c7bbcc36c": {
+"bytes": 16243,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "dec72bd60e5c7bbcc36c.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181220"
+},
+"df11795ca3fb9cd704a5": {
+"bytes": 19834,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "df11795ca3fb9cd704a5.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180300"
+},
+"dfa22c3a1a9edc893caa": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "dfa22c3a1a9edc893caa.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181020"
+},
+"dfb403037be07ad024e2": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "dfb403037be07ad024e2.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181910"
+},
+"dfdd2cce16b3bdb5726c": {
+"bytes": 17043,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "dfdd2cce16b3bdb5726c.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191510"
+},
+"e0098d089ca7d2999176": {
+"bytes": 22488,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "e0098d089ca7d2999176.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180600"
+},
+"e0a72e5430091d89b0fc": {
+"bytes": 13843,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "e0a72e5430091d89b0fc.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190920"
+},
+"e0f87ff0501ad3ec0cc8": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "e0f87ff0501ad3ec0cc8.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607182130"
+},
+"e25a39aeb329fa6d0218": {
+"bytes": 22488,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "e25a39aeb329fa6d0218.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180540"
+},
+"e55d99001ad9fd6c5174": {
+"bytes": 14808,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "e55d99001ad9fd6c5174.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180820"
+},
+"e59bd83d7775b1ff99a0": {
+"bytes": 19443,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "e59bd83d7775b1ff99a0.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180100"
+},
+"e620499f8732945abf8b": {
+"bytes": 21363,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "e620499f8732945abf8b.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607192040"
+},
+"e792cb4a4e095ad240c0": {
+"bytes": 96697,
+"ctype": "text/plain; charset=UTF-8",
+"enc": "UTF-8",
+"file": "e792cb4a4e095ad240c0.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/cgi-bin/url/nph-aws2_min?disp=0&help=0&stn=0&tm2=202607192102"
+},
+"e98d6d199709a3a3320c": {
+"bytes": 13203,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "e98d6d199709a3a3320c.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181410"
+},
+"eac51c886ee6ea01f139": {
+"bytes": 14163,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "eac51c886ee6ea01f139.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190750"
+},
+"eb4a428ee4b1a606fa54": {
+"bytes": 96697,
+"ctype": "text/plain; charset=UTF-8",
+"enc": "UTF-8",
+"file": "eb4a428ee4b1a606fa54.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/cgi-bin/url/nph-aws2_min?disp=0&help=0&stn=0&tm2=202607192103"
+},
+"eb4ef46d1188af6c8c31": {
+"bytes": 21523,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "eb4ef46d1188af6c8c31.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191850"
+},
+"ec14210622aa9f330c97": {
+"bytes": 96697,
+"ctype": "text/plain; charset=UTF-8",
+"enc": "UTF-8",
+"file": "ec14210622aa9f330c97.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/cgi-bin/url/nph-aws2_min?disp=0&help=0&stn=0&tm2=202607192108"
+},
+"ec4ec6c621ac8f2803a2": {
+"bytes": 20954,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "ec4ec6c621ac8f2803a2.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180410"
+},
+"ec8a5b741684a1f78c56": {
+"bytes": 16563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "ec8a5b741684a1f78c56.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191410"
+},
+"edc25276213fd543d58e": {
+"bytes": 14163,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "edc25276213fd543d58e.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190810"
+},
+"edcc7a25393a545f9ad6": {
+"bytes": 21523,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "edcc7a25393a545f9ad6.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191900"
+},
+"ee2ca957f937f399f334": {
+"bytes": 13523,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "ee2ca957f937f399f334.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180920"
+},
+"ee656ebd15b141467efd": {
+"bytes": 96697,
+"ctype": "text/plain; charset=UTF-8",
+"enc": "UTF-8",
+"file": "ee656ebd15b141467efd.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/cgi-bin/url/nph-aws2_min?disp=0&help=0&stn=0&tm2=202607192109"
+},
+"ef2f137dc1db1f43f42f": {
+"bytes": 23443,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "ef2f137dc1db1f43f42f.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190357"
+},
+"f00376b36bb181651862": {
+"bytes": 14808,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "f00376b36bb181651862.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180800"
+},
+"f06c5c9ff5496c647ee9": {
+"bytes": 23443,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "f06c5c9ff5496c647ee9.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190310"
+},
+"f0f74895a10ca07da0f5": {
+"bytes": 14163,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "f0f74895a10ca07da0f5.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190800"
+},
+"f28080383797e63c46c5": {
+"bytes": 34604,
+"ctype": "image/png",
+"enc": null,
+"file": "f28080383797e63c46c5.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ03/cgi/dfs/nph-dfs_shrt_ana_5d?acc=3&auto_man=m&color=E&data0=GEMD&data1=R06&dtm=H0&effect=NTL&interval=1&map=G1&mask=M&mode=I&move=1&overlay=S&rand=1412&size=600&tm_ef=202607200900&tm_fc=202607191100&zoom_level=2&zoom_rate=2&zoom_x=6600000&zoom_y=1700000"
+},
+"f28b903d16db8a827ca3": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "f28b903d16db8a827ca3.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181700"
+},
+"f2972e07849aa0de6536": {
+"bytes": 96697,
+"ctype": "text/plain; charset=UTF-8",
+"enc": "UTF-8",
+"file": "f2972e07849aa0de6536.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/cgi-bin/url/nph-aws2_min?disp=0&help=0&stn=0&tm2=202607192116"
+},
+"f298d59f2454b73685d5": {
+"bytes": 20563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "f298d59f2454b73685d5.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180000"
+},
+"f2b72b979c3b193a90e8": {
+"bytes": 23443,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "f2b72b979c3b193a90e8.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190230"
+},
+"f2c3bd7d20078d90cc69": {
+"bytes": 19834,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "f2c3bd7d20078d90cc69.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607180350"
+},
+"f44e79c315872fed2de0": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "f44e79c315872fed2de0.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181710"
+},
+"f4d8c528278dfc39743f": {
+"bytes": 26003,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "f4d8c528278dfc39743f.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190200"
+},
+"f4fb31dfeb97daaf76c0": {
+"bytes": 26003,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "f4fb31dfeb97daaf76c0.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190130"
+},
+"f502adc5e0b02368b7ec": {
+"bytes": 13203,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "f502adc5e0b02368b7ec.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607181450"
+},
+"f64c846e2c410ac885c3": {
+"bytes": 24563,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "f64c846e2c410ac885c3.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607182030"
+},
+"f6f17c9228fb543379eb": {
+"bytes": 17203,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "f6f17c9228fb543379eb.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191540"
+},
+"facb9e46e24ff950db30": {
+"bytes": 96697,
+"ctype": "text/plain; charset=UTF-8",
+"enc": "UTF-8",
+"file": "facb9e46e24ff950db30.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/cgi-bin/url/nph-aws2_min?disp=0&help=0&stn=0&tm2=202607192106"
+},
+"fb8e4d76009498adf04c": {
+"bytes": 21043,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "fb8e4d76009498adf04c.gz",
+"saved": "2026-11-11 09:15",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607191820"
+},
+"fd8dd2e547d2d76f21a8": {
+"bytes": 26163,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "fd8dd2e547d2d76f21a8.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190010"
+},
+"fdab8e57ab12ff1f9a14": {
+"bytes": 13843,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "fdab8e57ab12ff1f9a14.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607190940"
+},
+"ff45f320f001b8315b49": {
+"bytes": 25843,
+"ctype": "text/plain;charset=EUC-KR",
+"enc": "EUC-KR",
+"file": "ff45f320f001b8315b49.gz",
+"saved": "2026-11-11 09:14",
+"url": "apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?disp=0&fe=f&help=0&tm=202607182330"
+}
+}

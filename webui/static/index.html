@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>기상재난관리</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="wiki.css">
+</head><body>
+<div class="wrapw">
+<div class="win" id="win">
+  <div class="tb pywebview-drag-region">
+    <div class="logo pywebview-drag-region"><button class="logo-b" id="fold" title="메뉴 접기" aria-label="왼쪽 메뉴 접기" aria-expanded="true"><i class="lg"><svg viewBox="0 0 24 24"><path d="M7 16.5a4.2 4.2 0 0 1-.5-8.3 5.6 5.6 0 0 1 10.8 1.3A3.5 3.5 0 0 1 17 16.5"/><path d="m12.6 12-2.4 3.6h2.8L11.4 20"/></svg></i><i class="fd"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 10l-2 2 2 2"/></svg></i><span class="lb" hidden>메뉴 접기</span></button><span id="brand">기상재난관리</span><span class="ver" id="ver" hidden></span></div>
+    <button class="lights" id="lights" aria-haspopup="dialog" aria-expanded="false" aria-controls="connpop" title="연결 — 눌러서 자세히"><span id="lt"></span></button>
+    <button class="btn sm wback" id="wback" title="보고서로 돌아가기 (Alt+Home)"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>보고서</button>
+    <div class="sp pywebview-drag-region"></div>
+    <div class="wc"><button class="ic" id="wmin" title="최소화" aria-label="최소화"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button><button class="ic" id="wmax" title="최대화 (제목줄 두 번 눌러도)" aria-label="최대화"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1.5"/></svg></button><button class="ic x" id="wx" title="닫기" aria-label="닫기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  </div>
+  <div class="conn connpop" id="connpop" role="dialog" aria-label="연결" hidden><b>연결</b>
+    <div><i id="c-kma"></i>기상청 API허브<span id="c-kma-t">—</span></div>
+    <div title="행정망(내부망) — 스마트방재(스방) 서버에 닿는지. 닿으면 스방 자료를 쓴다"><i id="c-net" class="w"></i>행망<span id="c-net-t">—</span></div>
+    <button class="eng" id="eng" title="보고서 엔진 — 눌러서 바꾸기"><i id="c-hwp"></i>보고서 엔진<span id="c-hwp-t">—</span></button>
+    <div id="c-srv" style="display:contents"></div>
+  </div>
+  <aside class="side">
+    <button class="nav on" data-v="all" title="보고서 — 묶음은 위 가로 탭에서"><svg viewBox="0 0 24 24"><path d="M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>보고서<span class="n" data-c="all"></span></button>
+    <div class="sec">날씨</div>
+    <div id="sidefx"></div>
+    <div class="sec">위키</div>
+    <button class="nav" id="wiki-nav" title="재난업무 위키 — 찾기 · 읽기 · 지도"><svg viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5M8 7h6M8 11h6"/></svg>위키</button>
+    <div class="grow"></div>
+    <button class="nav" id="notice-open" title="공지사항 — 새 판 변경사항 · 알림"><svg viewBox="0 0 24 24"><path d="M3 10v4a1 1 0 0 0 1 1h3l6 4V5L7 9H4a1 1 0 0 0-1 1z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>공지<i class="dot" id="notice-dot" hidden></i></button>
+    <button class="nav" id="req-open" title="기능개선요청 — 고쳐 주었으면 하는 것 · 있었으면 하는 기능을 적어 주세요(모두가 같이 봅니다)"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg>요청</button>
+    <button class="nav" id="set-open"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>설정</button>
+  </aside>
+  <div class="main">
+    <div class="body">
+      <section class="rep">
+        <div class="h"><h2 title="카드를 누르면 옵션 · ▶ 는 기본 옵션으로 바로">보고서</h2>
+          <label class="when" title="기준 일시 — 보고서가 이 시각 기준으로 만들어집니다"><small>기준</small><input type="datetime-local" id="dt" aria-label="기준 일시"><button id="now" type="button">지금</button></label>
+          <span class="sp"></span><div class="tabs" id="tabs"></div></div>
+        <div class="grid" id="grid"></div>
+      </section>
+      <section class="drawer" id="dr" aria-label="보고서 옵션">
+        <div class="dh"><div class="th" id="dth"></div><div><b id="dn"></b><small id="dd"></small></div><div class="dha">
+          <button class="btn sm" id="dtpl" hidden title="이 보고서 서식을 한글로 열어 직접 고칩니다" aria-haspopup="menu"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/></svg>서식 변경</button>
+          <button class="btn" id="dsave" hidden>저장</button><button class="btn pri" id="dgo" title="만들기 (Ctrl + Enter)"><svg viewBox="0 0 24 24"><path d="m6 4 14 8-14 8z"/></svg>만들기 <kbd style="background:none;border-color:rgba(255,255,255,.4);color:#fff">Ctrl ↵</kbd></button><button class="ic" id="dx" title="보고서 목록으로 (Esc)" aria-label="보고서 목록으로"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <div class="tplm" id="tplm" role="menu" hidden></div></div>
+        <div class="dsmp" id="dsmp" hidden></div></div>
+        <div class="db" id="db"></div>
+        
+      </section>
+      <aside class="wx" aria-label="경남 특보 · 발표 시각">
+        <div class="mapw"><svg id="gnmap" role="img" aria-label="경남 특보 지도"></svg><span class="chip g" id="al-t">받는 중</span></div>
+        <div class="chips" id="al" role="group" aria-label="특보 고르기 — 하나를 누르면 그 특보만"></div>
+        <div class="rel" id="rel" aria-label="발표 시각"></div>
+        <div class="wxdoc" id="wxdoc" hidden><img id="wxdoc-img" alt="보고서 견본 첫 쪽"><div class="wxguide" id="wxguide" hidden></div></div>
+        <div class="mgdoc" id="mgdoc" hidden></div>
+      </aside>
+    </div>
+    <section class="wikiv" id="wikiv" aria-label="위키">
+      <aside class="wl" aria-label="위키 탐색">
+        <div class="wtabs" role="tablist" aria-label="왼쪽 탭">
+          <button role="tab" data-lt="files" title="파일 탐색기" aria-label="파일 탐색기"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
+          <button role="tab" data-lt="search" title="검색 (Ctrl K)" aria-label="검색"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/></svg></button>
+          <button role="tab" data-lt="tags" title="태그" aria-label="태그"><svg viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.3"/></svg></button>
+        </div>
+        <div class="wpane" data-lp="files"><div class="wph" id="wfh">파일</div><div class="wtree" id="wtree" role="tree" aria-label="폴더"></div></div>
+        <div class="wpane" data-lp="search"><div class="wsb"><label><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/></svg><input id="wq" placeholder="제목 · 본문 · #태그 — 치는 대로" autocomplete="off" aria-label="위키 찾기"></label><small id="wqs"></small></div>
+          <div class="wres" id="wres" role="listbox" aria-label="찾은 글"></div></div>
+        <div class="wpane" data-lp="tags"><div class="wph" id="wth">태그</div><div class="wtagl" id="wtagl"></div></div>
+        <div class="wvault" id="wvault" hidden>
+          <button class="wvb" id="wvb" title="볼트 바꾸기 — 다른 위키 폴더 · 서버 사본" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M9 12h6"/></svg><span id="wvn">위키</span><svg class="wvc" viewBox="0 0 24 24"><path d="m8 10 4-4 4 4M8 14l4 4 4-4"/></svg></button>
+          <button class="ic" id="wset" title="위키 설정 — 볼트 · 받기" aria-label="위키 설정" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+          <div class="wvm" id="wvm" role="menu" aria-label="볼트" hidden></div>
+        </div>
+      </aside>
+      <div class="wsplit" id="wsl" role="separator" aria-orientation="vertical" aria-label="왼쪽 패널 너비 — 끌거나 ← → 키" tabindex="0"></div>
+      <div class="wm">
+        <div class="wbar">
+          <button class="ic" id="wtl" title="왼쪽 패널 접기 (Ctrl+[)" aria-label="왼쪽 패널 접기" aria-expanded="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
+          <button class="ic" id="wbk" title="뒤로 (Alt ←)" aria-label="뒤로" disabled><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
+          <button class="ic" id="wfw" title="앞으로 (Alt →)" aria-label="앞으로" disabled><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
+          <button class="ic" id="whome" title="위키 홈 (Alt+H)" aria-label="위키 홈"><svg viewBox="0 0 24 24"><path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg></button>
+          <span class="wcr" id="wcr"></span><span class="sp"></span>
+          <button class="btn sm wver" id="wver" hidden></button>
+          <button class="btn sm wedit" id="wnew" title="새 글 — 지금 글과 같은 폴더에"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>새 글</button>
+          <button class="btn sm wedit" id="wedit" title="이 글 고치기 (Ctrl+E) — 저장하면 서버 원본(NAS)에 바로" hidden><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>편집</button>
+          <button class="btn sm wedit" id="wasb" title="AI 편집 — 고칠 내용을 말로 적으면 AI 가 위키에서 근거 글을 찾아 고친 안을 보여 줍니다" aria-haspopup="dialog" hidden><svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5 13.8 11.3 12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>AI 편집</button>
+          <button class="btn sm wedit" id="wobs" title="이 PC 옵시디언으로 열기 — 거기서 고친 것도 30초 안에 서버 원본으로 올라갑니다"><svg viewBox="0 0 24 24"><path d="M12 2 5 7l1.5 9L12 22l5.5-6L19 7z"/><path d="M9 9.5 12 22M15 9.5 12 22M5 7l7 3 7-3"/></svg>옵시디언</button>
+          <button class="btn sm wedit" id="wadm" title="위키 관리자 로그인 — 관리자가 고친 글은 검토 없이 원본(NAS) · git 에 바로" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/></svg><span id="wadm-t">관리자</span></button>
+          <button class="btn sm wai-open" id="wai" title="위키를 ChatGPT · Claude · 기관 AI 에 넣어 쓰는 법" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5 13.8 11.3 12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>AI에 넣기</button>
+          <button class="ic" id="wprint" title="인쇄 — 이 글 본문만 (Ctrl+P)" aria-label="이 글 인쇄"><svg viewBox="0 0 24 24"><path d="M7 9V3h10v6M7 18H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="7" y="14" width="10" height="7" rx="1"/></svg></button>
+          <button class="ic" id="wgraph" title="그래프 보기 (Ctrl+G) — 지금 글 둘레 크게 · 전체 지도" aria-label="그래프 보기"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="10" cy="18" r="2.5"/><path d="M8.2 7 15.6 7.6M7 8.3l2.2 7.5M16.6 10.1l-5 6"/></svg></button>
+          <button class="ic" id="wtr" title="오른쪽 패널 접기 (Ctrl+])" aria-label="오른쪽 패널 접기" aria-expanded="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button>
+        </div>
+        <div class="wdoc" id="wdoc"><div class="wdin" id="win2"><div class="wempty">위키를 읽는 중…</div></div></div>
+        <div class="wzoom" role="group" aria-label="글자 크기"><button id="wzm" title="작게 (Ctrl −)" aria-label="글자 작게">−</button><button id="wz0" title="원래대로 (Ctrl 0)" aria-label="글자 크기 원래대로">100%</button><button id="wzp" title="크게 (Ctrl +)" aria-label="글자 크게">+</button></div>
+      </div>
+      <div class="wsplit" id="wsr" role="separator" aria-orientation="vertical" aria-label="오른쪽 패널 너비 — 끌거나 ← → 키" tabindex="0"></div>
+      <aside class="wr" aria-label="이어진 글">
+        <div class="wgh"><span>로컬 그래프</span><span class="sp"></span><button class="ic" id="wgx" title="크게 보기 (Ctrl+G)" aria-label="로컬 그래프 크게 보기"><svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button></div>
+        <div id="wmini" aria-label="로컬 그래프 — 점을 누르면 그 글로"></div>
+        <div class="wtabs" role="tablist" aria-label="오른쪽 탭">
+          <button role="tab" data-rt="back" title="백링크 — 이 글을 가리키는 글" aria-label="백링크"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg><span id="wbn"></span></button>
+          <button role="tab" data-rt="out" title="나가는 링크 — 이 글이 가리키는 글" aria-label="나가는 링크"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></svg><span id="won"></span></button>
+          <button role="tab" data-rt="toc" title="개요" aria-label="개요"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></button>
+        </div>
+        <div class="wpane" data-rp="back"><div id="wbl"></div></div>
+        <div class="wpane" data-rp="out"><div id="wol"></div></div>
+        <div class="wpane" data-rp="toc"><div class="wtoc" id="wtoc"></div></div>
+      </aside>
+      <div class="waiv" id="wasv" role="dialog" aria-modal="true" aria-labelledby="was-h" hidden>
+        <div class="waib wasb">
+          <div class="waih"><div><h2 id="was-h">AI 편집</h2><p>고치고 싶은 내용을 말로 적으세요. AI 가 위키에서 관련 글을 찾아 <b>근거</b>로 삼아 고친 안을 쓰고, 바뀐 곳을 나란히 보여 줍니다. 확인하고 고른 글만 저장됩니다.</p></div>
+            <button class="ic" id="was-x" title="닫기 (Esc)" aria-label="닫기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+          <div id="was-ask">
+            <textarea class="in2 was-q" id="was-q" rows="4" maxlength="4000" aria-label="고칠 내용" placeholder="예) 호우 비상단계 기준에서 경보 4개 시군 이상이면 2단계로 되어 있는데, 3개 시군 이상으로 바뀌었다. 관련된 표와 요약도 같이 맞춰 줘."></textarea>
+            <label class="was-f" id="was-fl" hidden><input type="checkbox" id="was-focus" checked> <span id="was-ft"></span></label>
+            <div class="wair"><button class="btn pri" id="was-go">AI 에게 맡기기</button><span class="msg" id="was-msg" role="status"></span></div>
+            <p class="hint" id="was-who"></p>
+          </div>
+          <div id="was-res" hidden>
+            <div class="was-src" id="was-src"></div>
+            <div class="was-note" id="was-note"></div>
+            <div id="was-warn"></div>
+            <div id="was-edits"></div>
+            <div class="wair was-foot"><button class="btn pri" id="was-save">선택한 글 저장</button><button class="btn" id="was-back">다시 요청하기</button><span class="msg" id="was-smsg" role="status"></span></div>
+          </div>
+        </div>
+      </div>
+      <div class="waiv" id="wadmv" role="dialog" aria-modal="true" aria-labelledby="wadm-h" hidden>
+        <div class="waib wadmb">
+          <div class="waih"><div><h2 id="wadm-h">위키 관리자</h2><p id="wadm-p">관리자로 로그인하면 고친 글이 <b>검토 없이</b> 1분 안에 원본(NAS) · git · GitHub 에 들어갑니다. 로그인하지 않으면 고치기 요청으로 가서 관리자가 검토한 뒤 반영됩니다.</p></div>
+            <button class="ic" id="wadm-x" title="닫기 (Esc)" aria-label="닫기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+          <form id="wadm-f" class="wadmf" autocomplete="off">
+            <label id="wadm-l1">아이디 <input id="wadm-id" autocomplete="username" spellcheck="false"></label>
+            <label id="wadm-l2">비밀번호 <input id="wadm-pw" type="password" autocomplete="current-password"></label>
+            <label id="wadm-l3" hidden>새 비밀번호(8자 이상) <input id="wadm-n1" type="password" autocomplete="new-password"></label>
+            <label id="wadm-l4" hidden>새 비밀번호 한 번 더 <input id="wadm-n2" type="password" autocomplete="new-password"></label>
+            <div class="wair"><button class="btn pri" id="wadm-go">로그인</button><button type="button" class="btn" id="wadm-out" hidden>로그아웃</button><span class="msg" id="wadm-msg" role="alert"></span></div>
+          </form>
+        </div>
+      </div>
+      <div class="waiv" id="wsetv" role="dialog" aria-modal="true" aria-labelledby="wset-h" hidden>
+        <div class="waib wsetb">
+          <div class="waih"><div><h2 id="wset-h">위키 설정</h2><p>어느 위키(볼트)를 읽을지 고릅니다. GitHub 에서 <b>git clone</b> 한 폴더를 고르면 켤 때 · 5분마다 새 글을 스스로 받습니다.</p></div>
+            <button class="ic" id="wset-x" title="닫기 (Esc)" aria-label="닫기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+          <div class="wsetf">
+            <div class="wsetr"><span>출처</span><div class="seg" id="wset-src" role="radiogroup"><span role="radio" tabindex="0" data-v="folder">이 PC 폴더</span><span role="radio" tabindex="0" data-v="server">서버에서 받기</span></div></div>
+            <div class="wsetr" id="wset-dirr"><span>위키 폴더</span><div class="wsetd"><input class="in2" id="wset-dir" spellcheck="false" aria-label="위키 폴더"><button class="btn" id="wset-pick">찾기</button></div></div>
+            <div class="msg" id="wset-chk"></div>
+            <div class="wsetr"><span>새 글 받기</span><div class="wsetd"><span class="msg" id="wset-pullst"></span><button class="btn" id="wset-pull">지금 받기</button></div></div>
+            <div class="wair"><button class="btn pri" id="wset-save">저장하고 다시 읽기</button><span class="msg" id="wset-msg" role="alert"></span></div>
+          </div>
+        </div>
+      </div>
+      <div class="waiv" id="waiv" role="dialog" aria-modal="true" aria-labelledby="wai-t" hidden>
+        <div class="waib">
+          <div class="waih"><div><h2 id="wai-t">위키를 AI 에 넣어 쓰기</h2><p>이 위키는 찾아 읽기보다 <b>AI(ChatGPT · Claude · 기관 AI)에 넣어 묻는 데</b> 쓰라고 만든 것입니다. 옵시디언이 없어도 됩니다 — 아래 묶음을 AI 의 '참고 자료'로 올리면 AI 가 위키를 근거로 답합니다.</p></div>
+            <button class="ic" id="wai-x" title="닫기 (Esc)" aria-label="닫기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+          <ol class="wais">
+            <li><b>묶음 만들기</b><p>위키 전체(약 300쪽)를 분야별 파일 11개로 묶어 output 폴더에 둡니다 — 규칙 · 목차(00_먼저읽기) + 분야(01~10) + 지시문 · 안내.</p>
+              <div class="wair"><button class="btn pri" id="wai-pack">묶음 만들기</button><span class="msg" id="wai-msg"></span></div><div class="waif" id="wai-files"></div></li>
+            <li><b>AI 에 올리기</b>
+              <div class="waic">
+                <div><h3>ChatGPT</h3><p>왼쪽 메뉴 <b>프로젝트</b> → 새 프로젝트 → <b>파일 추가</b>로 묶음의 .md 파일을 모두 올립니다. 프로젝트 <b>지침</b>에 아래 지시문을 붙여 넣습니다.</p></div>
+                <div><h3>Claude</h3><p><b>프로젝트</b> → 새 프로젝트 → <b>프로젝트 지식</b>에 .md 파일을 올리고, <b>프로젝트 지침</b>에 지시문을 붙여 넣습니다.</p></div>
+                <div><h3>기관 AI · 그 밖</h3><p>'참고 자료 · 지식 폴더 · 문서 올리기'가 있는 곳이면 같은 파일을 올리고, 지시문은 지침(시스템 프롬프트)이나 첫 메시지에 넣습니다.</p></div>
+              </div>
+              <p class="hint">메뉴 이름은 서비스 판에 따라 조금 다를 수 있습니다. 파일을 다 못 올리면 <b>00_먼저읽기</b>와 필요한 분야만 올리세요(예: 상황실이면 02 · 03 · 04).</p></li>
+            <li><b>지시문 붙여 넣기</b><p>AI 가 위키를 근거로 · 출처를 달아 · 없으면 없다고 답하게 하는 글입니다.</p>
+              <textarea class="in2 waip" id="wai-prompt" readonly rows="8" aria-label="지시문"></textarea>
+              <div class="wair"><button class="btn" id="wai-copy">지시문 복사</button><span class="msg" id="wai-cmsg"></span></div></li>
+            <li><b>바뀌면 다시 — 업데이트는 각자</b><p>위키 원본은 담당자 노트북에서 계속 고쳐 기상 서버에 올립니다. 위키 위쪽에 <b>[새 판 · 업데이트]</b>가 보이면 눌러 이 PC 사본을 최신으로 받고, <b>[묶음 만들기]</b>를 다시 눌러 AI 프로젝트의 옛 파일을 지운 뒤 새 파일을 올립니다. 고칠 곳이 보이면 위키 담당자에게 알려 주세요(이 PC 사본을 고치면 다음 업데이트 때 덮어씁니다). [위키 폴더 열기]는 이 PC 가 읽는 폴더를 엽니다.</p>
+              <div class="wair"><button class="btn" id="wai-vault">위키 폴더 열기</button><button class="btn" id="wai-howto">위키 사용법 글 보기</button></div></li>
+          </ol>
+          <div class="waiw"><b>주의</b> ChatGPT · Claude 같은 외부 AI 에 올린 자료는 기관 밖 서버로 갑니다. 개인정보 · 비공개 · 대외비 자료는 위키에 넣지 말고, 기관의 생성형 AI 이용 지침을 따르세요. AI 가 답한 숫자 · 기준은 원문으로 한 번 더 확인하세요.</div>
+        </div>
+      </div>
+      <div class="wmap" id="wmap" role="dialog" aria-label="위키 그래프">
+        <div class="mt"><nav id="wmcr" aria-label="그래프 위치"></nav><span class="sp"></span><button id="wmx" title="닫기 (Esc · Ctrl+G)">닫기 ✕</button></div>
+        <div id="wmg"></div><div class="mtip" id="wmtip"></div>
+      </div>
+    </section>
+    <section class="sidev" id="sidev" aria-labelledby="sv-n">
+      <div class="sv-h"><span class="sv-ic" id="sv-ic" aria-hidden="true"></span><div class="sv-t"><h2 id="sv-n"></h2><small id="sv-d"></small></div><span class="sp"></span>
+        <button class="btn" id="sv-save" hidden>저장</button></div>
+      <div class="sv-b" id="sv-b"></div>
+    </section>
+    <section class="settings" id="settings" aria-label="설정"><div class="set-h"><h2>설정</h2><span class="sp"></span><button class="ic" id="set-x" title="닫기 (Esc)" aria-label="설정 닫기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+      <div class="set-w"><nav id="set-tabs"></nav><div id="set-body"></div></div></section>
+    <footer class="taskbar" aria-label="작업표시줄">
+      <div class="tbjobs" id="tbjobs" role="list" aria-label="만드는 중인 보고서 — 누르면 자세히"></div><span class="status" id="status"></span><span class="sp"></span><span class="appver" id="appver" title="이 프로그램 판"></span>
+      <button class="tbi" data-tt="jobs" title="진행 — 만드는 보고서" aria-label="진행"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><small id="qn"></small><i class="dot"></i></button>
+      <button class="tbi" data-tt="files" title="최근 파일" aria-label="최근 파일"><svg viewBox="0 0 24 24"><path d="M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5"/></svg><i class="dot"></i></button>
+      <button class="tbi" data-tt="logs" title="로그 — 작업마다 남는 기록" aria-label="로그"><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg><i class="dot"></i></button>
+      <button class="tbi" data-tt="basis" title="자료 기준 — 보고서가 쓴 자료 시각 · 기상청 실패" aria-label="자료 기준"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="8" ry="2.5"/><path d="M4 5.5v13c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5v-13M4 12c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5"/></svg><i class="dot"></i></button>
+    </footer>
+    <div class="pop" id="pop" role="dialog" aria-labelledby="popt" tabindex="-1" hidden>
+      <div class="poph"><b id="popt"></b><span class="sp"></span>
+        <button class="ic" id="trayx" title="다 된 것 치우기" aria-label="다 된 것 치우기"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
+        <button class="ic" id="popx" title="닫기 (Esc)" aria-label="닫기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+      <div class="tp" data-tp="jobs" id="jobs" hidden><div class="empty">만드는 보고서가 없습니다.</div></div>
+      <div class="tp" data-tp="files" hidden><div id="files"></div><a href="#" id="folder">output 폴더 열기 ↗</a></div>
+      <div class="tp" data-tp="logs" hidden><div class="hint tph">작업마다 남는 기록입니다(최근 100개). 눌러서 펼칩니다.</div><div id="logs"></div><a href="#" id="logdir">로그 폴더 열기 ↗</a></div>
+      <div class="tp" data-tp="basis" hidden><div class="hint tph">보고서가 어떤 자료를 몇 시 기준으로 썼는지 · 기상청에서 못 받은 자료입니다.</div><div id="basis"></div></div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+</div>
+<script src="vendor/marked.min.js"></script>
+<script src="vendor/purify.min.js"></script>
+<script src="vendor/force-graph.min.js"></script>
+<script src="gn_map.js"></script>
+<script src="app.js"></script>
+<script src="report_guide.js"></script>
+<script src="panels.js"></script>
+<script src="wiki.js"></script>
+</body></html>

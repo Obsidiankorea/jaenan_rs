@@ -1,0 +1,893 @@
+"use strict";
+/* 새 런처 화면 — 자료 · 실행은 파이썬(webui/app.py Api, window.pywebview.api). 브라우저로 그냥 열면(api 없음) 보기용 가짜 자료로 그린다. */
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+// 스방 서버에 닿지 않는 PC(일반 인터넷, init.bangjae=false) — 스방 선택지를 숨긴다. 내부망이면 보인다
+window.BJ = true;
+const S = { all: [], view: "all", tab: "all", q: "", jobs: {}, alerts: [], cur: null, eng: { engine: "pyhwpx", pc: [] }, pick: new Set() };
+let GROUPS = ["재난상황과", "풍수해", "기후재난", "그림 · 움짤"];   // 서식 폴더를 새로 만들면 boot 가 탭을 더한다
+
+/* 가짜 자료(브라우저 미리보기) — 파이썬이 없을 때만 */
+/* 왼쪽 메뉴 아이콘 — 그림 글자(이모지) 말고 다른 메뉴와 같은 선 아이콘 */
+const SIDE_IC = {
+  dashboard: `<svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="10" rx="1.5"/><rect x="13" y="3" width="8" height="6" rx="1.5"/><rect x="13" y="11" width="8" height="10" rx="1.5"/><rect x="3" y="15" width="8" height="6" rx="1.5"/></svg>`,
+  watch: `<svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>`,
+};
+const FAKE = {
+  init: () => ({ now: "202611240600", version: "미리보기", features: [
+    { key: "weather", name: "기상상황보고", icon: "🌤️", desc: "HWP 기상상황보고 서식 작성", group: "재난상황과", ext: "hwp", tasks: [] },
+    { key: "daily", name: "일일상황보고", icon: "📄", desc: "HWP 일일상황보고 서식 작성 · 06시 기온·강수량", group: "재난상황과", ext: "hwp", tasks: [{ key: "temponly", name: "06시 기온·강수량 입력" }] },
+    { key: "kakao", name: "카톡보고", icon: "💬", desc: "카카오톡용 텍스트 보고서", group: "재난상황과", ext: "png", gui: true, tasks: [] },
+    { key: "nature", name: "호우 대처상황 보고", icon: "🌧️", desc: "특보 이력 · 기상전망 · 강우 현황 · 레이더", group: "풍수해", ext: "hwp", tasks: [] },
+    { key: "alertimg", name: "특보이미지", icon: "🗺️", desc: "기상특보 모자이크 이미지 · 빠른확인", group: "그림 · 움짤", ext: "png", gui: true, tasks: [] },
+    { key: "emergency", name: "긴급보고서", icon: "🚨", desc: "호우 등 긴급 상황보고 · 예측·실측·종합·움짤", group: "그림 · 움짤", ext: "png", gui: true, tasks: [] },
+    { key: "dashboard", name: "대시보드", icon: "📊", desc: "경남 기상 대시보드 켜기·열기", side: true, gui: true, tasks: [] },
+    { key: "watch", name: "감시모드", icon: "👁️", desc: "초단기예측 시우량·기상특보 감시", side: true, gui: true, tasks: [] }],
+    server: [
+      { key: "meeting", name: "상황판단회의", group: "풍수해", ext: "hwp", server: true, desc: "기상전망 · 예상강우 · 특보 + 중점 유의사항 · 조치계획", opts: [{ k: "kinds", label: "재난 종류", type: "multi", values: ["호우", "태풍", "강풍", "풍랑", "대설", "한파", "폭염"], default: ["호우"] }, { k: "title", label: "회의 제목", type: "text", hint: "비우면 「기간 종류 대비」" }, { k: "start", label: "기간 시작", type: "dt", hint: "비우면 전일 00시" }, { k: "end", label: "기간 끝", type: "dt", hint: "비우면 지금" }, { k: "place", label: "회의 장소", type: "text", hint: "비우면 자연재난과" }, { k: "chair", label: "회의주재", type: "text", hint: "비우면 자연재난과장" }, { k: "attend", label: "참석대상", type: "text", hint: "비우면 자연재난과, 재난상황과, 도로과" }] },
+      { key: "outlook", name: "기상전망보고", group: "풍수해", ext: "hwp", server: true, desc: "통보문 · 예상 강수량 · 3시간 강수량 분포도(사흘)", opts: [{ k: "title", label: "제목", type: "text" }] },
+      { key: "typhoon", name: "태풍 예상경로보고", group: "풍수해", ext: "hwp", server: true, desc: "태풍 표 · 진로도 · 이름 뜻 · 예상진로 비교", opts: [{ k: "title", label: "제목", type: "text" }, { k: "typ", label: "태풍 번호", type: "int", hint: "비우면 진행 중인 태풍" }] },
+      { key: "typhoon_brief", name: "태풍 4기관 브리핑", group: "풍수해", ext: "html", server: true, desc: "휴대폰으로 보는 예상진로 · 반경 · 경남 강풍권 시간(HTML 한 파일). 태풍이 있을 때만 — 없으면 [샘플 보기]", opts: [{ k: "typ", label: "태풍 번호", type: "int", hint: "비우면 진행 중인 태풍" }] },
+      { key: "winter", name: "기상 전망 보고", group: "기후재난", ext: "hwp", server: true, desc: "통보문 종합 · 특보 · 그림 셋 · 이틀 최저/최고", opts: [{ k: "title", label: "제목", type: "text" }] },
+      { key: "winter5", name: "상세 기상 전망 보고", group: "기후재난", ext: "hwp", server: true, desc: "통보문 · 특보 · 기온 분포도 · 닷새 최저/최고", opts: [{ k: "title", label: "제목", type: "text" }] },
+      { key: "cold", name: "한파 대처상황 보고", group: "기후재난", ext: "hwp", server: true, desc: "한파특보 표 · 예보 기온 범위 · 그림 셋", opts: [{ k: "title", label: "제목", type: "text" }, { k: "stage", label: "위기경보 칸", type: "text" }] },
+      { key: "snow", name: "대설 대처 상황 보고", group: "기후재난", ext: "hwp", server: true, desc: "특보 · 24시간 신적설 · 강수형태 분포도", opts: [{ k: "title", label: "제목", type: "text" }] }] }),
+  alerts: () => ({ ok: true, items: [{ name: "호우경보", regions: ["거제", "통영"], warn: true }, { name: "호우주의보", regions: ["창원", "고성", "남해"], warn: false }, { name: "강풍주의보", regions: ["남해", "거제", "통영"], warn: false }, { name: "폭염중대경보", regions: ["밀양", "창녕"], warn: true }, { name: "폭염경보", regions: ["함안", "의령", "합천"], warn: true }, { name: "폭염주의보", regions: ["진주", "산청"], warn: false }] }),
+  job_logs: () => [
+    { file: "20261126_091200_snow.json", key: "snow", name: "대설대처상황보고", start: "2026-11-26 09:12:00", state: "done", took: 57, files: ["대설대처상황보고.hwp"], base: "202611260900",
+      basis: [{ name: "현재기온(스방)", at: "11.26. 09시 정시" }, { name: "신적설 분포도", at: "11.26. 09시" }, { name: "동네예보 통보문", at: "11.26. 05:00 발표" }],
+      warn: [{ label: "AWS 관측", fail: 1, total: 2, why: "ReadTimeout" }] },
+    { file: "20261126_085000_meeting.json", key: "meeting", name: "상황판단회의", start: "2026-11-26 08:50:00", state: "fail", took: 12, text: "RuntimeError: 서식을 못 찾았습니다", basis: [], warn: [] },
+    { file: "20261126_080000_weather.json", key: "weather", name: "기상상황보고", start: "2026-11-26 08:00:00", state: "done", took: 31, basis: [], warn: [] }],
+  job_log: n => "09:12:00 [서버] 대설대처상황보고 시작\n09:12:12 [기상청 길] 기상 서버 안 됨(ReadTimeout)\n09:12:52 sd_day 받음\n09:12:57 다 됐다",
+  recent: () => [{ path: "a", name: "재난안전 일일상황보고(11.23.일 06시 기준).hwpx", ext: "hwpx", mtime: Date.now() / 1000 - 86400 }, { path: "b", name: "강수현황 종합 1장.png", ext: "png", mtime: Date.now() / 1000 - 40000 }],
+  stop: id => { setTimeout(() => ui.ev({ t: "job", id, state: "stop", took: 1 }), 400); return true; },
+  run: () => { const id = Math.round(Math.random() * 1e6); setTimeout(() => ui.ev({ t: "job", id, name: "미리보기", state: "run" }), 50); setTimeout(() => ui.ev({ t: "job", id, state: "done", took: 3, files: [] }), 2500); return id; },
+  engine: v => ({ engine: v || "pyhwpx", want: v || "pyhwpx", rhwp: [true, "준비됨"], pc: ["daily", "nature", "weather"] }),
+  phrases: () => ({ 유의사항: [{ text: "산사태 우려 지역에 대한 **선제적 대피 판단 추진 및 대피 철저**", kinds: ["호우", "태풍"], subs: [] }, { text: "해안가 강풍·풍랑 대비 **선박 결박·인양**", kinds: ["강풍", "풍랑", "태풍"], subs: [] }, { text: "○○ 지역 배수시설 점검", kinds: ["호우"], subs: [] }],
+    조치계획: [{ text: "**재난 상황 신속 전파 및 피해예방 홍보** 실시", kinds: ["호우", "태풍", "강풍"], subs: ["- 재난문자 발송"] }] }),
+  templates: k => [{ 판: "로컬", name: `02_${k}.template`, path: "a", now: true }, { 판: "서버", name: `02_${k}.template`, path: "b", now: false }], open_template: () => ({ ok: true }),
+  maximize: on => on ?? true, wiki: () => fetch("wiki.sample.json").then(r => r.ok ? r.json() : { err: "미리보기 — 위키 자료 없음" }).catch(() => ({ err: "미리보기 — 위키 자료 없음" })),
+  wiki_ai_ready: () => ({ ok: true, model: "미리보기" }),   // 위키 [AI 편집] 미리보기 — 실제는 서버 AI(server/wiki_ai.py)
+  wiki_ai_edit: q => new Promise(r => setTimeout(() => r({ ok: true, sources: [{ id: "위기경보와 비상단계", path: "대응/풍수해/체계/위기경보와 비상단계.md", summary: "단계표", score: 12 }], note: `(미리보기) 「${q}」 — 가짜 답입니다.`,
+    warnings: ["미리보기 경고 예시"], usage: { sec: 1.2, model: "미리보기" },
+    edits: [{ path: "대응/풍수해/체계/위기경보와 비상단계.md", new: false, sha: "x", why: "읽는 법에 한 문장 추가", old: Array.from({ length: 30 }, (_, i) => `줄 ${i + 1}`).join("\n") + "\n", text: Array.from({ length: 30 }, (_, i) => i === 14 ? "줄 15 (고침)\n새로 덧붙인 줄" : `줄 ${i + 1}`).join("\n") + "\n" }] }), 900)),
+  wiki_save: () => new Promise(r => setTimeout(() => r({ ok: true, sha: "y", requested: true }), 400)),
+  typhoon_now: () => ({ ok: true, list: [] }), brief_sample: s => ({ ok: true, name: "태풍4기관브리핑_샘플.html" }),
+  open_file: () => false, open_folder: () => {},
+};
+const API = new Proxy({}, { get: (_, k) => (...a) => window.pywebview?.api ? window.pywebview.api[k](...a) : Promise.resolve(FAKE[k] ? FAKE[k](...a) : null) });
+
+/* 기준 일시 — YYYYMMDDHHMM ↔ datetime-local */
+const toLocal = t => `${t.slice(0, 4)}-${t.slice(4, 6)}-${t.slice(6, 8)}T${t.slice(8, 10)}:${t.slice(10, 12)}`;
+const fromLocal = v => v.replace(/\D/g, "").slice(0, 12);
+const pad = n => String(n).padStart(2, "0");
+/* 기준 — 손으로 고치지 않았으면 늘 지금(켜 둔 채 덮었다 열어도 켤 때 시각에 멈추지 않게) */
+const baseT = () => { if (!S.pinned) $("dt").value = toLocal(nowT()); return fromLocal($("dt").value); };
+const nowT = () => { const d = new Date(); return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}${pad(d.getHours())}${pad(d.getMinutes())}`; };
+
+/* 실제 보고서 첫 쪽 — 자연재난과 보고서 서식 견본 한글 파일의 미리보기(PrvImage)를 뽑아 둔 것 */
+const REAL = new Set(["weather", "daily", "emergency", "outlook", "rainfc", "meeting", "nature", "typhoon", "typhoon_brief", "winter", "winter5", "snow", "cold",
+  "kakao", "alertimg", "combo", "gif", "rain", "forecast"]);   // typhoon_brief = 샘플 브리핑 화면 · 그림 카드 = 지난 호우(07.19 21:17 저장본)로 실제 만든 그림
+function thumb(r) {
+  if (REAL.has(r.key)) return `<div class="real"><img src="thumbs/${r.key}.${r.key === "gif" ? "gif" : "jpg"}" alt="" loading="lazy"></div>`;   // 움짤은 움직이는 그대로
+  if (r.ext !== "hwp") return `<div class="pic"></div>`;
+  const map = /nature|outlook|winter|cold|snow|typhoon|meeting/.test(r.key);
+  return `<div class="pg"><i class="t"></i><i></i><i class="s"></i>${map ? '<i class="m"></i>' : '<i class="b"></i>'}<i></i><i class="s"></i><i></i></div>`;
+}
+function card(r) {
+  const tag = r.ext === "hwp" || r.key === "emergency" ? "hwp" : r.ext === "html" ? "html" : r.ext === "gif" ? "gif" : "png";   // 긴급보고서는 HWP 한 장(행망 시험 2026-11-27)
+  return `<div class="card${S.pick.has(r.key) ? " picked" : ""}" data-k="${esc(r.key)}" tabindex="0" role="button" aria-label="${esc(r.name)} 옵션">
+    <div class="th">${thumb(r)}</div>
+    <div class="cb"><b><span class="tag ${tag}">${tag.toUpperCase()}</span>${esc(r.name)}</b><p>${esc(r.desc)}</p>
+      <div class="cf">${r.gui || (!r.server && r.ext !== "hwp") ? '<span class="where"><i></i>이 PC</span>' : `<span class="where"><i${r.server ? ' class="s"' : ""}></i>${r.server || (S.eng.engine === "rhwp" && S.eng.pc.includes(r.key)) ? `${S.eng.engine} · 이 PC` : "이 PC (한글)"}</span>`}
+        <span class="sp"></span>${r.key === "weather" ? `<button class="mk w17" data-w17="${esc(r.key)}" title="오늘 17시 발표(통보문 · 단기예보)가 기상청 API 에 다 올라올 때까지 1분마다 확인하고, 올라오면 바로 만듭니다(최대 60분 · 기준 17:00)">17시 대기</button>` : ""}${r.gui ? "" : `<button class="pk${S.pick.has(r.key) ? " on" : ""}" data-cpick="${esc(r.key)}" title="여러 개 고르기 — 고른 뒤 [모두 만들기] (Ctrl+누르기도 됨)" aria-label="${esc(r.name)} 고르기" aria-pressed="${S.pick.has(r.key)}"><svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg></button>`}<button class="mk" data-mk="${esc(r.key)}" title="${r.gui ? "옵션 열기" : "기본 옵션으로 바로 만들기"}" aria-label="${esc(r.name)} 바로 만들기"><svg viewBox="0 0 24 24"><path d="m7 4 13 8-13 8z"/></svg></button></div></div></div>`;
+}
+function draw() {
+  const g = S.tab, q = S.q.trim();
+  const list = S.all.filter(r => !r.side && (g === "all" || r.group === g) && (!q || (r.name + r.desc).includes(q)))
+    .sort((a, b) => (GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group)) || ((a.ord ?? 99) - (b.ord ?? 99)));   // 묶음 → 서식 연번
+  $("grid").innerHTML = list.map(card).join("") || `<div class="empty">찾는 보고서가 없습니다.</div>`;
+  const n = k => S.all.filter(r => !r.side && (k === "all" || r.group === k)).length;
+  $("tabs").innerHTML = ["all", ...GROUPS].map(k => `<button data-g="${k}" class="${S.tab === k ? "on" : ""}">${k === "all" ? "전체" : k}<i>${n(k)}</i></button>`).join("");
+  document.querySelectorAll("[data-c]").forEach(e => e.textContent = n(e.dataset.c));
+}
+
+async function loadAlerts() {
+  S.alAt = Date.now();
+  const t0 = performance.now(), r = await API.alerts(baseT());
+  S.alerts = r?.items || [];
+  $("c-kma").className = r?.ok ? "" : "w"; $("c-kma-t").textContent = r?.ok ? `${((performance.now() - t0) / 1000).toFixed(1)}s` : "실패"; drawLights();
+  $("al-t").textContent = r?.ok ? `${$("dt").value.slice(11)} 기준` : "못 받음";
+  drawAlerts(r);
+}
+/* 경남 특보 — 특보 종류마다 색, 단계는 무늬(주의보 빗금 · 경보 칠 · 중대경보 칠 + 격자).
+   칩은 거르개: 처음엔 전부(겹쳐 보인다), 하나를 누르면 그것만, 더 누르면 더하기 · 빼기, [전체 보기]로 되돌리기 */
+const AL_C = { 호우: "#3b82f6", 강풍: "#14b8a6", 대설: "#a78bfa", 한파: "#22d3ee", 폭염: "#f97316", 건조: "#d4a24c",
+  태풍: "#ec4899", 풍랑: "#6366f1", 황사: "#b08d57", 폭풍해일: "#0ea5e9", 지진해일: "#ef4444" };
+const AL_LV = { 주의보: 1, 경보: 2, 중대경보: 3 };
+const LV_N = ["", "주의보", "경보", "중대경보"];
+function alParse(name) { const m = /^(.*?)(중대경보|경보|주의보)$/.exec(name || ""); return m ? { t: m[1] || name, lv: AL_LV[m[2]] } : { t: name, lv: 1 }; }
+function alTypes() {
+  const T = new Map();
+  for (const a of S.alerts) {
+    const { t, lv } = alParse(a.name);
+    if (!T.has(t)) T.set(t, { t, lv: 0, by: {}, items: [] });
+    const e = T.get(t);
+    e.lv = Math.max(e.lv, lv); e.items.push(a);
+    for (const g of a.regions) { const k = g.replace(/(시|군)$/, ""); e.by[k] = Math.max(e.by[k] || 0, lv); }
+  }
+  return [...T.values()].sort((x, y) => y.lv - x.lv || x.t.localeCompare(y.t));
+}
+function drawAlerts(r) {
+  const ts = S.alT = alTypes();
+  if (S.alSel) { for (const t of [...S.alSel]) if (!ts.some(x => x.t === t)) S.alSel.delete(t); if (!S.alSel.size) S.alSel = null; }
+  const on = t => !S.alSel || S.alSel.has(t);
+  const 줄 = x => x.items.map(a => `${a.name.slice(x.t.length)} ${a.regions.slice(0, 3).join("·")}${a.regions.length > 3 ? ` 외 ${a.regions.length - 3}` : ""}`).join(" / ");
+  $("al").innerHTML = ts.length
+    ? ts.map(x => `<button class="chip al${on(x.t) ? " on" : ""}" data-al="${esc(x.t)}" style="--c:${AL_C[x.t] || "#94a3b8"}" aria-pressed="${on(x.t)}"
+        title="${esc(x.items.map(a => `${a.name}: ${a.regions.join(" · ")}`).join(" | "))}"><i></i><b>${esc(x.t)}</b><em>${esc(줄(x))}</em></button>`).join("")
+      + (S.alSel ? `<button class="chip g al-all" data-al="*">전체 보기</button>` : "")
+    : `<span class="chip g">${r?.ok === false ? esc(r?.err || "특보를 못 받았습니다") : "발효 중인 특보 없음"}</span>`;
+  drawMap(); window.MG?.refresh();
+}
+$("al").onclick = e => {
+  const b = e.target.closest("[data-al]"); if (!b) return;
+  const t = b.dataset.al, all = (S.alT || []).map(x => x.t);
+  if (t === "*") S.alSel = null;
+  else if (!S.alSel) S.alSel = new Set([t]);                       // 전부 → 그것만
+  else { S.alSel.has(t) ? S.alSel.delete(t) : S.alSel.add(t); if (!S.alSel.size || S.alSel.size === all.length) S.alSel = null; }
+  drawAlerts();
+};
+function drawMap() {
+  const M = window.GN_MAP, svg = $("gnmap"); if (!M || !svg) return;
+  const ts = (S.alT || []).filter(x => !S.alSel || S.alSel.has(x.t));
+  const ang = [45, -45, 0, 90];
+  const defs = ts.map((x, i) => { const c = AL_C[x.t] || "#94a3b8", a = ang[i % 4];
+    return `<pattern id="al${i}-1" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(${a})"><rect width="5" height="5" fill="${c}" fill-opacity=".14"/><line x1="0" y1="0" x2="0" y2="5" stroke="${c}" stroke-width="1.8"/></pattern>`
+      + `<pattern id="al${i}-3" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="4" fill="${c}"/><path d="M0 0L4 4M4 0L0 4" stroke="#000" stroke-opacity=".38" stroke-width=".9"/></pattern>`; }).join("");
+  const gn = M.r.filter(r => !r.nb);                                  // 부산 · 울산은 그리지 않는다
+  const lay = ts.map((x, i) => gn.filter(r => x.by[r.n]).map(r => { const lv = x.by[r.n], c = AL_C[x.t] || "#94a3b8";
+    return lv === 2 ? `<path d="${r.d}" fill="${c}" fill-opacity=".7"/>` : `<path d="${r.d}" fill="url(#al${i}-${lv})"/>`; }).join("")).join("");
+  const hit = new Set(ts.flatMap(x => Object.keys(x.by)));
+  svg.innerHTML = `<defs>${defs}</defs>`
+    + gn.map(r => `<path d="${r.d}" class="base"/>`).join("") + lay
+    + gn.map(r => `<path d="${r.d}" class="edge"><title>${esc(r.n)}${hit.has(r.n) ? " — " + esc(ts.filter(x => x.by[r.n]).map(x => x.t + LV_N[x.by[r.n]]).join(" · ")) : ""}</title></path>`).join("")
+    + gn.map(r => `<text x="${r.lx}" y="${r.ly}" class="${hit.has(r.n) ? "on" : ""}">${esc(r.n)}</text>`).join("");
+  if (!svg.dataset.vb) { try { const b = svg.getBBox(); if (b.width) svg.dataset.vb = `${(b.x - 2).toFixed(1)} ${(b.y - 2).toFixed(1)} ${(b.width + 4).toFixed(1)} ${(b.height + 4).toFixed(1)}`; } catch {} }
+  svg.setAttribute("viewBox", svg.dataset.vb || `0 0 ${M.w} ${M.h}`);
+}
+/* 연결 — 쓰는 기상 서버(주소 그대로: gisang.day · report.gisang.day). 설정에서 서버를 쓰지 않으면 줄이 없다 */
+async function loadServers() {
+  const r = await API.servers().catch(() => null);
+  $("c-srv").innerHTML = (r || []).map(s => `<div title="${esc(s.use)} — ${esc(s.url)}"><i class="${s.ok ? "" : "w"}"></i>${esc(s.host)}<span>${s.ok ? `${s.sec.toFixed(1)}s` : "실패"}</span></div>`).join("");
+  drawLights();
+}
+/* 카드 그림이 솟을 높이 — 보이는 목록 위끝(위 띠 아래)까지 남은 자리만큼, 104px 까지 */
+function lift(c) {
+  const img = c.querySelector(".th .real img"); if (!img) return;
+  const top = document.querySelector(".body").getBoundingClientRect().top, room = c.querySelector(".th .real").getBoundingClientRect().top - top - 6;
+  c.style.setProperty("--lift", Math.max(0, Math.min(104, room)) + "px");
+}
+document.addEventListener("mouseover", e => { const c = e.target.closest?.(".card"); if (c && !c.contains(e.relatedTarget)) lift(c); });
+document.addEventListener("focusin", e => { const c = e.target.closest?.(".card"); if (c) lift(c); });
+/* 왼쪽 위 신호등 — 연결(기상청 API허브 · 보고서 엔진 · 기상 서버)마다 불 하나. 되면 초록, 안 되면(아직 모름 포함) 꺼짐. 누르면 자세히 */
+function drawLights() {
+  const rows = [...$("connpop").querySelectorAll(":scope > div:not(#c-srv), :scope > .eng, #c-srv > div")].filter(e => e.querySelector("i"));
+  const items = rows.map(e => { const i = e.querySelector("i"), t = e.querySelector("span")?.textContent || "";
+    return { name: e.textContent.replace(t, "").trim(), ok: !i.classList.contains("w") && t && t !== "—" && t !== "실패", t }; });
+  $("lt").innerHTML = items.map(x => `<i class="${x.ok ? "on" : ""}"></i>`).join("");
+  const n = items.filter(x => x.ok).length;
+  $("lights").title = `연결 ${n}/${items.length} — ` + items.map(x => `${x.name} ${x.ok ? "●" : "○"}`).join(" · ") + " (눌러서 자세히)";
+  $("lights").setAttribute("aria-label", `연결 ${items.length}개 중 ${n}개 됨`);
+}
+function connOpen(on) { if (on) $("connpop").style.left = Math.max(8, $("lights").getBoundingClientRect().left - 6) + "px"; $("connpop").hidden = !on; $("lights").setAttribute("aria-expanded", on); }
+$("lights").onclick = () => connOpen($("connpop").hidden);
+document.addEventListener("mousedown", e => { if (!$("connpop").hidden && !e.target.closest("#connpop,#lights")) connOpen(false); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("connpop").hidden) connOpen(false); });
+/* 보고서 엔진 — 왼쪽 아래 '연결'에 보이고, 누르면 rhwp ↔ pyhwpx. rhwp 를 골랐는데 준비가 안 됐으면 한글로 물러선 것을 노랗게 */
+function drawEngine() {
+  const r = S.eng, fb = r.want !== r.engine;
+  $("c-hwp").className = fb ? "w" : "";
+  $("c-hwp-t").textContent = r.engine; drawLights();
+  $("eng").title = `보고서 엔진 ${r.engine} — 눌러서 ${r.engine === "rhwp" ? "pyhwpx(이 PC 한글)" : "rhwp(한글 없이)"}로` + (fb ? `
+rhwp 를 골랐지만 ${r.rhwp[1]} — 한글로 만듭니다` : "");
+  $("eng").setAttribute("aria-label", `보고서 엔진 ${r.engine}, 눌러서 바꾸기`);
+  draw();
+}
+async function loadEngine(v) {
+  const r = await API.engine(v || "").catch(() => null);
+  if (r) { S.eng = r; drawEngine(); }
+  return r;
+}
+$("eng").onclick = async () => {
+  const r = await loadEngine(S.eng.engine === "rhwp" ? "pyhwpx" : "rhwp");
+  if (!r) return toast(`<b style="color:var(--bad)">엔진을 못 바꿨습니다</b>`, 5000);
+  toast(r.want !== r.engine ? `<b style="color:var(--warn)">rhwp 를 못 씁니다</b> ${esc(r.rhwp[1])} — 이 PC 한글(pyhwpx)로 만듭니다`
+    : r.engine === "rhwp" ? "<b>rhwp</b> 한글 없이 만듭니다 — 기상 · 일일 · 호우 대처상황과 서버판 보고서" : "<b>pyhwpx</b> 이 PC 한글로 만듭니다", 5000);
+};
+async function loadFiles() {
+  const fs = await API.recent() || [];
+  const ago = m => { const s = Date.now() / 1000 - m; return s < 3600 ? `${Math.max(1, Math.round(s / 60))}분 전` : s < 86400 ? `${Math.round(s / 3600)}시간 전` : `${Math.round(s / 86400)}일 전`; };
+  const fi = e => e.startsWith("hwp") ? "h" : e === "gif" ? "g" : e === "html" ? "w" : "p";
+  $("files").innerHTML = fs.slice(0, 20).map(f => `<div class="file" data-p="${esc(f.path)}" role="button" tabindex="0" title="${esc(f.name)} — 눌러서 열기"><span class="fi ${fi(f.ext)}">${esc(f.ext.toUpperCase().slice(0, 4))}</span><div><b>${esc(f.name)}</b><small>${ago(f.mtime)}</small></div><span class="o">↗</span></div>`).join("")
+    || `<div class="empty">아직 만든 파일이 없습니다.</div>`;
+}
+/* 발표 시각 — 지금 나와 있는 자료의 발표 시각 · 다음 발표 시각(기상청 발표 기준, API 에 실리는 건 조금 뒤).
+   단기 · 중기예보는 날씨누리 통보문(부산·울산·경남) PDF — 앱이 10분마다 받아 두고, 누르면 가장 최신 것을 연다(현재 = 그 PDF 의 발표 시각). 나머지는 날씨누리 그 화면 */
+const WGO = "https://www.weather.go.kr";
+const REL = [
+  { n: "단기예보", hs: [5, 11, 17], m: 0, pdf: "day", page: "/w/forecast/notice.do?stnId=159", d: "예보 통보문(부산·울산·경남) PDF · 05 · 11 · 17시" },
+  { n: "초단기예보", hs: [...Array(24).keys()], m: 30, url: WGO + "/w/forecast/overall/short-term.do", d: "매시 30분 · 앞으로 6시간 · API 는 +15분쯤" },
+  { n: "날씨해설(통보문)", hs: [5, 11, 17], m: 0, url: WGO + "/w/forecast/commentary.do", d: "05 · 11 · 17시" },
+  { n: "중기예보", hs: [6, 18], m: 0, pdf: "week", page: "/w/forecast/overall/mid-term.do", d: "중기예보 통보문(부산·울산·경남) PDF · 06 · 18시 · 3~10일 뒤" },
+];
+const hm = t => `${pad((t / 60 | 0) % 24)}:${pad(t % 60)}`;
+function relTm(tm) {   // "YYYYMMDDHHMM" → 오늘이면 "HH:MM", 아니면 "D일 HH:MM"
+  if (!tm) return "—";
+  const d = new Date();
+  return (+tm.slice(6, 8) === d.getDate() ? "" : `${+tm.slice(6, 8)}일 `) + `${tm.slice(8, 10)}:${tm.slice(10, 12)}`;
+}
+function tick() {
+  if (!S.pinned && fromLocal($("dt").value) !== nowT()) { baseT(); if (Date.now() - (S.alAt || 0) > 600000) loadAlerts(); }   // 기준 칸도 시계를 따라 · 특보는 10분마다
+  Promise.resolve().then(() => API.notice_info()).then(r => { if (r && JSON.stringify(r) !== JSON.stringify(S.notice)) { S.notice = r; drawRel(); } }).catch(() => {});
+  drawRel();
+}
+function drawRel() {
+  const d = new Date(), now = d.getHours() * 60 + d.getMinutes();
+  $("rel").innerHTML = `<div class="rl relh"><span>발표 시각</span><span>현재</span><span>다음</span></div>` + REL.map(x => {
+    const ts = x.hs.map(h => h * 60 + x.m), nx = ts.find(t => t > now) ?? ts[0] + 1440, cur = [...ts].reverse().find(t => t <= now) ?? ts[ts.length - 1];
+    const c = x.pdf ? relTm(S.notice?.[x.pdf]) : hm(cur);
+    return `<div class="rl"><a href="#" ${x.pdf ? `data-pdf="${x.pdf}" data-page="${x.page}" class="pdf"` : `data-url="${x.url}"`} title="${esc(x.d)} — ${x.pdf ? "최신 통보문 PDF 열기" : "날씨누리에서 보기"}">${esc(x.n)}</a><span>${c}</span><em>${hm(nx)}</em></div>`;
+  }).join("");
+}
+$("rel").onclick = async e => {
+  const p = e.target.closest("[data-pdf]");
+  if (p) {
+    e.preventDefault();
+    toast("통보문 여는 중…", 1500);
+    let r = null;
+    try { r = await API.notice_open(p.dataset.pdf); } catch (_) {}
+    const pg = WGO + p.dataset.page;
+    if (r == null) return Promise.resolve(API.open_url(pg)).then(ok => { if (ok == null) window.open(pg, "_blank"); });
+    if (r.tm) { S.notice = { ...(S.notice || {}), [p.dataset.pdf]: r.tm }; drawRel(); }
+    if (!r.ok) toast(`<b style="color:var(--bad)">통보문을 못 열었습니다</b> ${esc(r.err || "")}`, 5000);
+    return;
+  }
+  const b = e.target.closest("[data-url]"); if (!b) return; e.preventDefault(); Promise.resolve(API.open_url(b.dataset.url)).then(ok => { if (ok == null) window.open(b.dataset.url, "_blank"); });
+};
+
+/* 옵션 서랍 */
+const EM_TAB = { combo: "combo", gif: "gif", rain: "em", forecast: "em" };
+function openDr(k) {
+  const r = S.all.find(x => x.key === k); if (!r) return;
+  S.cur = r;
+  $("dn").textContent = r.name; $("dd").textContent = r.desc; $("dth").innerHTML = thumb(r);
+  $("dr").classList.toggle("wide", k === "meeting");   // 고를 문구가 많은 서랍 — 넓게(넣을 것 왼쪽 · 후보 오른쪽)
+  $("tplm").hidden = true; $("dtpl").hidden = true;
+  loadTpl(r);
+  let h = "";
+  if (window.MG?.has(k)) h = MG.html(r, fld)   // 완성본 견본이 있는 보고서 — 보고서 차례(구역)대로 + 오른쪽 견본 강조(report_guide.js)
+    + (r.server ? `<div class="fs"><b>만드는 곳</b><div class="hint">서버판과 같은 엔진(server/jobs)으로 이 PC 에서 만들어 output 폴더에 둡니다.</div></div>` : "")
+    + (r.tasks?.length ? `<div class="fs"><b>다른 작업</b><div class="tg">${r.tasks.map(t => `<span data-task="${esc(t.key)}">${esc(t.name)}</span>`).join("")}</div></div>` : "");
+  else if (r.gui) h = `<div class="fs"><b>옵션</b><div class="hint">이 기능의 옵션 판을 불러오지 못했습니다.</div></div>`;
+  else if (r.server || r.opts?.length) h = `<div class="fs"><b>옵션</b>${(r.opts || []).map(o => fld(o)).join("")}</div>
+    ${r.key === "meeting" ? `<div class="fs"><b>Ⅱ장 문구 — 중점 유의사항 · 조치계획</b><div class="hint">재난 종류로 거른 후보에서 고릅니다. 고른 문구는 눌러서 고칠 수 있고(○ 자리 채우기 · **…** 는 굵게), 이 PC 에 기억합니다.</div><div id="cm"></div></div>` : ""}
+    ${r.server ? `<div class="fs"><b>만드는 곳</b><div class="hint">서버판과 같은 엔진(server/jobs)으로 이 PC 에서 만들어 output 폴더에 둡니다.</div></div>` : ""}`;   // 이 PC 에서 만드는 카드(Rust 판 기후재난 등)도 옵션은 보인다
+  else h = `<div class="fs"><b>옵션</b><div class="hint">저장해 둔 설정으로 만듭니다.</div></div>`
+    + (r.tasks?.length ? `<div class="fs"><b>다른 작업</b><div class="tg">${r.tasks.map(t => `<span data-task="${esc(t.key)}">${esc(t.name)}</span>`).join("")}</div></div>` : "");
+  if (k === "typhoon_brief") h = `<div class="fs"><b>지금 태풍</b><div class="hint" id="tb-now">진행 중인 태풍을 묻는 중…</div></div>` + h
+    + `<div class="fs"><b>샘플</b><div class="hint">가상 4기관 자료로 만든 브리핑 — 어떤 것인지 미리 봅니다(휴대폰 화면 · 진로 재생 · 경남 영향 시간).</div>
+      <div style="display:flex;gap:6px;margin-top:6px"><button class="btn" id="tb-view">샘플 보기</button><button class="btn" id="tb-save">샘플 받기</button></div></div>`;
+  $("db").innerHTML = h;
+  fillDefaults(r);
+  $("dgo").disabled = false;
+  if (k === "typhoon_brief") tbCheck(r);
+  if (k === "meeting") cmOpen();
+  S.save = null; $("dsave").hidden = true;
+  const [pk, tab0] = EM_TAB[k] ? ["emergency", EM_TAB[k]] : [k];   // 종합 · 움짤 · 실측 · 예측 카드 = 긴급보고서 옵션 판의 그 탭(같은 설정 파일)
+  if (window.PANELS?.["opt_" + pk]) {                // 이 기능의 옵션 판(static/panels/opt_<키>.js) — 서랍 안에 그린다
+    const box = document.createElement("div"); $("db").prepend(box);
+    $("db").querySelectorAll(".fs").forEach(e => { if (/옵션/.test(e.querySelector("b")?.textContent || "")) e.remove(); });
+    drawerPanel(pk, box, tab0).then(p => { if (S.cur === r && p?.save) { S.save = p.save; $("dsave").hidden = false; } });
+  }
+  $("dgo").hidden = !!r.gui;
+  document.querySelectorAll(".card").forEach(c => c.classList.toggle("sel", c.dataset.k === k));
+  wxDoc(r); smpLoad(r);
+  $("dr").classList.add("open"); document.querySelector(".body").classList.add("dr-on"); document.querySelector(".body").scrollTop = 0;
+  ($("db").querySelector("input") || $("dgo")).focus?.();
+}
+/* 제목 · 기간 미리 채우기 — 보고서가 쓸 기본값 그대로(고칠 수 있다). 손으로 고친 칸은 다시 덮지 않는다(data-auto) */
+async function fillDefaults(r, only) {
+  if (!(r.opts || []).some(o => ["title", "start", "end"].includes(o.k))) return;
+  const kinds = [...document.querySelectorAll("#o-kinds .on")].map(x => x.dataset.v), typ = $("o-typ")?.value;
+  const se = only ? { start: fromLocal($("o-start")?.value || ""), end: fromLocal($("o-end")?.value || "") } : {};   // 제목만 다시 — 고른 기간으로
+  const d = await Promise.resolve(API.defaults(r.key, baseT(), { kinds, typ, ...se })).catch(() => null);
+  if (!d || S.cur !== r) return;
+  for (const k of only || ["start", "end", "title"]) {
+    const e = $(`o-${k}`), v = d[k];
+    if (!e || !v || (e.value && !e.dataset.auto)) continue;
+    e.value = e.type === "datetime-local" ? toLocal(v) : v; e.dataset.auto = "1";
+  }
+}
+document.addEventListener("input", e => { if (/^o-(title|start|end)$/.test(e.target.id)) delete e.target.dataset.auto; });
+document.addEventListener("change", e => { if (S.cur && /^o-(start|end|typ)$/.test(e.target.id)) fillDefaults(S.cur, ["title"]); });
+document.addEventListener("click", e => { if (S.cur && e.target.closest("#o-kinds span")) setTimeout(() => fillDefaults(S.cur, ["title"])); });
+/* 그림 칸 범위 — 고른 종류 그림을 받아 끌어서 네모. 0~1 비율로 main_prefs pic_box[종류] 에 둔다(같은 종류는 다 같이) */
+async function cropOpen(k) {
+  const kind = $(`o-${k}`)?.querySelector(".on")?.dataset.v;
+  if (!kind || kind === "none") { toast("넣을 그림을 먼저 고르세요", 3000); return; }
+  const name = $(`o-${k}`).querySelector(".on").textContent;
+  const ov = document.createElement("div"); ov.className = "crop-ov";
+  ov.innerHTML = `<div class="crop-box"><div class="crop-h"><b>${esc(name)} — 넣을 범위</b><small>끌어서 네모를 그리세요. 같은 종류 그림이면 어느 보고서 · 칸이든 이 범위를 씁니다.</small></div>
+    <div class="crop-im"><div class="hint">그림 받는 중…</div></div>
+    <div class="row"><button class="btn" data-c="all">전체(범위 없앰)</button><span style="flex:1"></span><button class="btn" data-c="x">닫기</button><button class="btn pri" data-c="ok" disabled>적용</button></div></div>`;
+  document.body.append(ov);
+  let box = null;
+  const close = () => ov.remove();
+  ov.addEventListener("click", async e => {
+    const c = e.target.closest("[data-c]")?.dataset.c; if (!c) { if (e.target === ov) close(); return; }
+    if (c === "x") return close();
+    const r = await API.pic_box(kind, c === "all" ? null : box);
+    if (r?.ok === false) { toast(`<b style="color:var(--bad)">저장 못 함</b> ${esc(r.err)}`, 5000); return; }
+    toast(c === "all" ? `${esc(name)} — 그림 전체` : `${esc(name)} 범위 저장`, 2500); close();
+  });
+  const d = await API.slot_preview(kind, baseT()).catch(() => null);
+  const wrap = ov.querySelector(".crop-im");
+  if (!d?.img) { wrap.innerHTML = `<div class="hint">그림을 못 받았습니다.</div>`; return; }
+  wrap.innerHTML = `<img src="${d.img}" alt="" draggable="false"><i class="sel" hidden></i>`;
+  if (d.at) ov.querySelector(".crop-h small").textContent += ` 견본은 ${d.at} 에 받은 그림(보고서를 만들 때마다 새로).`;
+  const im = wrap.querySelector("img"), sel = wrap.querySelector(".sel"), ok = ov.querySelector('[data-c="ok"]');
+  const draw = () => { if (!box) { sel.hidden = true; return; } const [x0, y0, x1, y1] = box; Object.assign(sel.style, { left: x0 * 100 + "%", top: y0 * 100 + "%", width: (x1 - x0) * 100 + "%", height: (y1 - y0) * 100 + "%" }); sel.hidden = false; };
+  box = d.box || null; draw();
+  const at = e => { const b = im.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)), Math.min(1, Math.max(0, (e.clientY - b.top) / b.height))]; };
+  wrap.addEventListener("pointerdown", e => {
+    e.preventDefault(); wrap.setPointerCapture(e.pointerId); const p0 = at(e);
+    const mv = ev => { const p = at(ev); box = [Math.min(p0[0], p[0]), Math.min(p0[1], p[1]), Math.max(p0[0], p[0]), Math.max(p0[1], p[1])]; draw(); ok.disabled = box[2] - box[0] < .05 || box[3] - box[1] < .05; };
+    wrap.addEventListener("pointermove", mv);
+    wrap.addEventListener("pointerup", () => wrap.removeEventListener("pointermove", mv), { once: true });
+  });
+}
+document.addEventListener("click", e => { const b = e.target.closest("[data-crop]"); if (b && /^pic\d$/.test(b.dataset.crop) && S.cur) cropOpen(b.dataset.crop); });
+function fld(o) {
+  const id = `o-${o.k}`, hint = o.hint ? `<div class="hint" style="grid-column:2">${esc(o.hint)}</div>` : "";
+  if (o.type === "multi") return `<div class="fld"><label>${esc(o.label)}</label><div class="tg" id="${id}">${o.values.map(v => `<span data-v="${esc(v)}" class="${(o.default || []).includes(v) ? "on" : ""}" role="checkbox" aria-checked="${(o.default || []).includes(v)}" tabindex="0">${esc(v)}</span>`).join("")}</div>${hint}</div>`;
+  if (o.type === "choice") {   // 하나만 고른다 — values [[값, 글]]. 스방은 행망 밖(window.BJ false)이면 못 고르고 기본은 다음 것
+    const off = v => v === "bangjae" && window.BJ === false;
+    const def = off(o.default) ? (o.values.find(([v]) => !off(v)) || [""])[0] : (o.default ?? "");
+    return `<div class="fld"><label>${esc(o.label)}</label><div class="tg one" id="${id}" role="radiogroup">${o.values.map(([v, t]) => off(v)
+      ? `<span data-v="${esc(v)}" class="off" aria-disabled="true" title="행망(스방 서버)에 닿지 않습니다">${esc(t)}</span>`
+      : `<span data-v="${esc(v)}" class="${v === def ? "on" : ""}" role="radio" aria-checked="${v === def}" tabindex="0">${esc(t)}</span>`).join("")}${/^pic\d$/.test(o.k) ? `<button class="btn" type="button" data-crop="${esc(o.k)}" title="고른 그림의 어느 부분을 넣을지 — 같은 종류 그림이면 어느 보고서 · 어느 칸이든 같이 쓴다">범위</button>` : ""}</div>${hint}</div>`;
+  }
+  const t = o.type === "int" ? "number" : o.type === "dt" ? "datetime-local" : "text";
+  return `<div class="fld"><label for="${id}">${esc(o.label)}</label><input type="${t}" id="${id}" ${o.type === "int" ? 'min="1" max="60"' : 'maxlength="60"'}>${hint}</div>`;
+}
+/* 상황판단회의 Ⅱ장 — 중점 유의사항 · 조치계획 문구 고르기(대시보드 작성 창과 같은 문구 파일 · 같은 자동 고르기).
+   후보는 고른 재난 종류로 거르고(고른 것은 늘 보인다), 고른 문구는 글을 고칠 수 있다. 고른 것은 이 PC 에 기억(localStorage). */
+const CM = [["유의사항", "중점유의사항", "중점 유의사항", 7], ["조치계획", "조치계획", "조치계획", 5]];   // [문구 묶음, 서식 칸, 제목, 자동 개수]
+const cmKinds = () => [...document.querySelectorAll("#o-kinds .on")].map(x => x.dataset.v);
+const cmBold = s => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+function cmPick(g, kinds, n) {                       // 종류마다 돌아가며 하나씩 — ○(채울 자리)가 있는 문구는 손으로 고를 때만
+  const all = S.ph?.[g] || [], out = [];
+  for (let round = 0; out.length < n && round < 20; round++) for (const k of kinds) {
+    const p = all.find(x => (x.kinds || []).includes(k) && !out.includes(x) && !/○/.test(x.text));
+    if (p && out.length < n) out.push(p);
+  }
+  return all.filter(x => out.includes(x)).map(p => ({ k: p.text, text: p.text, subs: [...(p.subs || [])] }));
+}
+function cmLoad() {
+  let s = null; try { s = JSON.parse(localStorage.getItem("cm-sel") || "null"); } catch {}
+  return s && s.유의사항 ? s : { 유의사항: cmPick("유의사항", cmKinds(), 7), 조치계획: cmPick("조치계획", cmKinds(), 5) };
+}
+function cmDraw() {
+  if ($("cm-유의사항")) { cmDrawSplit(); window.MG?.refresh(); return; }   // 작성 도우미 — 묶음마다 제 구역에
+  const box = $("cm"); if (!box) return;
+  if (!S.ph) { box.innerHTML = `<div class="hint">문구 후보 읽는 중…</div>`; return; }
+  if (S.ph.err) { box.innerHTML = `<div class="hint">문구 파일을 못 읽었습니다 — ${esc(S.ph.err)}</div>`; return; }
+  box.innerHTML = CM.map(([g, , 제목]) => cmGroup(g, 제목, cmKinds())).join("") + `<div class="row"><button class="btn" id="cm-auto" type="button">종류대로 다시 고르기</button><button class="btn" id="cm-none" type="button">모두 빼기</button></div>`;
+}
+function cmGroup(g, 제목, kinds) {
+  const sel = S.cm[g], keys = new Set(sel.map(x => x.k));
+  const cand = (S.ph[g] || []).filter(p => !keys.has(p.text) && (!kinds.length || (p.kinds || []).some(k => kinds.includes(k))));
+  return `<div class="cmg"><div class="cmh"><b>${제목}</b><small>${sel.length}개 넣음 · 후보 ${cand.length}개</small></div>
+      <div class="cm2">
+        <div class="cmc" aria-label="${제목} — 넣을 문구"><div class="cmch">넣을 문구 <small>체크를 풀면 뺍니다 · 글을 고칠 수 있습니다</small></div>
+          ${sel.map((x, i) => `<div class="cmr on"><input type="checkbox" checked data-cmx="${g}:${i}" aria-label="빼기"><div><input class="cmt" data-cme="${g}:${i}" value="${esc(x.text)}" aria-label="${제목} 문구 고치기">${x.subs.length ? `<small>${x.subs.map(esc).join(" · ")}</small>` : ""}</div></div>`).join("") || `<div class="hint cme">오른쪽 후보를 눌러 넣으세요.</div>`}</div>
+        <div class="cmc" aria-label="${제목} — 후보"><div class="cmch">후보 <small>눌러서 넣기</small></div>
+          ${cand.map(p => `<label class="cmr"><input type="checkbox" data-cmp="${g}:${esc(p.text)}"><span>${cmBold(p.text)}${/○/.test(p.text) ? ' <em class="cmo">○ 채우기</em>' : ""}</span></label>`).join("") || `<div class="hint cme">${sel.length ? "남은 후보가 없습니다." : "고른 재난 종류에 맞는 문구가 없습니다."}</div>`}</div>
+      </div></div>`;
+}
+function cmDrawSplit() {
+  for (const [g, , 제목] of CM) {
+    const box = $("cm-" + g); if (!box) continue;
+    box.innerHTML = !S.ph ? `<div class="hint">문구 후보 읽는 중…</div>` : S.ph.err ? `<div class="hint">문구 파일을 못 읽었습니다 — ${esc(S.ph.err)}</div>`
+      : !S.cm ? "" : cmGroup(g, 제목, cmKinds());
+  }
+}
+const cmSave = () => { try { localStorage.setItem("cm-sel", JSON.stringify(S.cm)); } catch {} };
+async function cmOpen() {
+  S.cm = null;
+  if (!S.ph || S.ph.err) { S.ph = null; cmDraw(); try { S.ph = await API.phrases(); } catch (e) { S.ph = { err: e.message || String(e) }; } }
+  S.cm = cmLoad(); cmDraw();
+}
+document.addEventListener("change", e => {
+  const t = e.target;
+  if (t.dataset.cmx) { const [g, i] = t.dataset.cmx.split(":"); S.cm[g].splice(+i, 1); cmSave(); cmDraw(); }
+  else if (t.dataset.cmp) { const [g, ...k] = t.dataset.cmp.split(":"), p = (S.ph[g] || []).find(x => x.text === k.join(":")); if (p) S.cm[g].push({ k: p.text, text: p.text, subs: [...(p.subs || [])] }); cmSave(); cmDraw(); }
+});
+document.addEventListener("input", e => { const t = e.target; if (t.dataset.cme) { const [g, i] = t.dataset.cme.split(":"); S.cm[g][+i].text = t.value; cmSave(); } });
+document.addEventListener("click", e => {
+  if (e.target.id === "cm-auto") { S.cm = { 유의사항: cmPick("유의사항", cmKinds(), 7), 조치계획: cmPick("조치계획", cmKinds(), 5) }; cmSave(); cmDraw(); }
+  else if (e.target.id === "cm-none") { S.cm = { 유의사항: [], 조치계획: [] }; cmSave(); cmDraw(); }
+  else if (e.target.closest("#o-kinds span")) setTimeout(cmDraw);     // 종류를 바꾸면 후보만 다시(고른 것은 그대로)
+});
+function readOpts(r) {
+  const out = {};
+  for (const o of r.opts || []) {
+    const e = $(`o-${o.k}`); if (!e) continue;
+    if (o.type === "multi") out[o.k] = [...e.querySelectorAll(".on")].map(x => x.dataset.v);
+    else if (o.type === "choice") { const v = e.querySelector(".on")?.dataset.v; if (v) out[o.k] = v; }
+    else if (e.value) out[o.k] = o.type === "dt" ? fromLocal(e.value) : e.value;
+  }
+  if (r.key === "meeting" && S.cm) for (const [g, 칸] of CM) out[칸] = S.cm[g].filter(x => x.text.trim()).map(x => ({ text: x.text.trim(), subs: x.subs }));
+  return out;
+}
+/* 실제 사례 샘플 — 만들기 단추 밑 한 줄. 지난 한파 · 대설 · 호우 때 받아 둔 자료(녹화)로 그때 보고서를 바로(녹화는 처음 누를 때 클라우드에서) */
+function smpLoad(r) {
+  $("dsmp").hidden = true; $("dsmp").innerHTML = "";
+  if (!r) return;
+  Promise.resolve().then(() => API.samples(r.key)).then(xs => {
+    if (S.cur !== r || !xs?.length) return;
+    $("dsmp").innerHTML = `<span>실제 사례로</span>` + xs.map(x => `<button class="btn sm" data-smp="${esc(x.file)}" data-args='${esc(JSON.stringify(x.args || {}))}' title="${esc(x.label)} — 그때 받아 둔 자료로 만듭니다(처음 한 번만 자료를 받고, 기상청에는 묻지 않음)"><svg viewBox="0 0 24 24"><path d="m6 4 14 8-14 8z"/></svg>${esc(x.short || x.label)}</button>`).join("");
+    $("dsmp").hidden = false;
+  }).catch(() => {});
+}
+$("dsmp").onclick = e => {
+  const b = e.target.closest("[data-smp]"); if (!b || !S.cur) return;
+  let a = {}; try { a = JSON.parse(b.dataset.args || "{}"); } catch {}
+  API.run(S.cur.key, "", baseT(), { ...a, _sample: b.dataset.smp });
+  toast(`<b>샘플</b> ${esc(b.textContent)} 로 만듭니다`, 2500);
+};
+/* 보고서를 고르면 오른쪽 칸(경남 지도 자리)에 그 보고서 견본을 크게 — 아래 #wxguide 는 보고서별 작성 가이드 자리(아직 비어 있음) */
+function wxDoc(r) {
+  const mg = !!r && !!window.MG?.has(r.key);               // 완성본 견본 — 쪽을 다 펼치고 구역 강조(report_guide.js)
+  window.MG?.show(mg, r?.key);
+  const on = !!r && REAL.has(r.key) && !mg;
+  document.querySelector(".wx").classList.toggle("mg", mg);
+  document.querySelector(".wx").classList.toggle("doc", on || mg);
+  $("wxdoc").hidden = !on;
+  if (on) { $("wxdoc-img").src = `thumbs/${r.key}.${r.key === "gif" ? "gif" : "jpg"}`; $("wxdoc-img").alt = `${r.name} 견본`; }
+}
+function closeDr() { wxDoc(null); $("tplm").hidden = true; $("dr").classList.remove("open"); document.querySelector(".body").classList.remove("dr-on"); document.querySelectorAll(".card.sel").forEach(c => c.classList.remove("sel")); S.cur = null; }
+
+/* 여러 개 고르기 → [모두 만들기] — 카드의 ✓ 단추(또는 Ctrl/⌘ + 카드 누르기). 기본 옵션으로 차례대로 맡기고,
+   몇 개를 같이 만들지는 설정 › 자료 받는 곳 '동시에 만들기'(넘는 것은 진행 칸에 '대기') */
+document.head.insertAdjacentHTML("beforeend", `<style>.card .pk{opacity:.45;border:1px solid var(--line2);background:transparent;border-radius:6px;width:26px;height:26px;display:grid;place-items:center;cursor:pointer;margin-right:4px}
+.card .pk svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.4}.card:hover .pk,.card .pk.on{opacity:1}.card .pk.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.card.picked{outline:2px solid var(--acc);outline-offset:-2px}#pickbar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:60;display:flex;gap:8px;align-items:center;padding:8px 12px;border-radius:12px;background:var(--panel);border:1px solid var(--line2);box-shadow:0 6px 24px #0006;font-size:13px}</style>`);
+function pickToggle(k) {
+  if (S.pick.has(k)) S.pick.delete(k); else S.pick.add(k);
+  draw(); drawPick();
+}
+function drawPick() {
+  let b = $("pickbar");
+  if (!S.pick.size) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement("div"); b.id = "pickbar"; b.setAttribute("role", "region"); b.setAttribute("aria-label", "고른 보고서"); document.body.appendChild(b); }
+  const names = [...S.pick].map(k => S.all.find(r => r.key === k)?.name || k);
+  b.innerHTML = `<span title="${esc(names.join(" · "))}"><b>${S.pick.size}개</b> 고름</span><button class="btn pri" id="pick-go">모두 만들기</button><button class="btn" id="pick-x">풀기</button>`;
+}
+async function makePicked() {
+  const keys = S.all.filter(r => S.pick.has(r.key) && !r.gui).map(r => r.key);   // 화면 차례대로
+  S.pick.clear(); draw(); drawPick();
+  for (const k of keys) await make(k);
+  toast(`<b>${keys.length}개</b> 맡김 — 동시에 만드는 수는 설정 › 자료 받는 곳 '동시에 만들기'`, 4000);
+}
+
+/* 실행 · 진행 */
+async function make(k, task, opts) {
+  const r = S.all.find(x => x.key === k);
+  if (r?.gui && window.PANELS?.["opt_" + k]) { openDr(k); return; }   // 판이 있는 창 기능은 서랍(실행 단추는 판 안)
+  if (r?.gui) { openDr(k); return; }
+  await API.run(k, task || "", baseT(), opts || {});
+}
+const ui = window.ui = {
+  ev(d) {
+    if (d.t === "status") { $("status").textContent = d.text || ""; return; }
+    if (d.t === "wiki") { window.dispatchEvent(new Event("wiki-changed")); return; }   // 위키 — 새 판 받음 · 고친 글 올림(wiki.js)
+    if (d.t === "notice" && d.sticky) { noticeBox(d.title, d.text); return; }
+    if (d.t === "notice") { toast(`<b style="color:${d.kind === "error" ? "var(--bad)" : d.kind === "warn" ? "var(--warn)" : "var(--ok)"}">${esc(d.title)}</b> ${esc(d.text).slice(0, 200)}`, 6000); return; }
+    const j = S.jobs[d.id] ||= { id: d.id, name: d.name || "작업", state: "wait", step: "", log: [] };
+    if (d.name) j.name = d.name;
+    if (d.state) { j.state = d.state; if (d.state === "run") { j.t0 = Date.now(); j.est = d.est || 60; } }
+    if (d.step) { j.step = d.step; j.stepped = true; }
+    if (d.t === "log") { j.log.push(d.text); if (!j.stepped && !j.stopping) j.step = d.text; if (j.log.length > 200) j.log.shift(); }   // 단계 알림이 없는 작업(서버판)은 마지막 로그 줄 — 첫 줄에 박혀 멈춘 것처럼 보였다
+    if (d.state === "done") { j.step = `다 됐다 · ${d.took}초`; j.files = d.files || []; toast(`<b>✓</b> ${esc(j.name)} 만들었다`); loadFiles(); dot("jobs"); if (j.files.length) dot("files"); if (d.warn) { dot("basis"); dot("logs"); } }
+    if (d.log && (S.tt === "logs" || S.tt === "basis")) loadLogs();
+    if (d.state === "stop") { j.step = d.text || "중지했습니다"; toast(`<b style="color:var(--warn)">■</b> ${esc(j.name)} — ${esc(d.text || "중지했습니다")}`, d.text ? 7000 : undefined); }   // text = 만들 수 없는 까닭(태풍이 없다 등)
+    if (d.state === "fail") { dot("jobs"); dot("logs"); j.step = d.text; toast(`<b style="color:var(--bad)">✕</b> ${esc(j.name)} — ${esc(d.text).slice(0, 120)}`, 7000); }
+    drawJob(j);
+  },
+};
+/* 진행률 — 예상 시간(지난 실측 평균) 대비 지난 시간. 예상을 넘기면 99 를 향해 천천히(끝났다고 거짓말하지 않게) */
+function pct(j) {
+  if (j.state === "done") return 100;
+  if (j.state !== "run" || !j.t0) return 0;
+  const r = (Date.now() - j.t0) / 1000 / (j.est || 60);
+  return Math.floor(r < .9 ? r * 100 : 99 - 9 * Math.exp(-(r - .9) * 3));
+}
+function drawJob(j) {
+  let e = document.querySelector(`.job[data-id="${j.id}"]`);
+  if (!e) { $("jobs").querySelector(".empty")?.remove(); e = document.createElement("div"); e.dataset.id = j.id; e.title = "누르면 로그"; e.onclick = ev => { if (!ev.target.closest("button")) e.classList.toggle("open"); }; $("jobs").prepend(e); }
+  e.className = `job ${j.state}${e.classList.contains("open") ? " open" : ""}`;
+  const sec = j.t0 ? Math.round(((j.state === "done" || j.state === "fail" ? j.t1 ||= Date.now() : Date.now()) - j.t0) / 1000) : 0;
+  const 도는 = j.state === "run" || j.state === "wait";
+  e.innerHTML = `<div class="r1">${esc(j.name)}<span>${j.state === "wait" ? "대기" : `${j.state === "run" ? `<b>${pct(j)}%</b> · ` : ""}${sec / 60 | 0}:${pad(sec % 60)}`}</span>${도는 ? `<button class="ic stop" data-stop="${j.id}" title="${j.state === "wait" ? "빼기 — 차례가 와도 만들지 않습니다" : "중지 — 다음 확인 지점에서 끊습니다"}" aria-label="${esc(j.name)} 중지"${j.stopping ? " disabled" : ""}><svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg></button>` : ""}</div><div class="bar"><i style="--p:${pct(j)}%"></i></div>
+    <div class="st">${esc(j.step || (j.state === "wait" ? "차례를 기다림 — 같이 만드는 수가 차면 앞 작업이 끝나는 대로 시작" : "시작"))}</div>
+    ${j.files?.length ? `<div class="fl">${j.files.map(f => `<button data-p="${esc(f.path)}">${esc(f.name)}</button>`).join("")}</div>` : ""}
+    <div class="log">${esc(j.log.slice(-60).join("\n"))}</div>`;
+  if (e.classList.contains("open")) { const l = e.querySelector(".log"); l.scrollTop = l.scrollHeight; }
+  const n = Object.values(S.jobs).filter(x => x.state === "run" || x.state === "wait").length;
+  $("qn").textContent = n ? `${n}` : "";
+  document.querySelector('.tbi[data-tt="jobs"]').classList.toggle("run", n > 0);
+  drawChips();
+}
+/* 작업표시줄 왼쪽 — 만드는 중 · 기다리는 보고서마다 칩(이름 · 진행 막대 · %). 누르면 [진행] 창에 그 작업을 펼친다.
+   끝나면 칩은 사라지고 오른쪽 [진행] 아이콘의 빨간 점만 남는다. 칩은 제자리에서 고친다(0.5초마다 — 통째로 다시 그리면 누르는 중에 사라진다) */
+function drawChips() {
+  const box = $("tbjobs"), 도는 = Object.values(S.jobs).filter(x => x.state === "run" || x.state === "wait").sort((a, b) => a.id - b.id);
+  const ids = 도는.map(j => String(j.id));
+  box.querySelectorAll(".tbj").forEach(c => { if (!ids.includes(c.dataset.job)) c.remove(); });
+  for (const j of 도는) {
+    let c = box.querySelector(`.tbj[data-job="${j.id}"]`);
+    if (!c) { c = document.createElement("button"); c.dataset.job = j.id; c.setAttribute("role", "listitem"); c.innerHTML = `<span class="nm"></span><span class="mini"><i></i></span><b></b>`; box.append(c); }
+    const p = pct(j), 말 = j.state === "wait" ? "대기" : `${p}%`;
+    c.className = `tbj ${j.state}`;
+    c.querySelector(".nm").textContent = j.name;
+    c.querySelector(".mini i").style.setProperty("--p", `${j.state === "wait" ? 0 : p}%`);
+    c.querySelector("b").textContent = 말;
+    c.title = `${j.name} — ${j.step || (j.state === "wait" ? "앞 작업이 끝나면 시작" : "시작")} (누르면 자세히)`;
+    c.setAttribute("aria-label", `${j.name} ${말}, 누르면 자세히`);
+  }
+  $("status").hidden = 도는.length > 0;                  // 칩이 있으면 상태 글은 감춘다(자리가 좁다)
+}
+function openJob(id) {
+  if (S.tt !== "jobs") trayTab("jobs");
+  const e = document.querySelector(`.job[data-id="${id}"]`); if (!e) return;
+  e.classList.add("open"); e.scrollIntoView({ block: "nearest" });
+  const l = e.querySelector(".log"); if (l) l.scrollTop = l.scrollHeight;
+}
+/* 작업표시줄 — 진행 · 파일 · 로그 · 자료 기준은 아이콘만. 누르면 위로 작은 창, 볼 것이 생기면 빨간 점(카톡 알림처럼) */
+const 창이름 = { jobs: "진행", files: "최근 파일", logs: "로그", basis: "자료 기준" };
+S.tt = null;
+function dot(t, on = true) {
+  if (on && S.tt === t) return;                          // 열어 보고 있으면 점은 안 찍는다
+  document.querySelector(`.tbi[data-tt="${t}"]`)?.classList.toggle("new", on);
+}
+function trayTab(t) {
+  if (!t || S.tt === t) {
+    const was = S.tt; S.tt = null; $("pop").hidden = true;
+    document.querySelectorAll(".tbi").forEach(b => { b.classList.remove("on"); b.setAttribute("aria-expanded", "false"); });
+    if (was && $("pop").contains(document.activeElement)) document.querySelector(`.tbi[data-tt="${was}"]`)?.focus();   // 닫으면 연 단추로 돌아간다
+    return;
+  }
+  S.tt = t; dot(t, false);
+  $("pop").hidden = false; $("popt").textContent = 창이름[t];
+  document.querySelectorAll(".tbi").forEach(b => { b.classList.toggle("on", b.dataset.tt === t); b.setAttribute("aria-expanded", b.dataset.tt === t); });
+  document.querySelectorAll("#pop .tp").forEach(p => p.hidden = p.dataset.tp !== t);
+  $("trayx").hidden = t !== "jobs";
+  if (t === "logs" || t === "basis") loadLogs();
+  if (t === "files") loadFiles();
+  $("pop").focus({ preventScroll: true });
+}
+document.querySelector(".taskbar").onclick = e => {
+  const c = e.target.closest(".tbj"); if (c) { openJob(c.dataset.job); return; }
+  const b = e.target.closest(".tbi"); if (b) trayTab(b.dataset.tt);
+};
+$("popx").onclick = () => trayTab(null);
+document.addEventListener("mousedown", e => { if (S.tt && !e.target.closest("#pop,.tbi,.tbj")) trayTab(null); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && S.tt) trayTab(null); });
+$("trayx").onclick = () => {
+  document.querySelectorAll(".job.done,.job.fail,.job.stop").forEach(e => { delete S.jobs[e.dataset.id]; e.remove(); });
+  if (!$("jobs").children.length) $("jobs").innerHTML = `<div class="empty">만드는 보고서가 없습니다.</div>`;
+};
+$("wmin").onclick = () => API.minimize?.();
+/* 최대화 ↔ 원래 크기 — 단추 · 제목줄 두 번 누르기. 위키는 들어갈 때 넓힌다(wiki.js) */
+S.max = false;
+async function setMax(on) { const r = await API.maximize?.(on); S.max = typeof r === "boolean" ? r : !!on; $("wmax").title = S.max ? "원래 크기로" : "최대화 (제목줄 두 번 눌러도)"; $("wmax").setAttribute("aria-label", S.max ? "원래 크기로" : "최대화"); return S.max; }
+$("wmax").onclick = () => { S.autoMax = false; setMax(!S.max); };
+document.querySelector(".tb").addEventListener("dblclick", e => { if (!e.target.closest("button,input,label")) { S.autoMax = false; setMax(!S.max); } });
+$("wx").onclick = () => API.close?.();
+setInterval(() => Object.values(S.jobs).filter(j => j.state === "run").forEach(drawJob), 500);
+/* 꼭 봐야 할 알림(작업 로그의 📢 — 특보 없음 · 현재기온 대신 채움 …) — [확인]을 누를 때까지 남는다. 여럿이면 한 창에 쌓는다 */
+function noticeBox(title, text) {
+  let ov = document.querySelector(".notice-ov");
+  if (!ov) {
+    ov = document.createElement("div"); ov.className = "crop-ov notice-ov";
+    ov.innerHTML = `<div class="crop-box" role="alertdialog" aria-label="알림" style="max-width:560px"><b>알림</b><ul class="notice-l"></ul><div class="row"><span style="flex:1"></span><button class="btn pri" data-n="ok">확인</button></div></div>`;
+    ov.addEventListener("click", e => { if (e.target.closest('[data-n="ok"]')) ov.remove(); });
+    document.body.append(ov);
+  }
+  const li = document.createElement("li"); li.innerHTML = `<b>${esc(title || "")}</b> ${esc(text)}`;
+  ov.querySelector(".notice-l").append(li); ov.querySelector('[data-n="ok"]').focus();
+}
+/* 공지사항 — static/notices.json(새 판마다 같이 실린다). 게시판 창: 목록(최신 위) · 누르면 펼침.
+   켤 때 안 읽은 공지가 있으면 그 창을 띄운다(본 것은 이 PC 에 기억 — localStorage notice-seen) */
+const NOTICE_KEY = "notice-seen";
+const noticeSeen = () => { try { return JSON.parse(localStorage.getItem(NOTICE_KEY) || "[]"); } catch { return []; } };
+const noticeMd = lines => lines.map(l => l.startsWith("## ") ? `<h4>${esc(l.slice(3))}</h4>` : l.startsWith("- ") ? `<li>${esc(l.slice(2)).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")}</li>` : `<p>${esc(l)}</p>`).join("").replace(/(<li>.*?<\/li>)+/g, m => `<ul>${m}</ul>`);
+async function noticeLoad() { try { const r = await fetch("notices.json", { cache: "no-store" }); return r.ok ? await r.json() : []; } catch { return []; } }
+async function noticeOpen(onlyNew) {
+  const all = await noticeLoad(), seen = noticeSeen();
+  if (onlyNew && !all.some(n => !seen.includes(n.id))) return;
+  document.querySelector(".notice-board")?.remove();
+  const ov = document.createElement("div"); ov.className = "crop-ov notice-board";
+  ov.innerHTML = `<div class="crop-box nb" role="dialog" aria-label="공지사항"><div class="nb-h"><b>공지사항</b><span style="flex:1"></span><button class="btn" data-nb="x">닫기</button></div>
+    <div class="nb-l">${all.map((n, i) => `<details ${(onlyNew ? !seen.includes(n.id) : i === 0) ? "open" : ""}><summary>${seen.includes(n.id) ? "" : '<i class="new">새 글</i>'}<span>${esc(n.title)}</span><small>${esc(n.date)}</small></summary><div class="nb-b">${noticeMd(n.body || [])}</div></details>`).join("") || `<div class="hint">공지가 없습니다.</div>`}</div></div>`;
+  const done = () => { try { localStorage.setItem(NOTICE_KEY, JSON.stringify([...new Set([...seen, ...all.map(n => n.id)])])); } catch {} $("notice-dot").hidden = true; ov.remove(); };
+  ov.addEventListener("click", e => { if (e.target.closest('[data-nb="x"]') || e.target === ov) done(); });
+  document.body.append(ov); ov.querySelector('[data-nb="x"]').focus();
+}
+$("notice-open").onclick = () => noticeOpen(false);
+noticeLoad().then(all => { $("notice-dot").hidden = !all.some(n => !noticeSeen().includes(n.id)); });
+/* 기능개선요청 게시판 — 기상 서버 /api/requests(모두가 같은 목록). 위: 쓰기 · 아래: 글 목록(최신 위) */
+async function reqOpen() {
+  document.querySelector(".req-board")?.remove();
+  const ov = document.createElement("div"); ov.className = "crop-ov notice-board req-board";
+  ov.innerHTML = `<div class="crop-box nb" role="dialog" aria-label="기능개선요청"><div class="nb-h"><b>기능개선요청</b><small class="hint">고쳐 주었으면 하는 것 · 있었으면 하는 기능 — 모두가 같이 봅니다</small><span style="flex:1"></span><button class="btn" data-rq="x">닫기</button></div>
+    <div class="nb-l"><form class="rq-f" autocomplete="off"><input name="title" maxlength="80" placeholder="제목 — 예) 한파 보고서에 읍면동 기온도" aria-label="제목">
+      <textarea name="body" maxlength="2000" rows="4" placeholder="내용 — 어느 보고서 · 어느 칸 · 어떻게 되면 좋은지" aria-label="내용"></textarea>
+      <div class="row"><input name="who" maxlength="20" placeholder="이름(안 적으면 PC 이름)" aria-label="이름"><span style="flex:1"></span><button class="btn pri" type="submit">올리기</button></div></form>
+      <div id="rq-l"><div class="hint">글을 받는 중…</div></div></div></div>`;
+  const draw = items => {
+    ov.querySelector("#rq-l").innerHTML = items.length ? items.map(n => `<details><summary><i class="st">${esc(n.state || "접수")}</i><span>${esc(n.title)}</span><small>${esc(n.who || "")} · ${esc(n.at)}</small></summary>
+      <div class="nb-b">${esc(n.body || "").replace(/\n/g, "<br>")}${n.reply ? `<p class="rq-re"><b>답</b> ${esc(n.reply)}</p>` : ""}</div></details>`).join("") : `<div class="hint">아직 올라온 요청이 없습니다.</div>`;
+  };
+  const load = async () => {
+    const r = await Promise.resolve(API.req_list()).catch(() => null);
+    if (!r || !r.ok) { ov.querySelector("#rq-l").innerHTML = `<div class="hint" style="color:var(--bad)">목록을 못 받았습니다 — ${esc(r?.error || "기상 서버에 닿지 않음")}</div>`; return; }
+    draw(r.items || []);
+  };
+  ov.addEventListener("click", e => { if (e.target.closest('[data-rq="x"]') || e.target === ov) ov.remove(); });
+  ov.querySelector(".rq-f").addEventListener("submit", async e => {
+    e.preventDefault();
+    const f = e.target, b = { title: f.title.value.trim(), body: f.body.value.trim(), who: f.who.value.trim() };
+    if (!b.title && !b.body) { f.title.focus(); return; }
+    f.querySelector("button").disabled = true;
+    const r = await Promise.resolve(API.req_post(b)).catch(() => null);
+    f.querySelector("button").disabled = false;
+    if (!r || !r.ok) return toast(`<b style="color:var(--bad)">못 올렸습니다</b> ${esc(r?.error || "")}`, 5000);
+    try { localStorage.setItem("req-who", b.who); } catch {}
+    f.title.value = ""; f.body.value = ""; toast("<b>요청을 올렸습니다</b> 고맙습니다", 3000); load();
+  });
+  try { ov.querySelector('[name="who"]').value = localStorage.getItem("req-who") || ""; } catch {}
+  document.body.append(ov); ov.querySelector('[name="title"]').focus(); load();
+}
+$("req-open").onclick = reqOpen;
+/* 판 — 오른쪽 아래 아이콘 옆. 설치판 2026.11.271500 → v2026.11.27.1500(릴리즈 이름과 같게) */
+Promise.resolve().then(() => API.app_version()).then(v => {
+  if (!v) return;
+  const m = /^(\d{4})\.(\d{1,2})\.(\d{2})(\d{4})$/.exec(v);
+  $("appver").textContent = m ? `v${m[1]}.${m[2]}.${m[3]}.${m[4]}` : v;
+}).catch(() => {});
+function toast(h, ms = 2800) { const t = $("toast"); t.innerHTML = h; t.classList.add("on"); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove("on"), ms); }
+
+/* 사건 */
+document.addEventListener("click", e => {
+  const st = e.target.closest("[data-stop]"); if (st) {
+    e.stopPropagation();
+    const j = S.jobs[st.dataset.stop]; if (!j || j.stopping) return;
+    j.stopping = true; j.step = j.state === "wait" ? "빼는 중…" : "중지하는 중 — 지금 단계가 끝나는 대로";
+    drawJob(j); API.stop(j.id);
+    return;
+  }
+  const w17 = e.target.closest("[data-w17]"); if (w17) { e.stopPropagation(); make(w17.dataset.w17, "wait17"); toast("<b>17시 대기</b> 17시 발표가 올라오면 바로 만듭니다 — [진행]에서 볼 수 있습니다", 4000); return; }
+  const pk = e.target.closest("[data-cpick]"); if (pk) { e.stopPropagation(); pickToggle(pk.dataset.cpick); return; }
+  if (e.target.closest("#pick-go")) { makePicked(); return; }
+  if (e.target.closest("#pick-x")) { S.pick.clear(); draw(); drawPick(); return; }
+  const mk = e.target.closest("[data-mk]"); if (mk) { e.stopPropagation(); make(mk.dataset.mk); return; }
+  const op = e.target.closest("[data-op]"); if (op) { openDr(op.dataset.op); return; }
+  const p = e.target.closest("[data-p]"); if (p) { API.open_file(p.dataset.p); return; }
+  const tk = e.target.closest("[data-task]"); if (tk && S.cur) { make(S.cur.key, tk.dataset.task); closeDr(); return; }
+  const tg = e.target.closest(".fld .tg span:not(.off)"); if (tg?.parentElement.classList.contains("one")) { tg.parentElement.querySelectorAll("span").forEach(x => { x.classList.toggle("on", x === tg); x.setAttribute("aria-checked", x === tg); }); return; }
+  if (tg) { tg.classList.toggle("on"); tg.setAttribute("aria-checked", tg.classList.contains("on")); return; }
+  const tab = e.target.closest("#tabs button"); if (tab) { S.tab = tab.dataset.g; draw(); return; }
+  const nav = e.target.closest(".nav[data-v]"); if (nav) { closeDr(); S.view = nav.dataset.v; document.querySelectorAll(".nav[data-v]").forEach(x => x.classList.toggle("on", x === nav)); draw(); return; }
+  const sf = e.target.closest("[data-side]"); if (sf) { openSide(sf.dataset.k); return; }   // 대시보드 · 감시모드 — 가운데 화면
+  const c = e.target.closest(".card");
+  if (c && (e.ctrlKey || e.metaKey) && !S.all.find(r => r.key === c.dataset.k)?.gui) { pickToggle(c.dataset.k); return; }
+  if (c) openDr(c.dataset.k);
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") { closeDr(); if (typeof closeSettings === "function") closeSettings(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && S.cur && !S.cur.gui) $("dgo").click();
+  if (e.key === "Enter" && e.target.matches(".card,.file")) e.target.click();
+});
+$("dx").onclick = closeDr;
+/* 서식 변경 — 이 보고서 서식을 한글로 직접 고친다.
+ *  Rust 판: 실린 서식을 앱 폴더 '내 서식'에 베껴 열고, 고친 사본이 있으면 그것으로 만든다(app/src/tpl.rs). 항목에 custom 이 온다
+ *  파이썬 판: 판이 둘(로컬 · 서버)이면 고르게 */
+function loadTpl(r) {
+  API.templates(r.key).then(ts => {
+    if (S.cur !== r) return;
+    S.tpl = ts || [];
+    const b = $("dtpl"), t = S.tpl[0];
+    b.hidden = !S.tpl.length;
+    b.classList.toggle("on", !!t?.custom);
+    b.title = t?.custom ? `직접 고친 서식(내 서식\\${t.name}${t.mtime ? " · " + t.mtime : ""})으로 만듭니다 — 눌러서 다시 고치기 · 원래 서식으로`
+      : "이 보고서 서식을 한글로 열어 직접 고칩니다 — 저장하면 다음 만들기부터 그 서식으로";
+    if (t?.custom && (t.missing?.length || t.broken))
+      toast(`<b style="color:var(--warn)">고친 서식 확인</b> ${t.broken ? esc(t.broken) : "원래 칸이 빠졌습니다 — " + t.missing.map(esc).join(", ") + " (그 자료는 안 들어갑니다)"}`, 9000);
+  }).catch(() => {});
+}
+async function openTpl(path) {
+  $("tplm").hidden = true;
+  const r = await API.open_template(path).catch(e => ({ ok: false, err: e.message }));
+  toast(r?.ok ? `<b>✓</b> 한글로 서식을 엽니다${r.made ? " — 실린 서식을 '내 서식'에 베꼈습니다" : ""}. 고치고 저장하면 다음 만들기부터 그 서식으로 만듭니다. 누름틀(칸)은 지우지 마세요`
+    : `<b style="color:var(--bad)">서식을 못 열었습니다</b> ${esc(r?.err || "")}`, 8000);
+  if (r?.ok && S.cur) loadTpl(S.cur);
+}
+async function tplAct(act) {
+  $("tplm").hidden = true;
+  if (act === "dir") { await API.template_dir(); return; }
+  if (act === "reset") {
+    const r = await API.reset_template(S.cur.key).catch(e => ({ ok: false, err: e.message }));
+    toast(r?.ok ? "<b>✓</b> 원래 서식으로 되돌렸습니다 — 고친 것은 '내 서식\\지난 서식'에 있습니다" : `<b style="color:var(--bad)">되돌리지 못함</b> ${esc(r?.err || "")}`, 7000);
+    loadTpl(S.cur);
+  }
+}
+$("dtpl").onclick = e => {
+  e.stopPropagation();
+  const ts = S.tpl || [], t = ts[0];
+  if (ts.length === 1 && !t.custom) return openTpl(t.path);
+  const m = $("tplm");
+  m.innerHTML = t?.custom
+    ? `<button role="menuitem" data-tpl="${esc(t.path)}"><b>한글로 열어 고치기 <em>지금 쓰는 것</em></b><small>내 서식\\${esc(t.name)}${t.mtime ? " · " + esc(t.mtime) : ""}</small></button>`
+      + `<button role="menuitem" data-tact="reset"><b>원래 서식으로 되돌리기</b><small>고친 것은 지난 서식 폴더로 옮깁니다</small></button>`
+      + `<button role="menuitem" data-tact="dir"><b>내 서식 폴더 열기</b><small>${esc(MY_TPL_HINT)}</small></button>`
+    : ts.map(t => `<button role="menuitem" data-tpl="${esc(t.path)}"><b>${t.판 === "로컬" ? "로컬 — 이 PC" : "서버 — 언레이드"}${t.now ? ' <em>지금 쓰는 것</em>' : ""}</b><small>${esc(t.name)}</small></button>`).join("")
+      + `<div class="hint">이 PC 보고서는 '지금 쓰는 것'을 고칩니다. 서버판은 고친 뒤 커밋 · 배포해야 반영됩니다.</div>`;
+  m.hidden = !m.hidden;
+  if (!m.hidden) m.querySelector("button")?.focus();
+};
+const MY_TPL_HINT = "업데이트해도 남습니다";
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-tpl]"); if (t) { openTpl(t.dataset.tpl); return; }
+  const a = e.target.closest("[data-tact]"); if (a) { tplAct(a.dataset.tact); return; }
+  if (!e.target.closest("#tplm")) $("tplm").hidden = true;
+});
+/* 왼쪽 메뉴 접기 — 아이콘만 남긴다(이 PC 에 기억) */
+function setFold(on) {
+  $("win").classList.toggle("fold", on);
+  $("fold").setAttribute("aria-expanded", String(!on));
+  $("fold").title = on ? "메뉴 펴기" : "메뉴 접기";
+  $("fold").querySelector(".lb").textContent = on ? "메뉴 펴기" : "메뉴 접기";
+  document.querySelectorAll(".side .nav").forEach(b => { if (!b.title) b.title = b.textContent.trim(); });
+  try { localStorage.setItem("fold", on ? "1" : ""); } catch {}
+}
+$("fold").onclick = () => setFold(!$("win").classList.contains("fold"));
+/* 굴리는 동안만 스크롤 막대(키보드로 굴려도) — 평소엔 숨고 마우스를 올릴 때 보인다(app.css) */
+document.addEventListener("scroll", e => { const t = e.target; if (!t.classList) return; t.classList.add("scrolling"); clearTimeout(t._sc); t._sc = setTimeout(() => t.classList.remove("scrolling"), 800); }, true);
+try { if (localStorage.getItem("fold")) setFold(true); } catch {}
+/* 태풍 4기관 브리핑 — 진행 중인 태풍이 없으면 [만들기] · 태풍 번호를 끄고 샘플만 */
+async function tbCheck(r) {
+  $("dgo").disabled = true;
+  let d; try { d = await API.typhoon_now(); } catch { d = null; }
+  if (S.cur !== r) return;
+  const 칸 = $("o-typ"), 말 = $("tb-now");
+  if (d?.ok && !d.list.length) {
+    말.innerHTML = `<b style="color:var(--warn)">현재 태풍이 없어서 만들 수 없습니다</b> — 아래 [샘플 보기]로 어떤 것인지 확인하세요.`;
+    if (칸) { 칸.disabled = true; 칸.placeholder = "진행 중인 태풍 없음"; }
+    return;
+  }
+  $("dgo").disabled = false;
+  말.textContent = d?.ok ? `진행 중: ${d.list.map(x => `제${x.typ}호 ${x.name}`).join(", ")}` : "기상청에 묻지 못했습니다 — 만들어 보면 태풍이 있는지 확인합니다";
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest("#tb-view, #tb-save"); if (!b) return;
+  b.disabled = true;
+  try { const r = await API.brief_sample(b.id === "tb-save"); toast(b.id === "tb-save" ? `<b>✓</b> output 폴더에 받았습니다 — ${esc(r.name)}` : "<b>✓</b> 샘플을 브라우저로 엽니다"); loadFiles(); }
+  catch (er) { toast(`<b style="color:var(--bad)">샘플 실패</b> ${esc(er.message || er)}`, 6000); }
+  finally { b.disabled = false; }
+});
+$("dgo").onclick = async () => {
+  const r = S.cur; if (!r || $("dgo").disabled) return;
+  try { if (S.save) await S.save(); } catch (e) { toast(`<b style="color:var(--bad)">저장 못 함</b> ${esc(e.message)}`, 6000); return; }
+  const o = r.server || r.opts?.length ? readOpts(r) : {};
+  for (const x of r.opts || []) if (["choice", "multi"].includes(x.type) && o[x.k] !== undefined) x.default = o[x.k];   // 다음에 열어도 고른 그대로(앱은 card_opts 에 기억)
+  make(r.key, "", o); closeDr();
+};
+/* 대시보드 · 감시모드 — 보고서 자리(가운데)에 그 기능의 판을 넓게. 다른 메뉴(보고서 · 위키 · 설정)를 누르면 나온다 */
+S.side = null;
+async function openSide(k) {
+  const r = S.all.find(x => x.key === k); if (!r || !window.PANELS?.["opt_" + k]) { openDr(k); return; }
+  closeDr(); if (typeof closeSettings === "function") closeSettings();
+  S.side = k; S.sideSave = null;
+  document.body.classList.add("side-on");
+  document.querySelectorAll(".nav[data-v]").forEach(x => x.classList.remove("on"));
+  document.querySelectorAll("[data-side]").forEach(x => x.classList.toggle("on", x.dataset.k === k));
+  $("sv-n").textContent = r.name; $("sv-d").textContent = r.desc;
+  $("sv-ic").innerHTML = SIDE_IC[k] || esc(r.icon || "");
+  $("sv-save").hidden = true;
+  $("sv-b").scrollTop = 0;
+  const p = await drawerPanel(k, $("sv-b"));
+  if (S.side === k && p?.save) { S.sideSave = p.save; $("sv-save").hidden = false; }
+}
+function leaveSide() {
+  if (!S.side) return;
+  S.side = null; document.body.classList.remove("side-on");
+  document.querySelectorAll("[data-side]").forEach(x => x.classList.remove("on"));
+  $("sv-b").replaceChildren();
+}
+document.addEventListener("click", e => {
+  if (!S.side || e.target.closest("[data-side]")) return;
+  const n = e.target.closest(".nav[data-v],#wiki-nav,#set-open,#wback"); if (!n) return;
+  leaveSide();
+  if (n.matches(".nav[data-v]")) n.classList.add("on");
+}, true);
+$("sv-save").onclick = async () => {
+  try { await S.sideSave?.(); toast("<b>✓</b> 저장했습니다"); } catch (e) { toast(`<b style="color:var(--bad)">저장 못 함</b> ${esc(e.message)}`, 6000); }
+};
+$("dsave").onclick = async () => {
+  try { await S.save?.(); toast("<b>✓</b> 저장했습니다"); } catch (e) { toast(`<b style="color:var(--bad)">저장 못 함</b> ${esc(e.message)}`, 6000); }
+};
+$("folder").onclick = e => { e.preventDefault(); API.open_folder(); };
+$("logdir").onclick = e => { e.preventDefault(); API.open_logs(); };
+/* 오른쪽 칸 [로그] · [자료 기준] — logs/jobs/*.json(작업마다 하나). 탭을 열 때 · 작업이 끝날 때 다시 읽는다 */
+const 상태말 = { done: ["✓", "ok"], fail: ["✕", "bad"], stop: ["■", "warn"], run: ["…", ""] };
+const 언제 = t => (t || "").slice(5, 16).replace("-", ".").replace(" ", ". ");
+async function loadLogs() {
+  const ls = S.logs = await API.job_logs().catch(() => null) || [];
+  $("logs").innerHTML = ls.map(l => { const [ic, c] = 상태말[l.state] || ["·", ""];
+    return `<div class="lg" data-n="${esc(l.file)}"><div class="r1"><span class="si ${c}">${ic}</span><b>${esc(l.name)}</b><small>${언제(l.start)} · ${l.took ?? "-"}초</small></div>${l.text ? `<div class="lt">${esc(l.text)}</div>` : ""}<pre hidden></pre></div>`; }).join("")
+    || `<div class="empty">아직 기록이 없습니다. 보고서를 만들면 여기에 남습니다.</div>`;
+  const bs = ls.filter(l => l.state === "done" || l.basis?.length || l.warn?.length).slice(0, 15);
+  $("basis").innerHTML = bs.map(l => `<div class="bs"><div class="r1"><b>${esc(l.name)}</b><small>${언제(l.start)}</small></div>
+    ${l.warn?.length ? `<div class="bw">⚠️ 기상청에서 못 받음 — ${l.warn.map(w => `${esc(w.label)} ${w.fail}/${w.total}번${w.fail === w.total ? "(못 받음)" : ""}`).join(" · ")}<br><small>칸이 비었거나 지난 값일 수 있습니다</small></div>` : ""}
+    ${l.basis?.length ? `<dl>${l.basis.map(b => `<dt>${esc(b.name)}</dt><dd>${esc(b.at)}</dd>`).join("")}</dl>`
+      : `<div class="lt">자료 기준을 남기지 않는 보고서입니다(이 PC 한글 기능).</div>`}</div>`).join("")
+    || `<div class="empty">아직 만든 보고서가 없습니다.</div>`;
+}
+$("logs").onclick = async e => {
+  const r = e.target.closest(".lg"); if (!r) return;
+  const pre = r.querySelector("pre");
+  if (!pre.hidden) { pre.hidden = true; r.classList.remove("open"); return; }
+  r.classList.add("open"); pre.hidden = false;
+  if (!pre.dataset.ok) { pre.textContent = "읽는 중…"; const t = await API.job_log(r.dataset.n).catch(() => null); pre.textContent = t || "(기록이 비었습니다)"; pre.dataset.ok = 1; pre.scrollTop = pre.scrollHeight; }
+};
+$("now").onclick = () => { S.pinned = false; loadAlerts(); };
+$("dt").onchange = () => { S.pinned = true; loadAlerts(); };
+window.setTheme = t => { document.documentElement.dataset.theme = t || ""; try { localStorage.setItem("theme", t || ""); } catch {} };   // 설정 › 일반 › 화면
+try { const t = localStorage.getItem("theme"); document.documentElement.dataset.theme = t === null ? "light" : t; } catch { document.documentElement.dataset.theme = "light"; }   // 기본은 밝게 — 어둡게를 골랐으면("") 그대로
+
+async function boot() {
+  const d = await API.init();
+  window.BJ = d.bangjae !== false;
+  $("c-net").className = window.BJ ? "" : "w"; $("c-net-t").textContent = window.BJ ? "연결" : "안 닿음";   // 행망 — 스방 서버에 닿나(bangjae_bridge.꺼짐)
+  S.all = [...d.features.filter(f => !f.side), ...d.server, ...d.features.filter(f => f.side)];
+  for (const r of S.all) if (!r.side && r.group && !GROUPS.includes(r.group)) GROUPS.push(r.group);
+  $("ver").textContent = d.version;
+  $("dt").value = toLocal(d.now);
+  $("sidefx").innerHTML = d.features.filter(f => f.side).map(f => `<button class="nav" data-side="${esc(f.name)}" data-k="${esc(f.key)}" title="${esc(f.desc)}">${SIDE_IC[f.key] || `<span style="width:18px;text-align:center">${f.icon}</span>`}${esc(f.name)}</button>`).join("");
+  draw(); tick(); setInterval(tick, 20000);
+  loadPanels();
+  loadFiles(); loadAlerts(); loadServers(); loadEngine();
+  setTimeout(checkUpdate, 4000);          // 켜자마자 몰리지 않게 조금 뒤에
+  setTimeout(() => noticeOpen(true), 1200);   // 새 판 변경사항 — 안 읽은 공지가 있으면 띄운다
+}
+
+/* 설치판 새 판 — 뒤에서 받아 두고 이름 옆에 [새 판 · 다시 켜기]. 안 눌러도 다음에 켤 때 바뀐다(Velopack) */
+async function checkUpdate() {
+  const r = await API.app_update().catch(() => null);
+  if (!r || r.state !== "ready") return;
+  const v = $("ver");
+  v.hidden = false; v.classList.add("upd");
+  v.textContent = `새 판 ${r.ver} · 다시 켜기`;
+  v.title = "새 판을 받아 두었습니다 — 누르면 바로 다시 켜서 바꿉니다(안 눌러도 다음에 켤 때 바뀝니다)";
+  v.onclick = () => {
+    if (Object.values(S.jobs || {}).some(j => j.state === "run" || j.state === "wait") && !confirm("만드는 중인 보고서가 있습니다. 끊고 다시 켤까요?")) return;
+    v.textContent = "다시 켜는 중…"; API.update_apply();
+  };
+  toast(`<b style="color:var(--ok)">새 판 ${esc(r.ver)}</b> 받아 두었습니다 — 다음에 켤 때 바뀝니다(이름 옆을 누르면 지금)`, 7000);
+}
+if (window.pywebview?.api) boot(); else window.addEventListener("pywebviewready", boot, { once: true });
+setTimeout(() => { if (!S.all.length && !window.pywebview) boot(); }, 300);      // 브라우저 미리보기

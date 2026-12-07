@@ -1,0 +1,17 @@
+[package]
+name = "jaenan-core"
+version = "0.0.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "기상청 자료 받기 · 읽기 · 보고서 칸 값(kma_data_processor 를 옮기는 자리, 2단계)"
+
+[dependencies]
+serde_json.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+regex = "1"
+encoding_rs = "0.8"
+
+[dev-dependencies]
+flate2 = "1"
+base64 = "0.22"

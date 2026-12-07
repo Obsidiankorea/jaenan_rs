@@ -1,0 +1,22 @@
+<!doctype html>
+<!-- 설치파일 아이콘 · 설치 화면 그림의 원본 — 새 런처 왼쪽 위 로고(webui/static/index.html 의 구름 + 번개)와 같은 모양.
+     build_art.py 가 Edge(헤드리스)로 이 쪽을 찍어 icon.ico · splash.png 를 만든다. ?splash 면 설치 화면 그림. -->
+<html><head><meta charset="utf-8"><style>
+html,body{margin:0;background:transparent}
+.icon{width:512px;height:512px;display:grid;place-items:center}
+.badge{width:448px;height:448px;border-radius:104px;background:linear-gradient(145deg,#5ec3ee 0%,#2fa3dc 55%,#1f7fb3 100%);
+  display:grid;place-items:center;box-shadow:inset 0 2px 0 rgba(255,255,255,.25)}
+.badge svg{width:300px;height:300px;fill:none;stroke:#fff;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.splash{width:600px;height:360px;background:#0b1017;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;
+  font-family:"Pretendard","Malgun Gothic","Segoe UI",sans-serif}
+.splash .badge{width:132px;height:132px;border-radius:32px}
+.splash .badge svg{width:88px;height:88px}
+.splash h1{margin:0;color:#e8eef6;font-size:30px;font-weight:700;letter-spacing:-.5px}
+.splash p{margin:-14px 0 0;color:#7f93ab;font-size:15px}
+</style></head><body>
+<script>
+const logo = '<svg viewBox="0 0 24 24"><path d="M7 16.5a4.2 4.2 0 0 1-.5-8.3 5.6 5.6 0 0 1 10.8 1.3A3.5 3.5 0 0 1 17 16.5"/><path d="m12.6 12-2.4 3.6h2.8L11.4 20"/></svg>';
+document.body.innerHTML = location.search.includes('splash')
+  ? `<div class="splash"><div class="badge">${logo}</div><h1>기상재난관리</h1><p>설치하는 중…</p></div>`
+  : `<div class="icon"><div class="badge">${logo}</div></div>`;
+</script></body></html>

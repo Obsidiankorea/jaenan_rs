@@ -1,0 +1,17 @@
+{
+  "_comment": "HWP 저장 경로/파일명 설정. 경로 토큰: {year}=연도(2026), {month}=월(6), {month2}=월(06). 파일명 토큰: {year},{month},{day},{month2},{day2},{weekday}(요일 한글),{hour}=시(07/17). 경로가 없으면 자동 생성됩니다.",
+  "templates": {
+    "기상상황보고": {
+      "base_path": "C:\\Users\\USER\\Desktop\\(공통♣)일일 기상상황",
+      "year_folder": "{year}년",
+      "month_folder": "{month}월",
+      "filename": "재난안전 일일 기상 상황({month}.{day}.{weekday}. {hour}시기준).hwpx"
+    },
+    "일일상황보고": {
+      "base_path": "C:\\Users\\USER\\Desktop\\(공통★)일일상황보고",
+      "year_folder": "{year} 일일상황보고",
+      "month_folder": "{month}월",
+      "filename": "재난안전 일일상황보고({month}.{day}.{weekday} {hour}시 기준).hwpx"
+    }
+  }
+}

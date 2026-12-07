@@ -1,0 +1,62 @@
+"use strict";
+/* 기상상황보고 · 일일상황보고 옵션 서랍 — 옛 ⚙(plugins/_hwp_options.py)의 칸 전부 + 기상상황보고 줄 옆 [17시 대기].
+   기상상황보고 서식에는 강수량 칸이 없어 강수량 묶음은 일일상황보고에만(옛 창과 같다). */
+(() => {
+  function hwpRender(task) {
+    return async (el, call) => {
+      const d = await call("읽기"), v = d.v, 강수 = task === "daily", W = d.warn || {};
+      const wk = `wicon_${task}`;
+      let h = OPT.card("문서", "", OPT.radio("hwp_open_mode", v.hwp_open_mode || "new", [["new", "새 문서 열기", "서식에서 생성"], ["existing", "기존(열려있는) 문서 수정"]]));
+      h += OPT.card("날씨 칸", "+1w1 ~ +10w",
+        OPT.radio(wk, v[wk] || "text", [["text", "글자로 전부", "예: 맑음10,구름많음8"], ["icon", "아이콘 하나", "시군이 가장 많은 날씨 · 같으면 더 흐리거나 비 오는 쪽"]])
+        + OPT.line(OPT.txt("아이콘 높이"), OPT.inp("wicon_mm", v.wicon_mm ?? 8, { type: "number", w: 64, min: 3, max: 30, label: "아이콘 높이(mm)" }), OPT.txt("mm"))
+        + OPT.hint("가끔 비·한때 비는 한 아이콘으로 묶어 셉니다 · 칸 끝 2(밤)의 맑음·구름많음은 밤 그림"));
+      if (!강수) h += OPT.card("강수량", "", OPT.hint("기상상황보고 서식에는 강수량 칸이 없어 강수량은 조회하지 않습니다."));
+      else {
+        const 기본시작 = OPT.daysStart(2);
+        h += OPT.card("강수량", "[1강]~[18강]",
+          OPT.sw("do_precip", v.do_precip !== false, "강수량 입력")
+          + OPT.line(OPT.txt("기간 시작"), OPT.inp("precip_start", v.precip_start || 기본시작, { w: 150, ph: "YYYY-MM-DD HH", label: "기간 시작" }), OPT.txt(`~ ${OPT.ymdh(OPT.base())}시(기준 일시)`))
+          + OPT.line(OPT.txt("빠른 설정"), OPT.sel("precip_days", String(v.precip_days ?? 2), [["1", "하루(오늘 00시~)"], ["2", "이틀(전일 00시~)"], ["3", "3일(그제 00시~)"], ["0", "직접 입력"]], 170, "강수 기간 빠른 설정"))
+          + OPT.hint("비우면 전일 00시부터. 끝은 왼쪽 위 기준 일시입니다. 빠른 설정을 고르면 열 때마다 그 날수로 다시 계산합니다.")
+          + (!BJ ? "" : OPT.sw("rain_report_basis", !!v.rain_report_basis, "강우/강풍 보고서 기준", "스방 [보고서 › 강우/강풍] 화면 그대로 — 강수량 = 시·군별 강우량 현황의 기간누적, 다우지점 = 화면 위 '다우지점 순위' 3곳(고정). 기상청 값은 쓰지 않고, 기상청 지점인데 스방 값이 다르면 끝나고 알려 줍니다. 기간 시작은 날짜만 씁니다. [06시] 작업에도 적용.")
+          + OPT.warn(W.basis)
+          + `<div class="ogrp-src">${OPT.radio("precip_src", v.precip_src || "aws", [["aws", "AWS 기준 강수량", "기상청 대표지점"], ["avg", "평균강수량", "스마트 통합 방재시스템"], ["both", "둘 다 병기", "HWP 서식은 칸이 하나라 평균값으로 들어갑니다(병기는 카톡보고에서만 나뉨)"]])}</div>`
+          + OPT.hint("관측망이 달라 값이 다릅니다.")));
+      }
+      h += OPT.card("다우지점", "[다우지점] 필드",
+        `<div class="ogrp-daw">${BJ ? OPT.radio("daw_src", v.daw_src || "kma", [["kma", "기상청 AWS 만", "경남 53개소 · 기존 방식"], ["bangjae", "스방 데이터", "265개소 · AWS 없는 지점까지"]]) + OPT.warn(W.daw) : ""}`
+        + OPT.line(OPT.txt("시군당"), OPT.inp("daw_per_sigun", v.daw_per_sigun ?? 2, { type: "number", w: 64, min: 1, label: "시군당 다우지점 수" }), OPT.txt("개, 전체"), OPT.inp("daw_total", v.daw_total ?? 10, { type: "number", w: 64, min: 1, label: "전체 다우지점 수" }), OPT.txt("개소까지")) + `</div>`
+        + `<div class="msg ok" id="o-rrb" hidden>↑ 강우/강풍 보고서 기준이 켜져 있어 스방 화면의 다우지점 3곳이 들어갑니다</div>`
+        + (BJ ? OPT.hint("스방은 하루씩 나눠 받아 합산하므로 기간이 길면 몇 초 더 걸립니다.") : ""));
+      h += OPT.card("특보 지역 축약", "",
+        OPT.line(`<button type="button" class="sw2" role="switch" data-k="hwp_alert_compact" aria-checked="${!!v.hwp_alert_compact}" aria-label="특보 지역 축약"></button>`,
+          OPT.txt("제외"), OPT.inp("hwp_alert_compact_threshold", v.hwp_alert_compact_threshold ?? 5, { type: "number", w: 60, min: 0, label: "제외 개수" }), OPT.txt("개 이하면 '전 시군(제외:…)'")));
+      h += OPT.card("예비특보", "[특보] 칸",
+        OPT.sw(`alert_pre_${task}`, !!v[`alert_pre_${task}`], "예비특보 포함", "특보와 같은 꼴로 특보 줄 아래에 — 예) <호우예비특보2개시군> 김해, 양산 예상 8/16 오후(12~18시). 발표된 특보가 없으면 '기상특보 없음' 다음 줄에. 끄면 예비특보는 넣지 않습니다."));
+      if (task === "weather" && d.wait1700)
+        h += OPT.card("17시 대기", "줄 옆 단추", OPT.sw("wait_1700", !!v.wait_1700, "17시 발표 자료를 기다린 뒤 작성", "최대 60분, 1분마다 확인 — 끄면 기다리지 않는다"));
+      el.innerHTML = h;
+      const sync = () => {                                // 강우/강풍 보고서 기준이면 출처 · 다우지점 고르기를 흐리게(옛 _보고서따라)
+        if (강수) {
+          const on = OPT.val(el, "rain_report_basis");
+          OPT.dim([...el.querySelectorAll(".ogrp-src input, .ogrp-daw input")], on);
+          el.querySelector("#o-rrb").hidden = !on;
+        }
+      };
+      let lastDays = String(v.precip_days ?? 2);
+      OPT.wire(el, () => {
+        if (강수) {                                       // 빠른 설정을 바꾸면 그 날수로 기간 시작을 채운다
+          const dd = OPT.val(el, "precip_days");
+          if (dd !== lastDays) { lastDays = dd; if (dd !== "0") OPT.set(el, "precip_start", OPT.daysStart(dd)); }
+        }
+        sync();
+      });
+      if (강수 && lastDays !== "0") OPT.set(el, "precip_start", OPT.daysStart(lastDays));   // 열 때 다시 계산(날짜가 굳지 않게)
+      sync();
+      return { save: () => call("저장", OPT.read(el)) };
+    };
+  }
+  PANELS.opt_weather = { title: "기상상황보고 옵션", render: hwpRender("weather") };
+  PANELS.opt_daily = { title: "일일상황보고 옵션", render: hwpRender("daily") };
+})();

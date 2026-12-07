@@ -1,0 +1,178 @@
+//! 설치판(Velopack) 업데이트 — 확인 · 받기 · 적용, 그리고 업데이트 때 사용자 파일 넘겨받기. 파이썬 `appupdate.py` 와 같은 규칙.
+//!
+//! 설치 폴더(%LOCALAPPDATA%\JaenanGisang)
+//!   current\   앱(기상보고서.exe = 이 Rust 판, template\ …) — ⚠️ 업데이트 때 **통째로 새 판으로 바뀐다**
+//!   _carry\    업데이트 동안 잠깐 맡겨 두는 곳 — 새 판이 뜨면 도로 가져가고 지운다
+//!
+//! 넘겨받는 것 = 설치파일에 **없던** 파일(설정 · 로그 · 견본 그림 … 앱이 만든 것 전부, `shipped.txt` 로 가른다) + KEEP(이 PC 판이 이긴다).
+//! 파이썬 판 → Rust 판으로 바뀔 때도 같다 — 파이썬 판이 맡기고(appupdate.업데이트전), 이 판이 켜지며 되가져온다.
+//! 출처는 공개 배포 저장소 GitHub 릴리즈. 시험은 환경변수 GISANG_UPDATE_SOURCE(폴더)로 바꾼다.
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+pub const RELEASE_REPO: &str = "https://github.com/Obsidiankorea/jaenan-report-release";
+const SHIPPED: &str = "shipped.txt";
+const KEEP: [&str; 3] = ["api_keys.txt", "main_prefs.json", "emergency_prefs.json"];
+
+fn app_dir() -> PathBuf {
+    std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_default()
+}
+
+/// Velopack 으로 설치된 exe 인가(…\current\ 이고 위에 Update.exe)
+pub fn installed() -> bool {
+    let a = app_dir();
+    a.file_name().is_some_and(|n| n.eq_ignore_ascii_case("current")) && a.parent().is_some_and(|p| p.join("Update.exe").is_file())
+}
+
+fn carry_dir(app: &Path) -> PathBuf {
+    app.parent().unwrap_or(app).join("_carry")
+}
+
+fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            walk(&p, out);
+        } else {
+            out.push(p);
+        }
+    }
+}
+
+fn rel(p: &Path, base: &Path) -> String {
+    p.strip_prefix(base).unwrap_or(p).to_string_lossy().replace('\\', "/")
+}
+
+/// 앱 폴더에서 넘겨받을 파일(상대 경로). 목록(shipped.txt)이 없으면 KEEP 만 — 모르는 것을 함부로 옮기지 않는다
+pub fn to_keep(app: &Path) -> Vec<String> {
+    let shipped: Option<std::collections::HashSet<String>> =
+        std::fs::read_to_string(app.join(SHIPPED)).ok().map(|t| t.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect());
+    let mut all = vec![];
+    walk(app, &mut all);
+    all.iter()
+        .map(|p| rel(p, app))
+        .filter(|r| r != SHIPPED)
+        .filter(|r| {
+            let name = r.rsplit('/').next().unwrap_or(r);
+            KEEP.contains(&name) || shipped.as_ref().is_some_and(|s| !s.contains(r))
+        })
+        .collect()
+}
+
+/// (옛 판에서, 바꾸기 직전) 넘겨받을 파일을 설치 폴더 밖 _carry 에 맡긴다
+pub fn before_update() {
+    let app = app_dir();
+    let c = carry_dir(&app);
+    let _ = std::fs::remove_dir_all(&c);
+    for r in to_keep(&app) {
+        let d = c.join(&r);
+        if let Some(p) = d.parent() {
+            let _ = std::fs::create_dir_all(p);
+        }
+        let _ = std::fs::copy(app.join(&r), d);
+    }
+}
+
+/// (새 판에서) 맡겨 둔 파일을 도로 가져오고 _carry 를 지운다. 새 판에 같은 이름이 실려 있으면 새 판이 이긴다(KEEP 은 이 PC 판)
+pub fn after_update() {
+    let app = app_dir();
+    let c = carry_dir(&app);
+    if !c.is_dir() {
+        return;
+    }
+    let mut all = vec![];
+    walk(&c, &mut all);
+    let mut ok = true;
+    for src in all {
+        let r = rel(&src, &c);
+        let dst = app.join(&r);
+        let name = r.rsplit('/').next().unwrap_or(&r);
+        if dst.exists() && !KEEP.contains(&name) {
+            continue;
+        }
+        if let Some(p) = dst.parent() {
+            let _ = std::fs::create_dir_all(p);
+        }
+        ok &= std::fs::copy(&src, &dst).is_ok();
+    }
+    if ok {
+        let _ = std::fs::remove_dir_all(&c);
+    }
+}
+
+/// main 맨 앞 — Velopack 신호(설치 · 업데이트 · 제거)를 받고, 걸린 신호면 여기서 끝난다.
+/// 업데이트 고리가 못 돌았어도(파이썬 판에서 넘어온 첫 실행 등) 켤 때 한 번 더 되가져온다
+pub fn startup() {
+    let v = velopack::VelopackApp::build();
+    #[cfg(windows)] // 업데이트 고리는 윈도에만 있다(맥 개발 빌드도 컴파일되게)
+    let v = v.on_before_update_fast_callback(|_| before_update()).on_after_update_fast_callback(|_| after_update());
+    let mut v = v;
+    v.run();
+    if installed() {
+        after_update();
+    }
+}
+
+static READY: Mutex<Option<(velopack::UpdateManager, velopack::UpdateInfo)>> = Mutex::new(None);
+
+fn manager() -> Result<velopack::UpdateManager, String> {
+    let r = match std::env::var("GISANG_UPDATE_SOURCE").ok().filter(|s| !s.trim().is_empty()) {
+        Some(dir) => velopack::UpdateManager::new(velopack::sources::FileSource::new(dir.trim()), None, None),
+        None => velopack::UpdateManager::new(velopack::sources::GithubSource::new(RELEASE_REPO, None, false), None, None),
+    };
+    r.map_err(|e| e.to_string())
+}
+
+/// 지금 판(설치판이면 Velopack 판 번호)
+pub fn current_version() -> Option<String> {
+    installed().then(|| manager().ok().map(|m| m.get_current_version_as_string())).flatten()
+}
+
+/// → {state: none | ready | not-installed | error, ver, here, err}. 새 판이 있으면 받아 둔다(바뀌는 것은 다음 켤 때 · apply)
+pub fn check_and_download() -> serde_json::Value {
+    use serde_json::json;
+    if !installed() && std::env::var("GISANG_UPDATE_SOURCE").is_err() {
+        return json!({"state": "not-installed"});
+    }
+    let r = (|| -> Result<serde_json::Value, String> {
+        let um = manager()?;
+        let here = um.get_current_version_as_string();
+        match um.check_for_updates().map_err(|e| e.to_string())? {
+            velopack::UpdateCheck::UpdateAvailable(info) => {
+                um.download_updates(&info, None).map_err(|e| e.to_string())?;
+                let ver = info.TargetFullRelease.Version.clone();
+                *READY.lock().unwrap() = Some((um, *info));
+                Ok(json!({"state": "ready", "ver": ver, "here": here}))
+            }
+            _ => Ok(json!({"state": "none", "ver": here})),
+        }
+    })();
+    r.unwrap_or_else(|e| json!({"state": "error", "err": e.chars().take(200).collect::<String>()}))
+}
+
+/// 받아 둔 새 판으로 바꾸고 다시 켠다(이 프로그램은 끝난다)
+pub fn apply() -> bool {
+    let Some((um, info)) = READY.lock().unwrap().take() else { return false };
+    um.apply_updates_and_restart(&info).is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn 실린_것은_두고_만든_것과_키는_넘긴다() {
+        let d = std::env::temp_dir().join(format!("jaenan_carry_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("template")).unwrap();
+        std::fs::create_dir_all(d.join("logs")).unwrap();
+        for f in ["기상보고서.exe", "template/a.template", "api_keys.txt", "main_prefs.json", "logs/x.csv"] {
+            std::fs::write(d.join(f), "x").unwrap();
+        }
+        std::fs::write(d.join(SHIPPED), "기상보고서.exe\ntemplate/a.template\napi_keys.txt\n").unwrap();
+        let mut k = to_keep(&d);
+        k.sort();
+        assert_eq!(k, ["api_keys.txt", "logs/x.csv", "main_prefs.json"]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}

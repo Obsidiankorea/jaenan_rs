@@ -1,0 +1,12 @@
+[package]
+name = "jaenan-hwp"
+version = "0.0.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "rhwp 로 한글 서식 채우기 · 표 · 그림 (emergency/rhwp_report + server/rhwp_*.mjs 를 옮길 자리)"
+
+[dependencies]
+rhwp.workspace = true
+serde.workspace = true
+serde_json.workspace = true

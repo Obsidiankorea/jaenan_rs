@@ -1,0 +1,23 @@
+[package]
+name = "jaenan-reports"
+version = "0.0.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "보고서마다 '자료 → 서식' 한 벌 (3단계) — core 의 칸 값 · 꾸밀 거리를 hwp 로 서식에 넣는다. 서버판 server/jobs 를 옮기는 자리"
+
+[dependencies]
+jaenan-core = { path = "../core" }
+jaenan-hwp = { path = "../hwp" }
+regex = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif"] }
+ab_glyph = "0.2"
+base64 = "0.22"
+serde_json.workspace = true
+
+[dev-dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+serde_json.workspace = true
+flate2 = "1"
+base64 = "0.22"

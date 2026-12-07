@@ -1,0 +1,33 @@
+[package]
+name = "gn-report-server"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "보고서 서버(jaenan-weather :8765) Rust 판 — 파이썬 server/ 를 옮긴다(docs/서버 Rust 이관.md)"
+
+[[bin]]
+name = "gn-report-server"
+path = "src/main.rs"
+
+# 상자는 대시보드(gngsmap_rs gn-server)가 이미 쓰는 것만 + 같은 작업공간 core · reports · hwp
+[dependencies]
+jaenan-core = { path = "../core" }
+jaenan-reports = { path = "../reports" }
+jaenan-hwp = { path = "../hwp" }
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time", "sync", "fs", "process", "io-util"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+anyhow = "1"
+base64 = "0.22"
+flate2 = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+form_urlencoded = "1"
+getrandom = "0.2"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+serde_json = "1"

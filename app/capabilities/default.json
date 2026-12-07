@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "화면은 api 명령 하나만 부른다(창 · 파일 · 서버는 모두 Rust 쪽에서)",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

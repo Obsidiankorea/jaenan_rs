@@ -1,0 +1,104 @@
+[
+ {
+  "job": "cold",
+  "file": "cold_202512260900.json.gz",
+  "label": "2025.12.26 09시 · 한파주의보 9개 시군",
+  "short": "한파 25.12.26",
+  "args": {}
+ },
+ {
+  "job": "winter",
+  "file": "winter_202512260900.json.gz",
+  "label": "2025.12.26 09시 · 한파주의보 9개 시군",
+  "short": "한파 25.12.26",
+  "args": {}
+ },
+ {
+  "job": "winter5",
+  "file": "winter5_202512260900.json.gz",
+  "label": "2025.12.26 09시 · 한파주의보 9개 시군",
+  "short": "한파 25.12.26",
+  "args": {}
+ },
+ {
+  "job": "snow",
+  "file": "snow_202602241500.json.gz",
+  "label": "2026.2.24 15시 · 대설주의보 4개 시군(거창 · 산청 · 함양 · 합천)",
+  "short": "대설 26.2.24",
+  "args": {}
+ },
+ {
+  "job": "weather",
+  "file": "weather_202608170600.json.gz",
+  "label": "2026.8.17 06시 · 호우경보 5 · 호우주의보 7개 시군",
+  "short": "호우 26.8.17",
+  "args": {}
+ },
+ {
+  "job": "daily",
+  "file": "daily_202608170600.json.gz",
+  "label": "2026.8.17 06시 · 호우경보 5 · 호우주의보 7개 시군",
+  "short": "호우 26.8.17",
+  "args": {}
+ },
+ {
+  "job": "outlook",
+  "file": "outlook_202608170600.json.gz",
+  "label": "2026.8.17 06시 · 호우경보 5 · 호우주의보 7개 시군",
+  "short": "호우 26.8.17",
+  "args": {}
+ },
+ {
+  "job": "rainfc",
+  "file": "rainfc_202608170600.json.gz",
+  "label": "2026.8.17 06시 · 호우경보 5 · 호우주의보 7개 시군",
+  "short": "호우 26.8.17",
+  "args": {}
+ },
+ {
+  "job": "nature",
+  "file": "nature_202608170600.json.gz",
+  "label": "2026.8.17 06시 · 호우경보 5 · 호우주의보 7개 시군",
+  "short": "호우 26.8.17",
+  "args": {}
+ },
+ {
+  "job": "meeting",
+  "file": "meeting_202608170600.json.gz",
+  "label": "2026.8.17 06시 · 호우경보 5 · 호우주의보 7개 시군",
+  "short": "호우 26.8.17",
+  "args": {}
+ },
+ {
+  "job": "kakao",
+  "file": "kakao_202608170600.json.gz",
+  "label": "2026.8.17 06시 · 호우경보 5 · 호우주의보 7개 시군",
+  "short": "호우 26.8.17",
+  "args": {}
+ },
+ {
+  "job": "emergency",
+  "file": "report_202608170600.json.gz",
+  "label": "2026.8.17 06시 · 호우경보 5 · 호우주의보 7개 시군",
+  "short": "호우 26.8.17",
+  "args": {}
+ },
+ {
+  "job": "typhoon",
+  "file": "typhoon_202608011200.json.gz",
+  "label": "2026.8.1 12시 · 태풍 13호",
+  "short": "태풍 26.8.1",
+  "args": {
+   "typ": 13
+  }
+ },
+ {
+  "job": "typhoon_meeting",
+  "file": "typhoon_meeting_202608011200.json.gz",
+  "label": "2026.8.1 12시 · 태풍 13호",
+  "short": "태풍 26.8.1",
+  "args": {
+   "typ": 13
+  }
+ }
+]

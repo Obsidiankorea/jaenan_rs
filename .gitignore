@@ -1,0 +1,29 @@
+# 빌드
+/target
+/dist
+
+# 비밀 — 절대 커밋하지 않는다(키는 PC 의 ~/.gisang/api_keys.txt · 언레이드 config/ 에만)
+api_keys.txt
+.env
+*.env
+.claude/settings.local.json
+.claude/worktrees/
+
+# 개발 폴더에서 앱 · 시험을 돌리면 생기는 것(home::root() = 저장소 뿌리)
+/output/
+/logs/
+/notice/
+/내 서식/
+/wiki_local/
+main_prefs.json
+emergency_prefs.json
+task_timing.json
+*.hwp
+*.hwpx
+!template/**/*.template
+
+# 맥 · 편집기
+.DS_Store
+.vscode/
+.idea/
+*.swp

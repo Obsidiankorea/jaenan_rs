@@ -1,0 +1,190 @@
+//! 기간 누적강수량 1강~18강 · 기준강수량(일일상황보고) — 파이썬 collect_precipitation(기상청 AWS 길) · 강수기간 · 기간조각.
+//!
+//! RN_DAY 특성으로 임의 기간을 만든다 — RN_DAY(t) = 그날 00시~t 누적, RN_DAY(D 00시) = 전날(D-1) 총량.
+//! 기간 = 종료일 00~끝 + 가운데 날들 총량 + 시작일(시작~24시). 조각 하나라도 비면 그 칸은 비운다(합이 틀린다).
+//! 스방 평균 · '강우/강풍 보고서 기준'(내부망)은 앱이 스방에서 시군 값을 받아 [`Given`] 으로 넘긴다(`fill_with`) —
+//! 파이썬 `collect_precipitation(평균값=…)` 과 같이 기상청을 부르지 않고 그 값을 쓴다.
+
+use crate::{Ctx, REP_STN, Values, kma};
+use chrono::{Datelike, Duration, NaiveDateTime, Timelike};
+use std::collections::HashMap;
+
+/// (시작, 끝) — 시작을 안 주면 전일 00시. 끝은 기준 일시의 정시
+pub fn period(tm: &str, start: Option<&str>) -> Option<(NaiveDateTime, NaiveDateTime)> {
+    let end = NaiveDateTime::parse_from_str(&format!("{}00", tm.get(..10)?), "%Y%m%d%H%M").ok()?;
+    let mut st = match start.map(|s| s.chars().filter(|c| c.is_ascii_digit()).take(10).collect::<String>()).filter(|s| !s.is_empty()) {
+        None => (end - Duration::days(1)).date().and_hms_opt(0, 0, 0)?,
+        Some(s) => NaiveDateTime::parse_from_str(&format!("{:0<10}00", s), "%Y%m%d%H%M").ok()?,
+    };
+    let mut en = end;
+    if st > en {
+        std::mem::swap(&mut st, &mut en);
+    }
+    Some((st, en))
+}
+
+/// 기간 누적을 만들 [(tm, 부호)]
+pub fn pieces(st: NaiveDateTime, en: NaiveDateTime) -> Vec<(String, f64)> {
+    let (sd, ed) = (st.date(), en.date());
+    if sd == ed {
+        let mut v = vec![(en.format("%Y%m%d%H00").to_string(), 1.0)];
+        if st.hour() > 0 {
+            v.push((st.format("%Y%m%d%H00").to_string(), -1.0));
+        }
+        return v;
+    }
+    let mut v = if en.hour() > 0 { vec![(en.format("%Y%m%d%H00").to_string(), 1.0)] } else { vec![] };
+    let mut d = sd;
+    while d < ed {
+        v.push(((d + Duration::days(1)).format("%Y%m%d0000").to_string(), 1.0));
+        d += Duration::days(1);
+    }
+    if st.hour() > 0 {
+        v.push((st.format("%Y%m%d%H00").to_string(), -1.0));
+    }
+    v
+}
+
+/// '11.16. ~ 17. 기상청 AWS 지점' — 달이 넘어가면 뒤에도 월
+pub fn basis_text(st: NaiveDateTime, en: NaiveDateTime) -> String {
+    let back = if en.month() != st.month() { format!("{}.{}.", en.month(), en.day()) } else { format!("{}.", en.day()) };
+    format!("{}.{}. ~ {back} 기상청 AWS 지점", st.month(), st.day())
+}
+
+/// '8.30. ~ 9.1. 스마트통합방재시스템 평균강수량 기준' — 스방 값으로 채웠을 때(kma_text.기준강수량문구(평균=True))
+pub fn basis_text_avg(st: NaiveDateTime, en: NaiveDateTime) -> String {
+    basis_text(st, en).replace("기상청 AWS 지점", "스마트통합방재시스템 평균강수량 기준")
+}
+
+/// 앱이 정한 강수량 출처(기상청 AWS 가 아닐 때)
+#[derive(Clone, Debug, PartialEq)]
+pub enum Given {
+    /// 스방 시군 값 {시군 이름: mm} — 이름은 스방이 준 그대로('창원시' · '거창군' · '거창'), [`find`] 로 찾는다
+    Avg(HashMap<String, f64>),
+    /// 일부러 비운다 — '강우/강풍 보고서 기준'인데 스방을 못 받았다(기상청으로 대신하지 않는다). 1강~18강 · 기준강수량 'none'
+    Blank,
+}
+
+/// '창원' 으로 '창원' · '창원시' · '창원군' 차례로 찾는다(bangjae_bridge.찾기 — 0.0 도 값이다)
+pub fn find(m: &HashMap<String, f64>, sigun: &str) -> Option<f64> {
+    [sigun.to_string(), format!("{sigun}시"), format!("{sigun}군")].iter().find_map(|k| m.get(k).copied())
+}
+
+/// awsh(전 요소) 한 시각 → {지점: RN_DAY}(6번째 열, 음수 결측 빼고)
+fn rn_day(ctx: &mut Ctx, tm: &str) -> HashMap<u32, f64> {
+    let url = format!("{}/api/typ01/url/awsh.php?tm={tm}&help=0&authKey=", kma::HOST);
+    let mut out = HashMap::new();
+    let Some(t) = kma::get_text(ctx.fetch, &url) else { return out };
+    for ln in t.trim().split('\n') {
+        if ln.starts_with('#') || ln.trim().is_empty() {
+            continue;
+        }
+        let p: Vec<&str> = ln.split_whitespace().collect();
+        if p.len() < 6 {
+            continue;
+        }
+        let Ok(stn) = p[1].parse::<u32>() else { continue };
+        if !REP_STN.contains(&stn) {
+            continue;
+        }
+        if let Ok(rn) = p[5].parse::<f64>()
+            && rn >= 0.0
+        {
+            out.insert(stn, rn);
+        }
+    }
+    out
+}
+
+pub fn fill(ctx: &mut Ctx, v: &mut Values, start: Option<&str>) {
+    fill_with(ctx, v, start, None)
+}
+
+/// [`fill`] + 출처. given = None 이면 기상청 AWS, Avg 면 그 값(기상청을 부르지 않는다), Blank 면 모두 'none'.
+/// 파이썬 `_강수량모으기`(보고서 기준 실패 → 비움) · `collect_precipitation(평균값=…)` 과 같다
+pub fn fill_with(ctx: &mut Ctx, v: &mut Values, start: Option<&str>, given: Option<&Given>) {
+    for n in 1..=18 {
+        v.insert(format!("{n}강"), "none".into());
+    }
+    if ctx.kind.skip("시간대별강수") {
+        return;
+    }
+    match given {
+        Some(Given::Blank) => {
+            v.insert("기준강수량".into(), "none".into());
+            return;
+        }
+        Some(Given::Avg(m)) if !m.is_empty() => {
+            let Some((st, en)) = period(&ctx.tm, start) else { return };
+            for (i, sg) in crate::SIGUN.iter().enumerate() {
+                if let Some(x) = find(m, sg) {
+                    v.insert(format!("{}강", i + 1), format!("{x:.1}"));
+                }
+            }
+            v.insert("기준강수량".into(), basis_text_avg(st, en));
+            return;
+        }
+        _ => {} // 빈 값(파이썬 `if 평균값:` 이 거짓) — 기상청
+    }
+    let Some((st, en)) = period(&ctx.tm, start) else { return };
+    v.insert("기준강수량".into(), basis_text(st, en));
+    let ps = pieces(st, en);
+    let got: Vec<HashMap<u32, f64>> = ps.iter().map(|(tm, _)| rn_day(ctx, tm)).collect();
+    for (i, stn) in REP_STN.iter().enumerate() {
+        let vals: Vec<Option<f64>> = got.iter().map(|g| g.get(stn).copied()).collect();
+        if vals.iter().all(|x| x.is_some()) {
+            let mut sum = 0.0;
+            for ((_, sign), x) in ps.iter().zip(&vals) {
+                sum += sign * x.unwrap();
+            }
+            v.insert(format!("{}강", i + 1), format!("{:.1}", sum.max(0.0)));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pieces_like_python() {
+        let (s, e) = period("202611172000", None).unwrap();
+        assert_eq!(pieces(s, e), vec![("202611172000".to_string(), 1.0), ("202611170000".to_string(), 1.0)]);
+        let (s, e) = period("202611170600", Some("2026111703")).unwrap();
+        assert_eq!(pieces(s, e), vec![("202611170600".to_string(), 1.0), ("202611170300".to_string(), -1.0)]);
+        assert_eq!(basis_text(s, e), "11.17. ~ 17. 기상청 AWS 지점");
+    }
+
+    struct NoKma;
+    impl crate::Fetch for NoKma {
+        fn get(&mut self, url: &str) -> Result<Vec<u8>, String> {
+            panic!("스방 값을 주면 기상청을 부르지 않는다: {url}")
+        }
+    }
+
+    /// 스방 시군 값 — '창원시' · '거창' 꼴 모두 찾고(0.0 도 값), 없는 시군은 none · 기준강수량은 스방 문구
+    #[test]
+    fn given_avg_fills_like_python() {
+        let mut f = NoKma;
+        let mut ctx = Ctx { tm: "202612040700".into(), now: NaiveDateTime::default(), kind: crate::Kind::Daily, fetch: &mut f };
+        let m: HashMap<String, f64> = [("창원시", 0.0), ("거창", 1.26), ("함양군", 3.5)].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+        let mut v = Values::new();
+        fill_with(&mut ctx, &mut v, Some("2026-12-03 06"), Some(&Given::Avg(m)));
+        assert_eq!(v["1강"], "0.0");
+        assert_eq!(v["16강"], "3.5");
+        assert_eq!(v["17강"], "1.3");
+        assert_eq!(v["2강"], "none");
+        assert_eq!(v["기준강수량"], "12.3. ~ 4. 스마트통합방재시스템 평균강수량 기준");
+    }
+
+    /// 보고서 기준인데 스방을 못 받음 — 기상청으로 대신하지 않고 모두 none
+    #[test]
+    fn given_blank_never_calls_kma() {
+        let mut f = NoKma;
+        let mut ctx = Ctx { tm: "202612040700".into(), now: NaiveDateTime::default(), kind: crate::Kind::Daily, fetch: &mut f };
+        let mut v = Values::new();
+        fill_with(&mut ctx, &mut v, None, Some(&Given::Blank));
+        assert!((1..=18).all(|n| v[&format!("{n}강")] == "none"));
+        assert_eq!(v["기준강수량"], "none");
+    }
+}

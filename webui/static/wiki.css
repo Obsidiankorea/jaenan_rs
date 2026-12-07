@@ -1,0 +1,283 @@
+/* [위키] — 옵시디언 배치: 왼쪽 탭(파일 · 검색 · 태그) | 글 | 오른쪽(로컬 그래프 크게 + 백링크 · 나가는 링크 · 개요).
+   패널 경계를 끌어 너비 조절(이 PC 에 기억). 색은 app.css 토큰 그대로 */
+body.wiki-on .main>.body{display:none}
+/* 위키는 집중 화면 — 왼쪽 메뉴 · 보고서 찾기 · 옛 런처 단추를 걷고 제목은 '위키' */
+body.wiki-on .win,body.wiki-on .win.fold{grid-template-columns:1fr}
+body.wiki-on .side,body.wiki-on .tb .srch{display:none}
+.wback{display:none}body.wiki-on .wback{display:inline-flex;margin-left:4px}
+body.wiki-on .tb .ver{display:none}
+
+.wikiv{display:none;min-height:0;height:100%;position:relative;
+  grid-template-columns:var(--wl,260px) var(--sl,5px) minmax(0,1fr) var(--sr,5px) var(--wr,clamp(420px,34vw,640px))}
+body.wiki-on .wikiv{display:grid}
+.wikiv.nl{--wl:0px;--sl:0px}.wikiv.nr{--wr:0px;--sr:0px}
+.wikiv.nl .wl,.wikiv.nr .wr,.wikiv.nl #wsl,.wikiv.nr #wsr{visibility:hidden}
+.wikiv:not(.drag){transition:grid-template-columns .2s ease}
+@media (prefers-reduced-motion:reduce){.wikiv{transition:none!important}}
+/* 경계 — 1px 선, 올리면 굵게 · 끌어서 너비 */
+.wsplit{position:relative;cursor:col-resize;background:none;outline:none;z-index:2}
+.wsplit::after{content:"";position:absolute;top:0;bottom:0;left:2px;width:1px;background:var(--line);transition:background .15s,width .15s,left .15s}
+.wsplit:hover::after,.wsplit:focus-visible::after,.wikiv.drag .wsplit.on::after{left:1px;width:3px;background:var(--acc)}
+.wikiv.drag{cursor:col-resize;user-select:none}
+.wikiv.drag canvas{pointer-events:none}
+
+.wl,.wr{min-width:0;overflow:hidden;display:flex;flex-direction:column;background:var(--side)}
+/* 패널 위 아이콘 탭 · 탭마다 한 판 */
+.wtabs{display:flex;gap:2px;padding:6px 8px;border-bottom:1px solid var(--line);flex:none}
+.wtabs button{height:28px;min-width:32px;padding:0 7px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;gap:5px;color:var(--ink3);border:0;background:none;font-size:11.5px}
+.wtabs button svg{width:16px;height:16px}
+.wtabs button:hover{background:var(--raised);color:var(--ink)}
+.wtabs button[aria-selected=true]{background:var(--raised);color:var(--ink)}
+.wtabs button span:empty{display:none}
+.wpane{display:none;flex:1;min-height:0;flex-direction:column;overflow:auto}
+.wpane.on{display:flex}
+.wph{font-size:11px;font-weight:700;color:var(--ink3);padding:10px 12px 6px;letter-spacing:.03em;flex:none}
+/* 파일 탐색기 */
+.wtree{padding:0 6px 14px;font-size:13px}
+.wtf,.wtn{display:flex;align-items:center;gap:5px;width:100%;text-align:left;border:0;background:none;color:var(--ink2);padding:3px 6px;border-radius:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wtf:hover,.wtn:hover{background:var(--raised);color:var(--ink)}
+.wtf{color:var(--ink);font-weight:500}
+.wtf svg{width:12px;height:12px;flex:none;color:var(--ink3);transition:transform .15s}
+.wtf[aria-expanded=false] svg{transform:rotate(-90deg)}
+.wtf em{margin-left:auto;font-style:normal;font-size:11px;color:var(--ink3);font-weight:400}
+.wtn.cur{background:color-mix(in oklab,var(--acc) 16%,transparent);color:var(--ink);font-weight:600}
+.wtk{padding-left:14px;border-left:1px solid var(--line);margin-left:11px}
+/* 검색 */
+.wsb{padding:12px 10px 6px;display:grid;gap:5px;flex:none}
+.wsb label{display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;border:1px solid var(--line2);border-radius:9px;background:var(--panel)}
+.wsb label:focus-within{border-color:var(--acc)}
+.wsb svg{width:15px;height:15px;color:var(--ink3)}
+.wsb input{flex:1;min-width:0;border:0;background:none;color:var(--ink);font:inherit;font-size:13.5px;outline:none}
+.wsb small{color:var(--ink3);font-size:11.5px;display:flex;gap:8px}.wsb small b{color:var(--acc2);font-weight:600}
+.wres{flex:1;overflow:auto;padding:0 6px 12px}
+.wr1{display:grid;gap:2px;width:100%;text-align:left;padding:7px 9px;border-radius:8px;border:0;background:none;color:var(--ink)}
+.wr1:hover,.wr1.on{background:var(--raised)}
+.wr1.cur{box-shadow:inset 3px 0 0 var(--acc)}
+.wr1 b{font-size:13px;font-weight:600;display:flex;align-items:center;gap:7px}
+.wr1 b i,.wlk i{width:7px;height:7px;border-radius:50%;flex:none}
+.wr1 small{font-size:11.5px;color:var(--ink3);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.wikiv mark{background:color-mix(in oklab,var(--warn) 32%,transparent);color:var(--ink);border-radius:2px;padding:0 1px}
+.wsec{font-size:11.5px;color:var(--ink3);padding:12px 9px 6px;line-height:1.6}
+.wsec b{color:var(--ink2)}
+/* 태그 */
+.wtagl{padding:0 6px 14px}
+.wtagl button{display:flex;width:100%;align-items:center;gap:6px;border:0;background:none;color:var(--ink2);font-size:13px;padding:4px 8px;border-radius:5px;text-align:left}
+.wtagl button:hover{background:var(--raised);color:var(--ink)}
+.wtagl button em{margin-left:auto;font-style:normal;font-size:11.5px;color:var(--ink3)}
+.wtagl button b{font-weight:500;color:var(--ink3)}
+.wtag{font-size:11.5px;padding:1px 8px;border-radius:11px;border:1px solid var(--line2);color:var(--ink2);background:none}
+.wtag:hover{border-color:var(--acc);color:var(--acc2)}
+
+/* 가운데 — 글 */
+.wm{display:flex;flex-direction:column;min-height:0;min-width:0;position:relative}
+/* 본문 글자 크기(Ctrl + − 0 · Ctrl+휠) — 오른쪽 아래 작은 단추. 평소엔 흐리게 */
+.wdoc .wdin{zoom:var(--wz,1)}
+.wzoom{position:absolute;right:18px;bottom:14px;display:flex;align-items:center;border:1px solid var(--line2);border-radius:8px;background:var(--panel);opacity:.45;transition:opacity .15s;z-index:2}
+.wzoom:hover,.wzoom:focus-within{opacity:1}
+.wzoom button{border:0;background:none;color:var(--ink2);height:24px;min-width:24px;padding:0 6px;font:600 12px var(--sans)}
+.wzoom button:hover{color:var(--ink);background:var(--raised)}
+.wzoom #wz0{font:11px var(--mono);min-width:40px;border-left:1px solid var(--line);border-right:1px solid var(--line);border-radius:0}
+.wzoom button:first-child{border-radius:7px 0 0 7px}.wzoom button:last-child{border-radius:0 7px 7px 0}
+@media (prefers-reduced-motion:reduce){.wzoom{transition:none}}
+.wbar{height:42px;display:flex;align-items:center;gap:2px;padding:0 8px;border-bottom:1px solid var(--line);flex:none}
+.wbar .ic:disabled{opacity:.3;cursor:default;background:none}
+.wcr{font-size:12px;color:var(--ink3);margin-left:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.wbar .sp{flex:1}
+.wdoc{flex:1;overflow:auto;padding:22px 34px 60px}
+.wdoc .wdin{max-width:780px;margin:0 auto}
+.wdoc h1.wtt{font-size:24px;letter-spacing:-.02em;margin:0 0 8px;line-height:1.3}
+.wmeta{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.wmeta span{font-size:12px;padding:1px 8px;border-radius:6px;background:var(--raised);color:var(--ink2)}
+.wsum{border-left:3px solid var(--acc);background:color-mix(in oklab,var(--acc) 8%,transparent);padding:9px 13px;border-radius:0 8px 8px 0;color:var(--ink2);font-size:13.5px;margin-bottom:16px}
+.wmd{font-size:14.5px;line-height:1.75;color:var(--ink)}
+.wmd h1,.wmd h2,.wmd h3,.wmd h4{letter-spacing:-.01em;line-height:1.35;scroll-margin-top:10px}
+.wmd h1{font-size:20px;margin:26px 0 10px}.wmd h2{font-size:17.5px;margin:24px 0 8px;padding-bottom:5px;border-bottom:1px solid var(--line)}.wmd h3{font-size:15px;margin:18px 0 6px}
+.wmd p{margin:8px 0}.wmd ul,.wmd ol{padding-left:22px;margin:6px 0}.wmd li{margin:2px 0}
+.wmd a{color:var(--acc2);text-decoration:none;cursor:pointer}.wmd a:hover{text-decoration:underline}
+.wmd a.wlink{border-bottom:1px dashed color-mix(in oklab,var(--acc2) 55%,transparent)}
+.wmd a.wlink.no{color:var(--ink3);border-bottom-color:var(--ink3);cursor:help}
+.wmd code{font:12.5px var(--mono);background:var(--raised);padding:1px 5px;border-radius:4px}
+.wmd pre{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto}.wmd pre code{background:none;padding:0}
+.wmd table{border-collapse:collapse;width:100%;font-size:13px;margin:10px 0;display:block;overflow:auto}
+.wmd th,.wmd td{border:1px solid var(--line2);padding:6px 9px;text-align:left;vertical-align:top}.wmd th{background:var(--panel2);color:var(--ink2)}
+.wmd blockquote{margin:10px 0;padding:6px 14px;border-left:3px solid var(--line2);color:var(--ink2)}
+.wmd hr{border:0;border-top:1px solid var(--line)}
+.wco{margin:12px 0;border-radius:0 9px 9px 0;padding:9px 14px;border-left:3px solid var(--c);background:color-mix(in oklab,var(--c) 9%,transparent);--c:var(--ink3)}
+.wco>.ct{font-weight:700;color:var(--c);font-size:13.5px;margin-bottom:2px}
+.wco.note,.wco.info{--c:var(--acc2)}.wco.warning,.wco.caution,.wco.danger{--c:var(--warn)}.wco.important,.wco.tip{--c:var(--violet)}.wco.summary,.wco.abstract{--c:var(--ok)}
+.wemb{margin:10px 0;padding:11px 14px;border:1px dashed var(--line2);border-radius:8px;color:var(--ink3);font-size:12.5px}
+.wempty{padding:40px 20px;color:var(--ink3);text-align:center;font-size:13.5px}
+.wempty b{display:block;color:var(--ink);font-size:15px;margin-bottom:6px}
+
+/* 위키 홈 — 사람이 처음 보는 입구 */
+.wdoc .wdin.home{max-width:1040px}
+.wph1{display:grid;gap:6px;padding:6px 0 18px}
+.wph1 h1{font-size:28px;letter-spacing:-.03em;margin:0}
+.wph1 p{margin:0;color:var(--ink2);font-size:14px}
+.wpsrch{display:flex;align-items:center;gap:10px;height:46px;padding:0 14px;margin-top:10px;border:1px solid var(--line2);border-radius:12px;background:var(--panel);max-width:620px}
+.wpsrch:focus-within{border-color:var(--acc)}
+.wpsrch svg{width:18px;height:18px;color:var(--ink3)}
+.wpsrch input{flex:1;border:0;background:none;color:var(--ink);font:inherit;font-size:15px;outline:none}
+.wpst{display:flex;gap:16px;font-size:12.5px;color:var(--ink3);margin-top:4px}.wpst b{color:var(--ink);font-weight:600}
+.wpsec{margin:20px 0 10px;display:flex;align-items:baseline;gap:10px}
+.wpsec h2{font-size:15px;margin:0}.wpsec small{color:var(--ink3);font-size:12px}
+.wpgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.wpc{display:grid;gap:6px;align-content:start;text-align:left;padding:14px 15px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);position:relative;overflow:hidden;transition:border-color .15s,transform .15s}
+.wpc::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--c,var(--acc))}
+.wpc:hover{border-color:var(--line2);transform:translateY(-1px)}
+.wpc b{font-size:15px;letter-spacing:-.01em}
+.wpc p{margin:0;font-size:12.5px;color:var(--ink2);line-height:1.55;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.wpc small{font-size:11.5px;color:var(--ink3)}
+.wp2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.wpl{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:6px}
+.wpl button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:0;background:none;color:var(--ink2);padding:6px 8px;border-radius:7px;font-size:13px}
+.wpl button:hover{background:var(--raised);color:var(--ink)}
+.wpl button i{width:7px;height:7px;border-radius:50%;flex:none}
+.wpl button em{margin-left:auto;font-style:normal;font-size:11.5px;color:var(--ink3);white-space:nowrap}
+.wpft{margin-top:22px;font-size:12.5px;color:var(--ink3);display:flex;gap:14px;flex-wrap:wrap}
+.wpft a{color:var(--acc2);cursor:pointer}
+@media (prefers-reduced-motion:reduce){.wpc{transition:none}}
+
+/* 오른쪽 — 로컬 그래프 크게 + 탭 */
+.wgh{display:flex;align-items:center;padding:6px 6px 0 12px;font-size:11px;font-weight:700;color:var(--ink3);letter-spacing:.03em;flex:none}
+.wgh .sp{flex:1}.wgh .ic{width:28px;height:26px}
+#wmini{flex:0 0 74%;min-height:340px;margin:4px 8px 8px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--bg)}
+.wlk{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:4px 12px;font-size:12.5px;color:var(--ink2);border:0;background:none}
+.wlk:hover{background:var(--raised);color:var(--ink)}
+.wpane[data-rp] > div{padding:6px 0 12px}
+.wtoc a{display:block;padding:2px 12px;font-size:12px;color:var(--ink2);text-decoration:none;cursor:pointer}.wtoc a:hover{color:var(--ink)}.wtoc a.h3{padding-left:24px;color:var(--ink3)}
+
+/* 그래프(겹쳐 띄움) — 지금 글 둘레 크게 · 분류 지도 → 분류 안 → 글 */
+.wmap{position:absolute;inset:0;background:var(--bg);z-index:5;display:none}
+.wmap.on{display:block}
+#wmg{position:absolute;inset:0}
+.wmap .mt{position:absolute;left:14px;top:10px;right:14px;display:flex;align-items:center;gap:6px;z-index:2;font-size:12.5px}
+.wmap .mt nav{display:flex;gap:4px;align-items:center}
+.wmap .mt button{border:0;background:none;color:var(--ink2);padding:3px 8px;border-radius:6px}
+.wmap .mt button:hover{background:var(--raised);color:var(--ink)}
+.wmap .mt button[aria-current]{color:var(--ink);font-weight:700;background:none}
+.wmap .mt span{color:var(--ink3)}.wmap .mt .sp{flex:1}
+.wmap .mtip{position:absolute;left:14px;bottom:12px;z-index:2;font-size:12px;color:var(--ink2);background:color-mix(in oklab,var(--panel) 90%,transparent);border:1px solid var(--line2);border-radius:9px;padding:6px 11px}
+.wmap .mtip b{color:var(--ink)}
+
+/* 인쇄 — 위키 글 본문만(밝은 바탕 · 검은 글). [인쇄] 단추 · Ctrl+P */
+@media print{
+  @page{margin:15mm}
+  html,body{background:#fff!important;height:auto!important;overflow:visible!important}
+  body *{visibility:hidden}
+  body.wiki-on #win2,body.wiki-on #win2 *{visibility:visible}
+  body.wiki-on #win2{position:absolute;left:0;top:0;width:100%;max-width:none;margin:0;padding:0;color:#000!important}
+  body.wiki-on #win2 *{color:#000!important;background:transparent!important;box-shadow:none!important}
+  body.wiki-on #win2 a{text-decoration:underline}
+  body.wiki-on #win2 table,body.wiki-on #win2 th,body.wiki-on #win2 td{border-color:#999!important}
+  body.wiki-on #win2 pre,body.wiki-on #win2 code{white-space:pre-wrap;border:1px solid #ccc}
+  body.wiki-on #win2 h1,body.wiki-on #win2 h2,body.wiki-on #win2 h3{break-after:avoid}
+  body.wiki-on #win2 tr,body.wiki-on #win2 img{break-inside:avoid}
+  .win,.wikiv,.wm,.wdoc{overflow:visible!important;height:auto!important;display:block!important}
+}
+
+/* [AI에 넣기] 안내 */
+.wai-open{height:28px}
+.wai-tip{margin-top:10px;text-align:left;border:1px solid color-mix(in oklab,var(--acc) 40%,var(--line));background:color-mix(in oklab,var(--acc) 9%,transparent);border-radius:10px;padding:10px 12px;font-size:13px;color:var(--ink2);line-height:1.5;cursor:pointer}
+.wai-tip b{color:var(--acc2);margin-right:6px}
+.wai-tip:hover{border-color:var(--acc2)}
+.waiv{position:absolute;inset:0;z-index:8;background:rgba(5,8,12,.45);display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box}
+.waiv[hidden]{display:none}
+.waib{width:min(860px,100%);max-height:100%;box-sizing:border-box;overflow:auto;background:var(--panel);border:1px solid var(--line2);border-radius:14px;box-shadow:0 24px 60px rgba(0,0,0,.45);padding:20px 22px}
+.waih{display:flex;gap:12px;align-items:flex-start}.waih>div{flex:1}
+.waih h2{margin:0 0 6px;font-size:18px}.waih p{margin:0;color:var(--ink2);font-size:13px;line-height:1.6}
+.wais{margin:16px 0 0;padding:0 0 0 20px;display:grid;gap:16px}
+.wais>li{font-size:13px;color:var(--ink2);line-height:1.55}
+.wais>li::marker{color:var(--acc2);font-weight:700}
+.wais>li>b{color:var(--ink);font-size:14px}
+.wais p{margin:4px 0 0}
+.wair{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}
+.waif{display:flex;flex-wrap:wrap;gap:4px 6px;margin-top:8px}
+.waif span{font:11.5px var(--mono);border:1px solid var(--line);border-radius:6px;padding:2px 7px;color:var(--ink2)}
+.waif em{font-style:normal;color:var(--ink3);margin-left:6px}
+.waic{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:8px}
+.waic>div{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--bg)}
+.waic h3{margin:0 0 4px;font-size:13px;color:var(--ink)}.waic p{margin:0;font-size:12.5px}
+.waip{width:100%;margin-top:8px;font:12px/1.55 var(--mono);resize:vertical;min-height:120px;padding:8px 10px;box-sizing:border-box}
+.waiw{margin-top:18px;border-left:3px solid var(--warn);background:color-mix(in oklab,var(--warn) 10%,transparent);padding:10px 12px;border-radius:0 8px 8px 0;font-size:12.5px;color:var(--ink2);line-height:1.6}
+.waiw b{color:var(--warn);margin-right:6px}
+@media (max-width:900px){.waic{grid-template-columns:1fr}}
+.wver{height:28px;color:var(--ink3);font-weight:500}
+.wver.new{color:#fff;background:var(--acc);border-color:var(--acc);font-weight:600}
+.wver.new:hover{filter:brightness(1.08)}
+
+/* ── 편집(wiki.js 편집기) — 원문(머리말 포함)을 그대로 · [[ 자동완성 · 미리보기 */
+.wedit{height:28px;color:var(--ink2);font-weight:500;gap:5px}
+.wedit svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.wdoc .wdin.wed-on{max-width:none;height:100%;display:flex;flex-direction:column;padding-bottom:0}
+.wedh{display:flex;align-items:center;gap:8px;padding:6px 0 10px;flex-wrap:wrap}
+.wedh b{font-size:15px}.wedh code{color:var(--ink3);font-size:12px}.wedh .sp{flex:1}
+.wedh .st{font-size:12px;color:var(--ink3)}.wedh .st.dirty{color:var(--warn)}
+.wedb{flex:1;min-height:0;display:grid;grid-template-columns:1fr;gap:14px;position:relative}
+.wedb.split{grid-template-columns:1fr 1fr}
+.wedt{width:100%;height:100%;resize:none;box-sizing:border-box;padding:14px 16px;border:1px solid var(--line);border-radius:8px;background:var(--bg2,rgba(127,127,127,.06));color:var(--ink);
+  font:13.5px/1.7 ui-monospace,"D2Coding","Cascadia Mono",Consolas,monospace;tab-size:2;outline:none}
+.wedt:focus{border-color:var(--acc)}
+.wedp{overflow:auto;padding:4px 6px;border-left:1px solid var(--line)}
+.wedp[hidden]{display:none}
+.wac{position:absolute;z-index:30;min-width:240px;max-width:420px;max-height:260px;overflow:auto;background:var(--panel,#16202c);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.35);padding:4px}
+.wac button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:6px 8px;border:0;background:none;color:var(--ink);border-radius:5px;font-size:13px;cursor:pointer}
+.wac button i{width:8px;height:8px;border-radius:50%;flex:none}
+.wac button small{color:var(--ink3);margin-left:auto;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:160px}
+.wac button.on,.wac button:hover{background:var(--acc);color:#fff}.wac button.on small{color:#fff}
+.wcf{margin:0 0 10px;padding:10px 12px;border:1px solid var(--warn);border-radius:8px;background:color-mix(in srgb,var(--warn) 10%,transparent);font-size:13px;line-height:1.6}
+.wcf .row{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.wnewd{display:flex;gap:6px;align-items:center;margin:10px 0}
+.wnewd input{flex:1;height:32px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--ink);font-size:14px}
+/* 위키 관리자 로그인(wiki.js admin) */
+.wadmb{width:min(420px,100%)}
+.wadmf{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.wadmf label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--ink2)}
+.wadmf input{font:inherit;height:32px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--ink)}
+#wadm.on{color:var(--ok,#3c9);border-color:currentColor}
+
+/* ── AI 편집(wiki.js as*) — 말로 적기 → 근거 글 · 고친 안 · 나란히 diff · 고른 글만 저장 */
+.wasb{width:min(1120px,100%)}
+.was-q{width:100%;margin-top:14px;font-family:inherit;font-size:14px;line-height:1.6;resize:vertical;min-height:90px;padding:10px 12px;box-sizing:border-box}
+.was-f{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:13px;color:var(--ink2)}
+.was-src{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:14px;font-size:12.5px;color:var(--ink3)}
+.was-src button{border:1px solid var(--line);background:none;color:var(--ink2);border-radius:6px;padding:2px 8px;font-size:12px;cursor:pointer}
+.was-src button:hover{border-color:var(--acc);color:var(--acc2)}
+.was-note{margin-top:10px;padding:10px 12px;border-radius:8px;background:color-mix(in oklab,var(--acc) 9%,transparent);border:1px solid color-mix(in oklab,var(--acc) 35%,var(--line));font-size:13px;line-height:1.6;white-space:pre-wrap}
+.was-warn{margin-top:8px;padding:8px 12px;border-left:3px solid var(--warn);background:color-mix(in oklab,var(--warn) 10%,transparent);border-radius:0 8px 8px 0;font-size:12.5px;line-height:1.6;color:var(--ink2)}
+.was-ed{margin-top:14px;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.was-eh{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--bg2,rgba(127,127,127,.07));flex-wrap:wrap;font-size:13px}
+.was-eh code{color:var(--ink2);font-size:12px}.was-eh .sp{flex:1}
+.was-eh .tag{font-size:11px;border:1px solid var(--acc);color:var(--acc2);border-radius:5px;padding:0 6px}
+.was-eh .st{font-size:12px;color:var(--ink3)}.was-eh .st.ok{color:var(--ok,#3c9)}.was-eh .st.bad{color:var(--bad)}
+.was-why{padding:6px 12px;font-size:12.5px;color:var(--ink2);border-bottom:1px solid var(--line)}
+.was-df{display:grid;grid-template-columns:1fr 1fr;font:12.5px/1.6 ui-monospace,"D2Coding",Consolas,monospace;max-height:340px;overflow:auto}
+.was-df>div{padding:0 10px;white-space:pre-wrap;word-break:break-all;min-height:1.6em;border-bottom:1px solid transparent}
+.was-df .del{background:color-mix(in srgb,var(--bad,#e55) 16%,transparent)}
+.was-df .add{background:color-mix(in srgb,var(--ok,#3c9) 16%,transparent)}
+.was-df .gap{grid-column:1/-1;text-align:center;color:var(--ink3);font-size:11.5px;background:var(--bg2,rgba(127,127,127,.07))}
+.was-df .none{grid-column:1/-1;padding:10px;color:var(--ink3)}
+.was-t{display:block;width:100%;box-sizing:border-box;height:300px;border:0;border-top:1px solid var(--line);padding:10px 12px;background:var(--bg);color:var(--ink);font:12.5px/1.6 ui-monospace,"D2Coding",Consolas,monospace;resize:vertical;outline:none}
+.was-foot{margin-top:16px}
+@media (max-width:900px){.was-df{grid-template-columns:1fr}}
+
+/* 볼트 고르기(왼쪽 아래 — 옵시디언처럼) · 위키 설정 창 */
+.wvault{position:relative;display:flex;align-items:center;gap:2px;padding:6px 8px;border-top:1px solid var(--line);flex:none}
+.wvb{flex:1;min-width:0;height:32px;display:flex;align-items:center;gap:8px;padding:0 8px;border:0;border-radius:6px;background:none;color:var(--ink);font-size:13px;font-weight:600;text-align:left}
+.wvb:hover,.wvb[aria-expanded=true]{background:var(--raised)}
+.wvb svg{width:16px;height:16px;flex:none;color:var(--ink3)}
+.wvb span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wvm{position:absolute;left:8px;right:8px;bottom:calc(100% + 4px);z-index:9;background:var(--panel);border:1px solid var(--line2);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.3);padding:5px;max-height:60vh;overflow:auto}
+.wvm .wvi{display:flex;align-items:center;gap:8px;width:100%;padding:7px 9px;border:0;border-radius:6px;background:none;color:var(--ink);font-size:12.5px;text-align:left}
+.wvm .wvi:hover,.wvm .wvi:focus-visible{background:var(--raised)}
+.wvm .wvi b{flex:none;width:14px;color:var(--acc,var(--ok))}
+.wvm .wvi div{flex:1;min-width:0}.wvm .wvi small{display:block;color:var(--ink3);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wvm .wvi.bad small{color:var(--bad)}
+.wvm .wvx{flex:none;width:22px;height:22px;border:0;border-radius:4px;background:none;color:var(--ink3);visibility:hidden}
+.wvm .wvi:hover .wvx{visibility:visible}.wvm .wvx:hover{background:var(--line);color:var(--ink)}
+.wvm hr{border:0;border-top:1px solid var(--line);margin:4px 2px}
+.wsetb{width:min(560px,100%)}
+.wsetf{display:flex;flex-direction:column;gap:12px;margin-top:16px}
+.wsetr{display:flex;align-items:center;gap:12px}.wsetr>span:first-child{width:84px;flex:none;font-size:13px;color:var(--ink2)}
+.wsetd{flex:1;display:flex;align-items:center;gap:8px;min-width:0}.wsetd input{flex:1;min-width:0}.wsetd .msg{flex:1}
+#wset-chk{padding-left:96px;white-space:pre-line}

@@ -1,0 +1,9405 @@
+{
+ "00_202607182117.txt": {
+  "tm": "202607182117",
+  "items": [
+   {
+    "name": "열대야주의",
+    "regions": [
+     "김해",
+     "밀양",
+     "사천",
+     "산청",
+     "양산",
+     "의령",
+     "진주",
+     "창녕",
+     "창원",
+     "하동",
+     "함안",
+     "함양",
+     "합천"
+    ],
+    "warn": false
+   },
+   {
+    "name": "폭염주의",
+    "regions": [
+     "거제",
+     "고성",
+     "김해",
+     "남해",
+     "밀양",
+     "사천",
+     "산청",
+     "양산",
+     "의령",
+     "진주",
+     "창녕",
+     "창원",
+     "하동",
+     "함안",
+     "함양",
+     "합천"
+    ],
+    "warn": false
+   },
+   {
+    "name": "호우예비",
+    "regions": [
+     "거창",
+     "산청",
+     "함양"
+    ],
+    "warn": false
+   }
+  ],
+  "특보": "<폭염주의16개시군 18개소> 창원, 진주, 사천, 김해, 밀양, 거제, 양산, 의령, 함안, 창녕, 고성, 남해, 하동남부, 산청동남·북부, 함양중부, 합천남·중부\r\n<열대야주의13개시군 15개소> 창원, 진주, 사천, 김해, 밀양, 양산, 의령, 함안, 창녕, 하동남부, 산청동남·북부, 함양중부, 합천남·중부",
+  "특보조각": [
+   [
+    [
+     "<폭염주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "16개시군 18개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "김해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "밀양",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "양산",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창녕",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "고성",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     "남부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "산청",
+     false,
+     null,
+     false
+    ],
+    [
+     "동남·북부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함양",
+     false,
+     null,
+     false
+    ],
+    [
+     "중부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남·중부",
+     true,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<열대야주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "13개시군 15개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "김해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "밀양",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "양산",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창녕",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     "남부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "산청",
+     false,
+     null,
+     false
+    ],
+    [
+     "동남·북부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함양",
+     false,
+     null,
+     false
+    ],
+    [
+     "중부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남·중부",
+     true,
+     null,
+     false
+    ]
+   ]
+  ]
+ },
+ "01_202607190437.txt": {
+  "tm": "202607190437",
+  "items": [
+   {
+    "name": "열대야주의",
+    "regions": [
+     "김해",
+     "밀양",
+     "사천",
+     "산청",
+     "양산",
+     "의령",
+     "진주",
+     "창녕",
+     "창원",
+     "하동",
+     "함안",
+     "함양",
+     "합천"
+    ],
+    "warn": false
+   },
+   {
+    "name": "폭염주의",
+    "regions": [
+     "거제",
+     "고성",
+     "김해",
+     "남해",
+     "밀양",
+     "사천",
+     "산청",
+     "양산",
+     "의령",
+     "진주",
+     "창녕",
+     "창원",
+     "하동",
+     "함안",
+     "함양",
+     "합천"
+    ],
+    "warn": false
+   }
+  ],
+  "특보": "<폭염주의16개시군 18개소> 창원, 진주, 사천, 김해, 밀양, 거제, 양산, 의령, 함안, 창녕, 고성, 남해, 하동남부, 산청동남·북부, 함양중부, 합천남·중부\r\n<열대야주의13개시군 15개소> 창원, 진주, 사천, 김해, 밀양, 양산, 의령, 함안, 창녕, 하동남부, 산청동남·북부, 함양중부, 합천남·중부",
+  "특보조각": [
+   [
+    [
+     "<폭염주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "16개시군 18개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "김해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "밀양",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "양산",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창녕",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "고성",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     "남부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "산청",
+     false,
+     null,
+     false
+    ],
+    [
+     "동남·북부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함양",
+     false,
+     null,
+     false
+    ],
+    [
+     "중부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남·중부",
+     true,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<열대야주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "13개시군 15개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "김해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "밀양",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "양산",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창녕",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     "남부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "산청",
+     false,
+     null,
+     false
+    ],
+    [
+     "동남·북부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함양",
+     false,
+     null,
+     false
+    ],
+    [
+     "중부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남·중부",
+     true,
+     null,
+     false
+    ]
+   ]
+  ]
+ },
+ "02_202607191841.txt": {
+  "tm": "202607191841",
+  "items": [
+   {
+    "name": "열대야주의",
+    "regions": [
+     "거제",
+     "고성",
+     "김해",
+     "남해",
+     "밀양",
+     "사천",
+     "산청",
+     "양산",
+     "의령",
+     "진주",
+     "창녕",
+     "창원",
+     "통영",
+     "하동",
+     "함안",
+     "함양",
+     "합천"
+    ],
+    "warn": false
+   },
+   {
+    "name": "폭염주의",
+    "regions": [
+     "거제",
+     "고성",
+     "김해",
+     "남해",
+     "밀양",
+     "사천",
+     "산청",
+     "양산",
+     "의령",
+     "진주",
+     "창녕",
+     "창원",
+     "통영",
+     "하동",
+     "함안",
+     "함양",
+     "합천"
+    ],
+    "warn": false
+   },
+   {
+    "name": "호우주의",
+    "regions": [
+     "합천"
+    ],
+    "warn": false
+   }
+  ],
+  "특보": "<호우주의1개시군 2개소> 합천남·중부\r\n<폭염주의17개시군 20개소> 창원, 진주, 통영, 사천, 김해, 밀양, 거제, 양산, 의령, 함안, 창녕, 고성, 남해, 하동, 산청동남·북부, 함양중부, 합천남·중부\r\n<열대야주의17개시군 20개소> 창원, 진주, 통영, 사천, 김해, 밀양, 거제, 양산, 의령, 함안, 창녕, 고성, 남해, 하동, 산청동남·북부, 함양중부, 합천남·중부",
+  "특보조각": [
+   [
+    [
+     "<호우주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "1개시군 2개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남·중부",
+     true,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<폭염주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "17개시군 20개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "통영",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "김해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "밀양",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "양산",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창녕",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "고성",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "산청",
+     false,
+     null,
+     false
+    ],
+    [
+     "동남·북부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함양",
+     false,
+     null,
+     false
+    ],
+    [
+     "중부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남·중부",
+     true,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<열대야주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "17개시군 20개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "통영",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "김해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "밀양",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "양산",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창녕",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "고성",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "산청",
+     false,
+     null,
+     false
+    ],
+    [
+     "동남·북부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함양",
+     false,
+     null,
+     false
+    ],
+    [
+     "중부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남·중부",
+     true,
+     null,
+     false
+    ]
+   ]
+  ]
+ },
+ "03_202607192117.txt": {
+  "tm": "202607192117",
+  "items": [
+   {
+    "name": "호우경보",
+    "regions": [
+     "합천"
+    ],
+    "warn": true
+   },
+   {
+    "name": "열대야주의",
+    "regions": [
+     "거제",
+     "고성",
+     "김해",
+     "남해",
+     "밀양",
+     "사천",
+     "산청",
+     "양산",
+     "의령",
+     "진주",
+     "창녕",
+     "창원",
+     "통영",
+     "하동",
+     "함안",
+     "함양",
+     "합천"
+    ],
+    "warn": false
+   },
+   {
+    "name": "폭염주의",
+    "regions": [
+     "거제",
+     "고성",
+     "김해",
+     "남해",
+     "밀양",
+     "사천",
+     "산청",
+     "양산",
+     "의령",
+     "진주",
+     "창녕",
+     "창원",
+     "통영",
+     "하동",
+     "함안",
+     "함양",
+     "합천"
+    ],
+    "warn": false
+   },
+   {
+    "name": "호우주의",
+    "regions": [
+     "합천"
+    ],
+    "warn": false
+   }
+  ],
+  "특보": "<호우경보1개시군> 합천중부\r\n<호우주의1개시군> 합천남부\r\n<폭염주의17개시군 20개소> 창원, 진주, 통영, 사천, 김해, 밀양, 거제, 양산, 의령, 함안, 창녕, 고성, 남해, 하동, 산청동남·북부, 함양중부, 합천남·중부\r\n<열대야주의17개시군 20개소> 창원, 진주, 통영, 사천, 김해, 밀양, 거제, 양산, 의령, 함안, 창녕, 고성, 남해, 하동, 산청동남·북부, 함양중부, 합천남·중부",
+  "특보조각": [
+   [
+    [
+     "<호우경보",
+     false,
+     null,
+     true
+    ],
+    [
+     "1개시군",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "중부",
+     true,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<호우주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "1개시군",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남부",
+     true,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<폭염주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "17개시군 20개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "통영",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "김해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "밀양",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "양산",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창녕",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "고성",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "산청",
+     false,
+     null,
+     false
+    ],
+    [
+     "동남·북부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함양",
+     false,
+     null,
+     false
+    ],
+    [
+     "중부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남·중부",
+     true,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<열대야주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "17개시군 20개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "통영",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "김해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "밀양",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "양산",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창녕",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "고성",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "산청",
+     false,
+     null,
+     false
+    ],
+    [
+     "동남·북부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함양",
+     false,
+     null,
+     false
+    ],
+    [
+     "중부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남·중부",
+     true,
+     null,
+     false
+    ]
+   ]
+  ]
+ },
+ "04_202607262100.txt": {
+  "tm": "202607262100",
+  "items": [
+   {
+    "name": "폭염경보",
+    "regions": [
+     "거창",
+     "고성",
+     "사천",
+     "산청",
+     "진주",
+     "창원",
+     "하동",
+     "함양",
+     "합천"
+    ],
+    "warn": true
+   },
+   {
+    "name": "폭염중대경보",
+    "regions": [
+     "김해",
+     "밀양",
+     "양산",
+     "의령",
+     "창녕",
+     "함안",
+     "합천"
+    ],
+    "warn": true
+   },
+   {
+    "name": "열대야주의",
+    "regions": [
+     "거제",
+     "고성",
+     "김해",
+     "남해",
+     "밀양",
+     "사천",
+     "산청",
+     "양산",
+     "의령",
+     "진주",
+     "창녕",
+     "창원",
+     "통영",
+     "하동",
+     "함안",
+     "합천"
+    ],
+    "warn": false
+   },
+   {
+    "name": "폭염주의",
+    "regions": [
+     "거제",
+     "거창",
+     "남해",
+     "통영",
+     "함양"
+    ],
+    "warn": false
+   },
+   {
+    "name": "호우주의",
+    "regions": [
+     "밀양"
+    ],
+    "warn": false
+   }
+  ],
+  "특보": "<폭염중대경보7개시군> 김해, 밀양, 양산, 의령, 함안, 창녕, 합천중부\r\n<폭염경보9개시군 13개소> 창원, 진주, 사천, 고성, 하동, 산청, 함양중부, 거창남부, 합천남·서북부\r\n<폭염주의5개시군> 통영, 거제, 남해, 함양서북부, 거창북부\r\n<호우주의1개시군> 밀양\r\n<열대야주의16개시군 21개소> 창원, 진주, 통영, 사천, 김해, 밀양, 거제, 양산, 의령, 함안, 창녕, 고성, 남해, 하동, 산청, 합천",
+  "특보조각": [
+   [
+    [
+     "<폭염중대경보",
+     false,
+     null,
+     true
+    ],
+    [
+     "7개시군",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "김해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "밀양",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "양산",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창녕",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "중부",
+     true,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<폭염경보",
+     false,
+     null,
+     true
+    ],
+    [
+     "9개시군 13개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "고성",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "산청",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함양",
+     false,
+     null,
+     false
+    ],
+    [
+     "중부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거창",
+     false,
+     null,
+     false
+    ],
+    [
+     "남부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남·서북부",
+     true,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<폭염주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "5개시군",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "통영",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함양",
+     false,
+     null,
+     false
+    ],
+    [
+     "서북부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거창",
+     false,
+     null,
+     false
+    ],
+    [
+     "북부",
+     true,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<호우주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "1개시군",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "밀양",
+     false,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<열대야주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "16개시군 21개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "통영",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "김해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "밀양",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "양산",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창녕",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "고성",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "산청",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ]
+   ]
+  ]
+ },
+ "05_202608170050.txt": {
+  "tm": "202608170050",
+  "items": [
+   {
+    "name": "호우경보",
+    "regions": [
+     "거제",
+     "고성",
+     "남해",
+     "사천",
+     "통영"
+    ],
+    "warn": true
+   },
+   {
+    "name": "강풍주의",
+    "regions": [
+     "거제",
+     "남해",
+     "통영"
+    ],
+    "warn": false
+   },
+   {
+    "name": "풍랑주의",
+    "regions": [
+     "남해동부안쪽먼바다"
+    ],
+    "warn": false
+   },
+   {
+    "name": "호우주의",
+    "regions": [
+     "김해",
+     "밀양",
+     "양산",
+     "창원",
+     "하동"
+    ],
+    "warn": false
+   }
+  ],
+  "특보": "<호우경보5개시군> 통영, 사천, 거제, 고성, 남해\r\n<호우주의5개시군> 창원, 김해, 밀양, 양산, 하동남부\r\n<강풍주의3개시군> 통영, 거제, 남해 해제 17일 오전(09~12)\r\n<풍랑주의1개소> 남해동부안쪽먼바다 해제 17일 오전(09~12)",
+  "특보조각": [
+   [
+    [
+     "<호우경보",
+     false,
+     null,
+     true
+    ],
+    [
+     "5개시군",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "통영",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "고성",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<호우주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "5개시군",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "김해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "밀양",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "양산",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     "남부",
+     true,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<강풍주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "3개시군",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "통영",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ],
+    [
+     " 해제 17일 오전(09~12)",
+     false,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<풍랑주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "1개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해동부안쪽먼바다",
+     false,
+     null,
+     false
+    ],
+    [
+     " 해제 17일 오전(09~12)",
+     false,
+     null,
+     false
+    ]
+   ]
+  ]
+ },
+ "06_202607180620.txt": {
+  "tm": "202607180620",
+  "items": [],
+  "특보": "기상특보 없음",
+  "특보조각": []
+ },
+ "07_202607191210.txt": {
+  "tm": "202607191210",
+  "items": [
+   {
+    "name": "열대야주의",
+    "regions": [
+     "김해",
+     "밀양",
+     "사천",
+     "산청",
+     "양산",
+     "의령",
+     "진주",
+     "창녕",
+     "창원",
+     "하동",
+     "함안",
+     "함양",
+     "합천"
+    ],
+    "warn": false
+   },
+   {
+    "name": "폭염주의",
+    "regions": [
+     "거제",
+     "고성",
+     "김해",
+     "남해",
+     "밀양",
+     "사천",
+     "산청",
+     "양산",
+     "의령",
+     "진주",
+     "창녕",
+     "창원",
+     "통영",
+     "하동",
+     "함안",
+     "함양",
+     "합천"
+    ],
+    "warn": false
+   }
+  ],
+  "특보": "<폭염주의17개시군 19개소> 창원, 진주, 통영, 사천, 김해, 밀양, 거제, 양산, 의령, 함안, 창녕, 고성, 남해, 하동남부, 산청동남·북부, 함양중부, 합천남·중부\r\n<열대야주의13개시군 15개소> 창원, 진주, 사천, 김해, 밀양, 양산, 의령, 함안, 창녕, 하동남부, 산청동남·북부, 함양중부, 합천남·중부",
+  "특보조각": [
+   [
+    [
+     "<폭염주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "17개시군 19개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "통영",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "김해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "밀양",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "양산",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창녕",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "고성",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     "남부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "산청",
+     false,
+     null,
+     false
+    ],
+    [
+     "동남·북부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함양",
+     false,
+     null,
+     false
+    ],
+    [
+     "중부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남·중부",
+     true,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<열대야주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "13개시군 15개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "김해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "밀양",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "양산",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창녕",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     "남부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "산청",
+     false,
+     null,
+     false
+    ],
+    [
+     "동남·북부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함양",
+     false,
+     null,
+     false
+    ],
+    [
+     "중부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남·중부",
+     true,
+     null,
+     false
+    ]
+   ]
+  ]
+ },
+ "08_202607181500.txt": {
+  "tm": "202607181500",
+  "items": [
+   {
+    "name": "폭염주의",
+    "regions": [
+     "거제",
+     "고성",
+     "김해",
+     "남해",
+     "밀양",
+     "사천",
+     "산청",
+     "양산",
+     "의령",
+     "진주",
+     "창녕",
+     "창원",
+     "하동",
+     "함안",
+     "합천"
+    ],
+    "warn": false
+   }
+  ],
+  "특보": "<폭염주의15개시군 16개소> 창원, 진주, 사천, 김해, 밀양, 거제, 양산, 의령, 함안, 창녕, 고성, 남해, 하동남부, 산청동남부, 합천남·중부",
+  "특보조각": [
+   [
+    [
+     "<폭염주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "15개시군 16개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "김해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "밀양",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "양산",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창녕",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "고성",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     "남부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "산청",
+     false,
+     null,
+     false
+    ],
+    [
+     "동남부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남·중부",
+     true,
+     null,
+     false
+    ]
+   ]
+  ]
+ },
+ "09_202607190330.txt": {
+  "tm": "202607190330",
+  "items": [
+   {
+    "name": "호우경보",
+    "regions": [
+     "거창"
+    ],
+    "warn": true
+   },
+   {
+    "name": "열대야주의",
+    "regions": [
+     "김해",
+     "밀양",
+     "사천",
+     "산청",
+     "양산",
+     "의령",
+     "진주",
+     "창녕",
+     "창원",
+     "하동",
+     "함안",
+     "함양",
+     "합천"
+    ],
+    "warn": false
+   },
+   {
+    "name": "폭염주의",
+    "regions": [
+     "거제",
+     "고성",
+     "김해",
+     "남해",
+     "밀양",
+     "사천",
+     "산청",
+     "양산",
+     "의령",
+     "진주",
+     "창녕",
+     "창원",
+     "하동",
+     "함안",
+     "함양",
+     "합천"
+    ],
+    "warn": false
+   },
+   {
+    "name": "호우예비",
+    "regions": [
+     "산청"
+    ],
+    "warn": false
+   },
+   {
+    "name": "호우주의",
+    "regions": [
+     "함양",
+     "합천"
+    ],
+    "warn": false
+   }
+  ],
+  "특보": "<호우경보1개시군 2개소> 거창\r\n<호우주의2개시군 3개소> 함양, 합천서북부\r\n<폭염주의16개시군 18개소> 창원, 진주, 사천, 김해, 밀양, 거제, 양산, 의령, 함안, 창녕, 고성, 남해, 하동남부, 산청동남·북부, 함양중부, 합천남·중부\r\n<열대야주의13개시군 15개소> 창원, 진주, 사천, 김해, 밀양, 양산, 의령, 함안, 창녕, 하동남부, 산청동남·북부, 함양중부, 합천남·중부",
+  "특보조각": [
+   [
+    [
+     "<호우경보",
+     false,
+     null,
+     true
+    ],
+    [
+     "1개시군 2개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거창",
+     false,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<호우주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "2개시군 3개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함양",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "서북부",
+     true,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<폭염주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "16개시군 18개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "김해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "밀양",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "양산",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창녕",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "고성",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     "남부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "산청",
+     false,
+     null,
+     false
+    ],
+    [
+     "동남·북부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함양",
+     false,
+     null,
+     false
+    ],
+    [
+     "중부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남·중부",
+     true,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<열대야주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "13개시군 15개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "김해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "밀양",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "양산",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창녕",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     "남부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "산청",
+     false,
+     null,
+     false
+    ],
+    [
+     "동남·북부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함양",
+     false,
+     null,
+     false
+    ],
+    [
+     "중부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남·중부",
+     true,
+     null,
+     false
+    ]
+   ]
+  ]
+ },
+ "10_202607182230.txt": {
+  "tm": "202607182230",
+  "items": [
+   {
+    "name": "호우경보",
+    "regions": [
+     "거창"
+    ],
+    "warn": true
+   },
+   {
+    "name": "열대야주의",
+    "regions": [
+     "김해",
+     "밀양",
+     "사천",
+     "산청",
+     "양산",
+     "의령",
+     "진주",
+     "창녕",
+     "창원",
+     "하동",
+     "함안",
+     "함양",
+     "합천"
+    ],
+    "warn": false
+   },
+   {
+    "name": "폭염주의",
+    "regions": [
+     "거제",
+     "고성",
+     "김해",
+     "남해",
+     "밀양",
+     "사천",
+     "산청",
+     "양산",
+     "의령",
+     "진주",
+     "창녕",
+     "창원",
+     "하동",
+     "함안",
+     "함양",
+     "합천"
+    ],
+    "warn": false
+   },
+   {
+    "name": "호우예비",
+    "regions": [
+     "산청",
+     "함양"
+    ],
+    "warn": false
+   },
+   {
+    "name": "호우주의",
+    "regions": [
+     "합천"
+    ],
+    "warn": false
+   }
+  ],
+  "특보": "<호우경보1개시군 2개소> 거창\r\n<호우주의1개시군> 합천서북부\r\n<폭염주의16개시군 18개소> 창원, 진주, 사천, 김해, 밀양, 거제, 양산, 의령, 함안, 창녕, 고성, 남해, 하동남부, 산청동남·북부, 함양중부, 합천남·중부\r\n<열대야주의13개시군 15개소> 창원, 진주, 사천, 김해, 밀양, 양산, 의령, 함안, 창녕, 하동남부, 산청동남·북부, 함양중부, 합천남·중부",
+  "특보조각": [
+   [
+    [
+     "<호우경보",
+     false,
+     null,
+     true
+    ],
+    [
+     "1개시군 2개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거창",
+     false,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<호우주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "1개시군",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "서북부",
+     true,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<폭염주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "16개시군 18개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "김해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "밀양",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "양산",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창녕",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "고성",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     "남부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "산청",
+     false,
+     null,
+     false
+    ],
+    [
+     "동남·북부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함양",
+     false,
+     null,
+     false
+    ],
+    [
+     "중부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남·중부",
+     true,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<열대야주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "13개시군 15개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "김해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "밀양",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "양산",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창녕",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     "남부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "산청",
+     false,
+     null,
+     false
+    ],
+    [
+     "동남·북부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함양",
+     false,
+     null,
+     false
+    ],
+    [
+     "중부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남·중부",
+     true,
+     null,
+     false
+    ]
+   ]
+  ]
+ },
+ "11_202607191740.txt": {
+  "tm": "202607191740",
+  "items": [
+   {
+    "name": "열대야주의",
+    "regions": [
+     "거제",
+     "고성",
+     "김해",
+     "남해",
+     "밀양",
+     "사천",
+     "산청",
+     "양산",
+     "의령",
+     "진주",
+     "창녕",
+     "창원",
+     "통영",
+     "하동",
+     "함안",
+     "함양",
+     "합천"
+    ],
+    "warn": false
+   },
+   {
+    "name": "폭염주의",
+    "regions": [
+     "거제",
+     "고성",
+     "김해",
+     "남해",
+     "밀양",
+     "사천",
+     "산청",
+     "양산",
+     "의령",
+     "진주",
+     "창녕",
+     "창원",
+     "통영",
+     "하동",
+     "함안",
+     "함양",
+     "합천"
+    ],
+    "warn": false
+   }
+  ],
+  "특보": "<폭염주의17개시군 20개소> 창원, 진주, 통영, 사천, 김해, 밀양, 거제, 양산, 의령, 함안, 창녕, 고성, 남해, 하동, 산청동남·북부, 함양중부, 합천남·중부\r\n<열대야주의13개시군 15개소> 창원, 진주, 사천, 김해, 밀양, 양산, 의령, 함안, 창녕, 하동남부, 산청동남·북부, 함양중부, 합천남·중부\n※ 7/19 18시 발효 예정 : 통영, 거제, 고성, 남해, 하동북부",
+  "특보조각": [
+   [
+    [
+     "<폭염주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "17개시군 20개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "통영",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "김해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "밀양",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "양산",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창녕",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "고성",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "산청",
+     false,
+     null,
+     false
+    ],
+    [
+     "동남·북부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함양",
+     false,
+     null,
+     false
+    ],
+    [
+     "중부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남·중부",
+     true,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<열대야주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "13개시군 15개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "김해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "밀양",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "양산",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창녕",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     "남부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "산청",
+     false,
+     null,
+     false
+    ],
+    [
+     "동남·북부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함양",
+     false,
+     null,
+     false
+    ],
+    [
+     "중부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남·중부",
+     true,
+     null,
+     false
+    ],
+    [
+     "\n",
+     false,
+     null,
+     false
+    ],
+    [
+     "※ 7/19 18시 발효 예정 : ",
+     false,
+     "#005ac8",
+     false
+    ],
+    [
+     "통영",
+     false,
+     "#005ac8",
+     false
+    ],
+    [
+     ", ",
+     false,
+     "#005ac8",
+     false
+    ],
+    [
+     "거제",
+     false,
+     "#005ac8",
+     false
+    ],
+    [
+     ", ",
+     false,
+     "#005ac8",
+     false
+    ],
+    [
+     "고성",
+     false,
+     "#005ac8",
+     false
+    ],
+    [
+     ", ",
+     false,
+     "#005ac8",
+     false
+    ],
+    [
+     "남해",
+     false,
+     "#005ac8",
+     false
+    ],
+    [
+     ", ",
+     false,
+     "#005ac8",
+     false
+    ],
+    [
+     "하동",
+     false,
+     "#005ac8",
+     false
+    ],
+    [
+     "북부",
+     true,
+     "#005ac8",
+     false
+    ]
+   ]
+  ]
+ },
+ "12_202607182205.txt": {
+  "tm": "202607182205",
+  "items": [
+   {
+    "name": "열대야주의",
+    "regions": [
+     "김해",
+     "밀양",
+     "사천",
+     "산청",
+     "양산",
+     "의령",
+     "진주",
+     "창녕",
+     "창원",
+     "하동",
+     "함안",
+     "함양",
+     "합천"
+    ],
+    "warn": false
+   },
+   {
+    "name": "폭염주의",
+    "regions": [
+     "거제",
+     "고성",
+     "김해",
+     "남해",
+     "밀양",
+     "사천",
+     "산청",
+     "양산",
+     "의령",
+     "진주",
+     "창녕",
+     "창원",
+     "하동",
+     "함안",
+     "함양",
+     "합천"
+    ],
+    "warn": false
+   },
+   {
+    "name": "호우예비",
+    "regions": [
+     "산청",
+     "함양"
+    ],
+    "warn": false
+   },
+   {
+    "name": "호우주의",
+    "regions": [
+     "거창"
+    ],
+    "warn": false
+   }
+  ],
+  "특보": "<호우주의1개시군 2개소> 거창\r\n<폭염주의16개시군 18개소> 창원, 진주, 사천, 김해, 밀양, 거제, 양산, 의령, 함안, 창녕, 고성, 남해, 하동남부, 산청동남·북부, 함양중부, 합천남·중부\r\n<열대야주의13개시군 15개소> 창원, 진주, 사천, 김해, 밀양, 양산, 의령, 함안, 창녕, 하동남부, 산청동남·북부, 함양중부, 합천남·중부",
+  "특보조각": [
+   [
+    [
+     "<호우주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "1개시군 2개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거창",
+     false,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<폭염주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "16개시군 18개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "김해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "밀양",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "양산",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창녕",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "고성",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     "남부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "산청",
+     false,
+     null,
+     false
+    ],
+    [
+     "동남·북부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함양",
+     false,
+     null,
+     false
+    ],
+    [
+     "중부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남·중부",
+     true,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<열대야주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "13개시군 15개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "김해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "밀양",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "양산",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창녕",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     "남부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "산청",
+     false,
+     null,
+     false
+    ],
+    [
+     "동남·북부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함양",
+     false,
+     null,
+     false
+    ],
+    [
+     "중부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남·중부",
+     true,
+     null,
+     false
+    ]
+   ]
+  ]
+ },
+ "13_202608161249.txt": {
+  "tm": "202608161249",
+  "items": [
+   {
+    "name": "호우경보",
+    "regions": [
+     "남해",
+     "사천"
+    ],
+    "warn": true
+   },
+   {
+    "name": "강풍주의",
+    "regions": [
+     "거제",
+     "남해",
+     "통영"
+    ],
+    "warn": false
+   },
+   {
+    "name": "풍랑예비",
+    "regions": [
+     "남해동부바깥먼바다"
+    ],
+    "warn": false
+   },
+   {
+    "name": "풍랑주의",
+    "regions": [
+     "남해동부안쪽먼바다"
+    ],
+    "warn": false
+   },
+   {
+    "name": "호우예비",
+    "regions": [
+     "김해",
+     "양산"
+    ],
+    "warn": false
+   },
+   {
+    "name": "호우주의",
+    "regions": [
+     "거제",
+     "고성",
+     "밀양",
+     "산청",
+     "의령",
+     "진주",
+     "창녕",
+     "창원",
+     "통영",
+     "하동",
+     "함안",
+     "합천"
+    ],
+    "warn": false
+   }
+  ],
+  "특보": "<호우경보2개시군> 사천, 남해\r\n<호우주의12개시군 16개소> 창원, 진주, 통영, 밀양, 거제, 의령, 함안, 창녕, 고성, 하동, 산청, 합천남·중부\r\n<강풍주의3개시군> 통영, 거제, 남해 해제 17일 오전(09~12)\r\n<풍랑주의1개소> 남해동부안쪽먼바다 해제 17일 오전(09~12)",
+  "특보조각": [
+   [
+    [
+     "<호우경보",
+     false,
+     null,
+     true
+    ],
+    [
+     "2개시군",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<호우주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "12개시군 16개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "통영",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "밀양",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창녕",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "고성",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "산청",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남·중부",
+     true,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<강풍주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "3개시군",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "통영",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ],
+    [
+     " 해제 17일 오전(09~12)",
+     false,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<풍랑주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "1개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해동부안쪽먼바다",
+     false,
+     null,
+     false
+    ],
+    [
+     " 해제 17일 오전(09~12)",
+     false,
+     null,
+     false
+    ]
+   ]
+  ]
+ },
+ "14_202608160440.txt": {
+  "tm": "202608160440",
+  "items": [
+   {
+    "name": "강풍예비",
+    "regions": [
+     "거제",
+     "남해",
+     "통영"
+    ],
+    "warn": false
+   },
+   {
+    "name": "풍랑예비",
+    "regions": [
+     "남해동부바깥먼바다",
+     "남해동부안쪽먼바다"
+    ],
+    "warn": false
+   },
+   {
+    "name": "호우주의",
+    "regions": [
+     "거제",
+     "고성",
+     "남해",
+     "사천",
+     "산청",
+     "의령",
+     "진주",
+     "창원",
+     "통영",
+     "하동",
+     "함안",
+     "합천"
+    ],
+    "warn": false
+   }
+  ],
+  "특보": "<호우주의12개시군 15개소> 창원, 진주, 통영, 사천, 거제, 의령, 함안, 고성, 남해, 하동, 산청, 합천남부",
+  "특보조각": [
+   [
+    [
+     "<호우주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "12개시군 15개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "통영",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "고성",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "산청",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남부",
+     true,
+     null,
+     false
+    ]
+   ]
+  ]
+ },
+ "15_202608160850.txt": {
+  "tm": "202608160850",
+  "items": [
+   {
+    "name": "강풍예비",
+    "regions": [
+     "거제",
+     "남해",
+     "통영"
+    ],
+    "warn": false
+   },
+   {
+    "name": "풍랑예비",
+    "regions": [
+     "남해동부바깥먼바다"
+    ],
+    "warn": false
+   },
+   {
+    "name": "풍랑주의",
+    "regions": [
+     "남해동부안쪽먼바다"
+    ],
+    "warn": false
+   },
+   {
+    "name": "호우예비",
+    "regions": [
+     "김해",
+     "밀양",
+     "양산",
+     "창녕",
+     "합천"
+    ],
+    "warn": false
+   },
+   {
+    "name": "호우주의",
+    "regions": [
+     "거제",
+     "고성",
+     "남해",
+     "사천",
+     "산청",
+     "의령",
+     "진주",
+     "창원",
+     "통영",
+     "하동",
+     "함안",
+     "합천"
+    ],
+    "warn": false
+   }
+  ],
+  "특보": "<호우주의12개시군 15개소> 창원, 진주, 통영, 사천, 거제, 의령, 함안, 고성, 남해, 하동, 산청, 합천남부\r\n<풍랑주의1개소> 남해동부안쪽먼바다 해제 17일 오전(09~12)",
+  "특보조각": [
+   [
+    [
+     "<호우주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "12개시군 15개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "통영",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "고성",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "산청",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남부",
+     true,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<풍랑주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "1개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해동부안쪽먼바다",
+     false,
+     null,
+     false
+    ],
+    [
+     " 해제 17일 오전(09~12)",
+     false,
+     null,
+     false
+    ]
+   ]
+  ]
+ },
+ "16_202608160300.txt": {
+  "tm": "202608160300",
+  "items": [
+   {
+    "name": "강풍예비",
+    "regions": [
+     "거제",
+     "남해",
+     "통영"
+    ],
+    "warn": false
+   },
+   {
+    "name": "풍랑예비",
+    "regions": [
+     "남해동부바깥먼바다",
+     "남해동부안쪽먼바다"
+    ],
+    "warn": false
+   },
+   {
+    "name": "호우예비",
+    "regions": [
+     "거제",
+     "고성",
+     "남해",
+     "사천",
+     "산청",
+     "의령",
+     "진주",
+     "창원",
+     "통영",
+     "하동",
+     "함안",
+     "합천"
+    ],
+    "warn": false
+   }
+  ],
+  "특보": "기상특보 없음",
+  "특보조각": []
+ },
+ "17_202608161132.txt": {
+  "tm": "202608161132",
+  "items": [
+   {
+    "name": "강풍주의",
+    "regions": [
+     "거제",
+     "남해",
+     "통영"
+    ],
+    "warn": false
+   },
+   {
+    "name": "풍랑예비",
+    "regions": [
+     "남해동부바깥먼바다"
+    ],
+    "warn": false
+   },
+   {
+    "name": "풍랑주의",
+    "regions": [
+     "남해동부안쪽먼바다"
+    ],
+    "warn": false
+   },
+   {
+    "name": "호우예비",
+    "regions": [
+     "김해",
+     "양산"
+    ],
+    "warn": false
+   },
+   {
+    "name": "호우주의",
+    "regions": [
+     "거제",
+     "고성",
+     "남해",
+     "밀양",
+     "사천",
+     "산청",
+     "의령",
+     "진주",
+     "창녕",
+     "창원",
+     "통영",
+     "하동",
+     "함안",
+     "합천"
+    ],
+    "warn": false
+   }
+  ],
+  "특보": "<강풍주의3개시군> 통영, 거제, 남해 해제 17일 오전(09~12)\r\n<호우주의14개시군 18개소> 창원, 진주, 통영, 사천, 밀양, 거제, 의령, 함안, 창녕, 고성, 남해, 하동, 산청, 합천남·중부\r\n<풍랑주의1개소> 남해동부안쪽먼바다 해제 17일 오전(09~12)",
+  "특보조각": [
+   [
+    [
+     "<강풍주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "3개시군",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "통영",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ],
+    [
+     " 해제 17일 오전(09~12)",
+     false,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<호우주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "14개시군 18개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "통영",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "밀양",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창녕",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "고성",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "산청",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남·중부",
+     true,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<풍랑주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "1개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해동부안쪽먼바다",
+     false,
+     null,
+     false
+    ],
+    [
+     " 해제 17일 오전(09~12)",
+     false,
+     null,
+     false
+    ]
+   ]
+  ]
+ },
+ "18_202608161430.txt": {
+  "tm": "202608161430",
+  "items": [
+   {
+    "name": "호우경보",
+    "regions": [
+     "거제",
+     "고성",
+     "남해",
+     "사천",
+     "통영"
+    ],
+    "warn": true
+   },
+   {
+    "name": "강풍주의",
+    "regions": [
+     "거제",
+     "남해",
+     "통영"
+    ],
+    "warn": false
+   },
+   {
+    "name": "풍랑예비",
+    "regions": [
+     "남해동부바깥먼바다"
+    ],
+    "warn": false
+   },
+   {
+    "name": "풍랑주의",
+    "regions": [
+     "남해동부안쪽먼바다"
+    ],
+    "warn": false
+   },
+   {
+    "name": "호우주의",
+    "regions": [
+     "김해",
+     "밀양",
+     "산청",
+     "양산",
+     "의령",
+     "진주",
+     "창녕",
+     "창원",
+     "하동",
+     "함안",
+     "합천"
+    ],
+    "warn": false
+   }
+  ],
+  "특보": "<호우경보5개시군> 통영, 사천, 거제, 고성, 남해\r\n<호우주의11개시군 15개소> 창원, 진주, 김해, 밀양, 양산, 의령, 함안, 창녕, 하동, 산청, 합천남·중부\r\n<강풍주의3개시군> 통영, 거제, 남해 해제 17일 오전(09~12)\r\n<풍랑주의1개소> 남해동부안쪽먼바다 해제 17일 오전(09~12)",
+  "특보조각": [
+   [
+    [
+     "<호우경보",
+     false,
+     null,
+     true
+    ],
+    [
+     "5개시군",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "통영",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "고성",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<호우주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "11개시군 15개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "김해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "밀양",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "양산",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창녕",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "산청",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남·중부",
+     true,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<강풍주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "3개시군",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "통영",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ],
+    [
+     " 해제 17일 오전(09~12)",
+     false,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<풍랑주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "1개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해동부안쪽먼바다",
+     false,
+     null,
+     false
+    ],
+    [
+     " 해제 17일 오전(09~12)",
+     false,
+     null,
+     false
+    ]
+   ]
+  ]
+ },
+ "19_202608161630.txt": {
+  "tm": "202608161630",
+  "items": [
+   {
+    "name": "호우경보",
+    "regions": [
+     "거제",
+     "고성",
+     "남해",
+     "사천",
+     "통영"
+    ],
+    "warn": true
+   },
+   {
+    "name": "강풍주의",
+    "regions": [
+     "거제",
+     "남해",
+     "통영"
+    ],
+    "warn": false
+   },
+   {
+    "name": "풍랑주의",
+    "regions": [
+     "남해동부안쪽먼바다"
+    ],
+    "warn": false
+   },
+   {
+    "name": "호우주의",
+    "regions": [
+     "김해",
+     "밀양",
+     "양산",
+     "의령",
+     "진주",
+     "창녕",
+     "창원",
+     "하동",
+     "함안",
+     "합천"
+    ],
+    "warn": false
+   }
+  ],
+  "특보": "<호우경보5개시군> 통영, 사천, 거제, 고성, 남해\r\n<호우주의10개시군> 창원, 진주, 김해, 밀양, 양산, 의령, 함안, 창녕, 하동남부, 합천중부\r\n<강풍주의3개시군> 통영, 거제, 남해 해제 17일 오전(09~12)\r\n<풍랑주의1개소> 남해동부안쪽먼바다 해제 17일 오전(09~12)",
+  "특보조각": [
+   [
+    [
+     "<호우경보",
+     false,
+     null,
+     true
+    ],
+    [
+     "5개시군",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "통영",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "고성",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<호우주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "10개시군",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "김해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "밀양",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "양산",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창녕",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     "남부",
+     true,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "중부",
+     true,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<강풍주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "3개시군",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "통영",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ],
+    [
+     " 해제 17일 오전(09~12)",
+     false,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<풍랑주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "1개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해동부안쪽먼바다",
+     false,
+     null,
+     false
+    ],
+    [
+     " 해제 17일 오전(09~12)",
+     false,
+     null,
+     false
+    ]
+   ]
+  ]
+ },
+ "20_202608161330.txt": {
+  "tm": "202608161330",
+  "items": [
+   {
+    "name": "호우경보",
+    "regions": [
+     "고성",
+     "남해",
+     "사천"
+    ],
+    "warn": true
+   },
+   {
+    "name": "강풍주의",
+    "regions": [
+     "거제",
+     "남해",
+     "통영"
+    ],
+    "warn": false
+   },
+   {
+    "name": "풍랑예비",
+    "regions": [
+     "남해동부바깥먼바다"
+    ],
+    "warn": false
+   },
+   {
+    "name": "풍랑주의",
+    "regions": [
+     "남해동부안쪽먼바다"
+    ],
+    "warn": false
+   },
+   {
+    "name": "호우주의",
+    "regions": [
+     "거제",
+     "김해",
+     "밀양",
+     "산청",
+     "양산",
+     "의령",
+     "진주",
+     "창녕",
+     "창원",
+     "통영",
+     "하동",
+     "함안",
+     "합천"
+    ],
+    "warn": false
+   }
+  ],
+  "특보": "<호우경보3개시군> 사천, 고성, 남해\r\n<호우주의13개시군 17개소> 창원, 진주, 통영, 김해, 밀양, 거제, 양산, 의령, 함안, 창녕, 하동, 산청, 합천남·중부\r\n<강풍주의3개시군> 통영, 거제, 남해 해제 17일 오전(09~12)\r\n<풍랑주의1개소> 남해동부안쪽먼바다 해제 17일 오전(09~12)",
+  "특보조각": [
+   [
+    [
+     "<호우경보",
+     false,
+     null,
+     true
+    ],
+    [
+     "3개시군",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "고성",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<호우주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "13개시군 17개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "통영",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "김해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "밀양",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "양산",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창녕",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "산청",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남·중부",
+     true,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<강풍주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "3개시군",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "통영",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ],
+    [
+     " 해제 17일 오전(09~12)",
+     false,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<풍랑주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "1개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해동부안쪽먼바다",
+     false,
+     null,
+     false
+    ],
+    [
+     " 해제 17일 오전(09~12)",
+     false,
+     null,
+     false
+    ]
+   ]
+  ]
+ },
+ "21_202608160900.txt": {
+  "tm": "202608160900",
+  "items": [
+   {
+    "name": "강풍주의",
+    "regions": [
+     "거제",
+     "남해",
+     "통영"
+    ],
+    "warn": false
+   },
+   {
+    "name": "풍랑예비",
+    "regions": [
+     "남해동부바깥먼바다"
+    ],
+    "warn": false
+   },
+   {
+    "name": "풍랑주의",
+    "regions": [
+     "남해동부안쪽먼바다"
+    ],
+    "warn": false
+   },
+   {
+    "name": "호우예비",
+    "regions": [
+     "김해",
+     "밀양",
+     "양산",
+     "창녕",
+     "합천"
+    ],
+    "warn": false
+   },
+   {
+    "name": "호우주의",
+    "regions": [
+     "거제",
+     "고성",
+     "남해",
+     "사천",
+     "산청",
+     "의령",
+     "진주",
+     "창원",
+     "통영",
+     "하동",
+     "함안",
+     "합천"
+    ],
+    "warn": false
+   }
+  ],
+  "특보": "<호우주의12개시군 15개소> 창원, 진주, 통영, 사천, 거제, 의령, 함안, 고성, 남해, 하동, 산청, 합천남부\r\n<풍랑주의1개소> 남해동부안쪽먼바다 해제 17일 오전(09~12)\r\n<강풍주의> 발효 중 없음\n※ 8/16 10시 발효 예정 : 통영, 거제, 남해",
+  "특보조각": [
+   [
+    [
+     "<호우주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "12개시군 15개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "통영",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "고성",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "산청",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남부",
+     true,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<풍랑주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "1개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해동부안쪽먼바다",
+     false,
+     null,
+     false
+    ],
+    [
+     " 해제 17일 오전(09~12)",
+     false,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<강풍주의> ",
+     false,
+     null,
+     false
+    ],
+    [
+     "발효 중 없음",
+     false,
+     null,
+     false
+    ],
+    [
+     "\n",
+     false,
+     null,
+     false
+    ],
+    [
+     "※ 8/16 10시 발효 예정 : ",
+     false,
+     "#005ac8",
+     false
+    ],
+    [
+     "통영",
+     false,
+     "#005ac8",
+     false
+    ],
+    [
+     ", ",
+     false,
+     "#005ac8",
+     false
+    ],
+    [
+     "거제",
+     false,
+     "#005ac8",
+     false
+    ],
+    [
+     ", ",
+     false,
+     "#005ac8",
+     false
+    ],
+    [
+     "남해",
+     false,
+     "#005ac8",
+     false
+    ]
+   ]
+  ]
+ },
+ "22_202608161230.txt": {
+  "tm": "202608161230",
+  "items": [
+   {
+    "name": "호우경보",
+    "regions": [
+     "남해"
+    ],
+    "warn": true
+   },
+   {
+    "name": "강풍주의",
+    "regions": [
+     "거제",
+     "남해",
+     "통영"
+    ],
+    "warn": false
+   },
+   {
+    "name": "풍랑예비",
+    "regions": [
+     "남해동부바깥먼바다"
+    ],
+    "warn": false
+   },
+   {
+    "name": "풍랑주의",
+    "regions": [
+     "남해동부안쪽먼바다"
+    ],
+    "warn": false
+   },
+   {
+    "name": "호우예비",
+    "regions": [
+     "김해",
+     "양산"
+    ],
+    "warn": false
+   },
+   {
+    "name": "호우주의",
+    "regions": [
+     "거제",
+     "고성",
+     "밀양",
+     "사천",
+     "산청",
+     "의령",
+     "진주",
+     "창녕",
+     "창원",
+     "통영",
+     "하동",
+     "함안",
+     "합천"
+    ],
+    "warn": false
+   }
+  ],
+  "특보": "<호우경보1개시군> 남해\r\n<호우주의13개시군 17개소> 창원, 진주, 통영, 사천, 밀양, 거제, 의령, 함안, 창녕, 고성, 하동, 산청, 합천남·중부\r\n<강풍주의3개시군> 통영, 거제, 남해 해제 17일 오전(09~12)\r\n<풍랑주의1개소> 남해동부안쪽먼바다 해제 17일 오전(09~12)",
+  "특보조각": [
+   [
+    [
+     "<호우경보",
+     false,
+     null,
+     true
+    ],
+    [
+     "1개시군",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<호우주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "13개시군 17개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창원",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "진주",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "통영",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "사천",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "밀양",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "의령",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "함안",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "창녕",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "고성",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "하동",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "산청",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "합천",
+     false,
+     null,
+     false
+    ],
+    [
+     "남·중부",
+     true,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<강풍주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "3개시군",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "통영",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "거제",
+     false,
+     null,
+     false
+    ],
+    [
+     ", ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ],
+    [
+     " 해제 17일 오전(09~12)",
+     false,
+     null,
+     false
+    ]
+   ],
+   [
+    [
+     "<풍랑주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "1개소",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해동부안쪽먼바다",
+     false,
+     null,
+     false
+    ],
+    [
+     " 해제 17일 오전(09~12)",
+     false,
+     null,
+     false
+    ]
+   ]
+  ]
+ },
+ "23_202608160350.txt": {
+  "tm": "202608160350",
+  "items": [
+   {
+    "name": "강풍예비",
+    "regions": [
+     "거제",
+     "남해",
+     "통영"
+    ],
+    "warn": false
+   },
+   {
+    "name": "풍랑예비",
+    "regions": [
+     "남해동부바깥먼바다",
+     "남해동부안쪽먼바다"
+    ],
+    "warn": false
+   },
+   {
+    "name": "호우예비",
+    "regions": [
+     "거제",
+     "고성",
+     "사천",
+     "산청",
+     "의령",
+     "진주",
+     "창원",
+     "통영",
+     "하동",
+     "함안",
+     "합천"
+    ],
+    "warn": false
+   },
+   {
+    "name": "호우주의",
+    "regions": [
+     "남해"
+    ],
+    "warn": false
+   }
+  ],
+  "특보": "<호우주의1개시군> 남해",
+  "특보조각": [
+   [
+    [
+     "<호우주의",
+     false,
+     null,
+     true
+    ],
+    [
+     "1개시군",
+     true,
+     null,
+     true
+    ],
+    [
+     ">",
+     false,
+     null,
+     true
+    ],
+    [
+     " ",
+     false,
+     null,
+     false
+    ],
+    [
+     "남해",
+     false,
+     null,
+     false
+    ]
+   ]
+  ]
+ }
+}

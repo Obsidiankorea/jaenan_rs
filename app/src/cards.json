@@ -1,0 +1,805 @@
+{
+ "features": [
+  {
+   "key": "weather",
+   "name": "기상상황보고",
+   "icon": "🌤️",
+   "desc": "HWP 기상상황보고 서식 작성",
+   "group": "재난상황과",
+   "side": false,
+   "gui": false,
+   "tasks": [],
+   "ext": "hwp",
+   "ord": 1
+  },
+  {
+   "key": "daily",
+   "name": "일일상황보고",
+   "icon": "📄",
+   "desc": "HWP 일일상황보고 서식 작성 · 06시 기온·강수량",
+   "group": "재난상황과",
+   "side": false,
+   "gui": false,
+   "tasks": [
+    {
+     "key": "temponly",
+     "name": "06시 기온·강수량 입력"
+    },
+    {
+     "key": "temponly_avg",
+     "name": "06시 기온·평균강수량 입력"
+    }
+   ],
+   "ext": "hwp",
+   "ord": 2
+  },
+  {
+   "key": "kakao",
+   "name": "카톡보고",
+   "icon": "💬",
+   "desc": "카카오톡용 텍스트 보고서 · 스방 강우",
+   "group": "재난상황과",
+   "side": false,
+   "gui": false,
+   "tasks": [],
+   "ext": "png",
+   "ord": 99
+  },
+  {
+   "key": "alertimg",
+   "name": "특보이미지",
+   "icon": "🗺️",
+   "desc": "기상특보 모자이크 이미지 · 빠른확인",
+   "group": "그림 · 움짤",
+   "side": false,
+   "gui": false,
+   "tasks": [],
+   "ext": "png",
+   "ord": 99
+  },
+  {
+   "key": "emergency",
+   "name": "긴급보고서",
+   "icon": "🚨",
+   "desc": "호우 등 긴급 상황보고 · 예측·실측·종합·움짤",
+   "group": "재난상황과",
+   "side": false,
+   "gui": true,
+   "tasks": [
+    {
+     "key": "quickfc3",
+     "name": "예측3"
+    },
+    {
+     "key": "quickfc6",
+     "name": "예측6"
+    },
+    {
+     "key": "quickrain",
+     "name": "실측"
+    },
+    {
+     "key": "quickcombo",
+     "name": "종합"
+    },
+    {
+     "key": "quickgif",
+     "name": "움짤"
+    }
+   ],
+   "ext": "png",
+   "ord": 3
+  },
+  {
+   "key": "combo",
+   "name": "강수현황 종합",
+   "icon": "🧾",
+   "desc": "지금까지 온 비(최근 1시간 강조) + 앞으로 올 비 + 특보 — 카톡용 세로 그림. 설정은 긴급보고서 ⚙ [강수현황 종합]",
+   "group": "재난상황과",
+   "side": false,
+   "gui": false,
+   "tasks": [],
+   "ext": "png",
+   "ord": 4
+  },
+  {
+   "key": "gif",
+   "name": "강수 예측 움짤",
+   "icon": "🎞️",
+   "desc": "앞으로 6시간 강수 분포도 + 시간별·누적 예측 표 — 카톡용 GIF. 설정은 긴급보고서 ⚙ [움짤]",
+   "group": "재난상황과",
+   "side": false,
+   "gui": false,
+   "tasks": [],
+   "ext": "gif",
+   "ord": 5
+  },
+  {
+   "key": "rain",
+   "name": "실측 강수표",
+   "icon": "🌧️",
+   "desc": "지금까지 내린 비 — 시군 + 다우지점 표(조회한 때 지점별 최신 매분자료)",
+   "group": "재난상황과",
+   "side": false,
+   "gui": false,
+   "tasks": [],
+   "ext": "png",
+   "ord": 6
+  },
+  {
+   "key": "forecast",
+   "name": "강수 예측표",
+   "icon": "☔",
+   "desc": "앞으로 3시간 읍면동 누적 순위 · [6시간]",
+   "group": "재난상황과",
+   "side": false,
+   "gui": false,
+   "tasks": [
+    {
+     "key": "quickfc6",
+     "name": "6시간"
+    }
+   ],
+   "ext": "png",
+   "ord": 7
+  },
+  {
+   "key": "nature",
+   "name": "호우 대처상황 보고",
+   "icon": "🌧️",
+   "desc": "기간 내 특보 이력 · 기상전망 · 강우 현황 · 레이더",
+   "group": "풍수해",
+   "side": false,
+   "gui": false,
+   "tasks": [
+    {
+     "key": "nature_demo",
+     "name": "호우 대처상황 보고 데모"
+    }
+   ],
+   "ext": "hwp",
+   "ord": 1
+  },
+  {
+   "key": "dashboard",
+   "name": "대시보드",
+   "icon": "📊",
+   "desc": "경남 기상 대시보드(연결 프로그램 monitoring) 켜기·열기",
+   "group": "그 밖",
+   "side": true,
+   "gui": true,
+   "tasks": [],
+   "ext": "png",
+   "ord": 99
+  },
+  {
+   "key": "watch",
+   "name": "감시모드",
+   "icon": "👁️",
+   "desc": "초단기예측 시우량·기상특보 감시(알림)",
+   "group": "그 밖",
+   "side": true,
+   "gui": true,
+   "tasks": [],
+   "ext": "png",
+   "ord": 99
+  }
+ ],
+ "server": [
+  {
+   "key": "meeting",
+   "name": "상황판단회의",
+   "group": "풍수해",
+   "icon": "🧭",
+   "ext": "hwp",
+   "desc": "기상전망 · 예상강우 · 특보 · 조위(고조정보) · 산사태 위험도 지도 + 회의 개최 · 결정사항 · 중점 유의사항 · 조치계획",
+   "opts": [
+    {
+     "k": "kinds",
+     "label": "재난 종류",
+     "type": "multi",
+     "values": [
+      "호우",
+      "태풍",
+      "강풍",
+      "풍랑",
+      "대설",
+      "한파",
+      "폭염"
+     ],
+     "default": [
+      "호우"
+     ]
+    },
+    {
+     "k": "title",
+     "label": "회의 제목",
+     "type": "text",
+     "hint": "비우면 「기간 종류 대비」"
+    },
+    {
+     "k": "start",
+     "label": "기간 시작",
+     "type": "dt",
+     "hint": "비우면 전일 00시"
+    },
+    {
+     "k": "end",
+     "label": "기간 끝",
+     "type": "dt",
+     "hint": "비우면 지금"
+    },
+    {
+     "k": "place",
+     "label": "회의 장소",
+     "type": "text",
+     "hint": "비우면 자연재난과"
+    },
+    {
+     "k": "chair",
+     "label": "회의주재",
+     "type": "text",
+     "hint": "비우면 자연재난과장"
+    },
+    {
+     "k": "attend",
+     "label": "참석대상",
+     "type": "text",
+     "hint": "비우면 자연재난과, 재난상황과, 도로과"
+    }
+   ],
+   "server": true,
+   "ord": 2
+  },
+  {
+   "key": "outlook",
+   "name": "기상전망보고",
+   "group": "풍수해",
+   "icon": "🌦️",
+   "ext": "hwp",
+   "desc": "통보문 · 예상 강수량 · 3시간 강수량 분포도(사흘)",
+   "opts": [
+    {
+     "k": "title",
+     "label": "제목",
+     "type": "text",
+     "hint": "비우면 서식 제목"
+    }
+   ],
+   "server": true,
+   "ord": 3
+  },
+  {
+   "key": "rainfc",
+   "name": "기상상황 및 강우예상 보고",
+   "group": "풍수해",
+   "icon": "🌧️",
+   "ext": "hwp",
+   "desc": "기상전망 · 강우량 현황(시군 18곳 · 순위 · 다우 시군) · 그림 셋 · 시간대 강우량 표 · 3시간 강수형태 분포도",
+   "opts": [
+    {
+     "k": "title",
+     "label": "제목",
+     "type": "text",
+     "hint": "비우면 「월.일. 기상상황 및 강우예상 보고」"
+    },
+    {
+     "k": "start",
+     "label": "기간 시작",
+     "type": "dt",
+     "hint": "비우면 오늘 00시"
+    },
+    {
+     "k": "end",
+     "label": "기간 끝",
+     "type": "dt",
+     "hint": "비우면 기준 일시"
+    }
+   ],
+   "server": true,
+   "ord": 6
+  },
+  {
+   "key": "typhoon",
+   "name": "태풍 예상경로보고",
+   "group": "풍수해",
+   "icon": "🌀",
+   "ext": "hwp",
+   "desc": "태풍 표 · 진로도 · 이름 뜻 · 예상진로 비교",
+   "opts": [
+    {
+     "k": "title",
+     "label": "제목",
+     "type": "text"
+    },
+    {
+     "k": "typ",
+     "label": "태풍 번호",
+     "type": "int",
+     "hint": "비우면 진행 중인 태풍"
+    }
+   ],
+   "server": true,
+   "ord": 4
+  },
+  {
+   "key": "typhoon_brief",
+   "name": "태풍 4기관 브리핑",
+   "group": "풍수해",
+   "icon": "📱",
+   "ext": "html",
+   "desc": "휴대폰으로 보는 예상진로 · 반경 · 경남 강풍권 시간(HTML 한 파일 — 카톡으로 보내 연다). 태풍이 있을 때만 — 없으면 [샘플 보기]",
+   "opts": [
+    {
+     "k": "typ",
+     "label": "태풍 번호",
+     "type": "int",
+     "hint": "비우면 진행 중인 태풍"
+    }
+   ],
+   "server": true,
+   "ord": 99
+  },
+  {
+   "key": "winter",
+   "name": "기상 전망 보고",
+   "group": "기후재난",
+   "icon": "🌡️",
+   "ext": "hwp",
+   "desc": "통보문 종합 · 특보 · 그림 셋 · 이틀 최저/최고",
+   "opts": [
+    {
+     "k": "title",
+     "label": "제목",
+     "type": "text"
+    },
+    {
+     "k": "temp_src",
+     "label": "현재기온 출처",
+     "type": "choice",
+     "values": [
+      [
+       "bangjae",
+       "스방"
+      ],
+      [
+       "gisang",
+       "기상서버"
+      ],
+      [
+       "kma",
+       "기상청 AWS"
+      ]
+     ],
+     "default": "bangjae",
+     "hint": "스방 = 스마트방재 [보고서 › 기온 › 현재기온](행망에서만) · 기상서버 = gisang.day 시군 최저 지점(지금 시각만) · 못 받으면 기상청 AWS 대표지점"
+    },
+    {
+     "k": "pic1",
+     "label": "그림 1",
+     "type": "choice",
+     "values": [
+      [
+       "alert",
+       "특보 지도"
+      ],
+      [
+       "ta",
+       "기온 분포"
+      ],
+      [
+       "sd",
+       "신적설 분포"
+      ],
+      [
+       "sat",
+       "위성영상"
+      ],
+      [
+       "radar",
+       "레이더"
+      ],
+      [
+       "qpf",
+       "강수 예측"
+      ],
+      [
+       "none",
+       "넣지 않음"
+      ]
+     ],
+     "default": "alert"
+    },
+    {
+     "k": "pic2",
+     "label": "그림 2",
+     "type": "choice",
+     "values": [
+      [
+       "alert",
+       "특보 지도"
+      ],
+      [
+       "ta",
+       "기온 분포"
+      ],
+      [
+       "sd",
+       "신적설 분포"
+      ],
+      [
+       "sat",
+       "위성영상"
+      ],
+      [
+       "radar",
+       "레이더"
+      ],
+      [
+       "qpf",
+       "강수 예측"
+      ],
+      [
+       "none",
+       "넣지 않음"
+      ]
+     ],
+     "default": "ta"
+    },
+    {
+     "k": "pic3",
+     "label": "그림 3",
+     "type": "choice",
+     "values": [
+      [
+       "alert",
+       "특보 지도"
+      ],
+      [
+       "ta",
+       "기온 분포"
+      ],
+      [
+       "sd",
+       "신적설 분포"
+      ],
+      [
+       "sat",
+       "위성영상"
+      ],
+      [
+       "radar",
+       "레이더"
+      ],
+      [
+       "qpf",
+       "강수 예측"
+      ],
+      [
+       "none",
+       "넣지 않음"
+      ]
+     ],
+     "default": "sat"
+    }
+   ],
+   "server": true,
+   "ord": 1
+  },
+  {
+   "key": "winter5",
+   "name": "상세 기상 전망 보고",
+   "group": "기후재난",
+   "icon": "📅",
+   "ext": "hwp",
+   "desc": "통보문 · 특보 · 기온 분포도 · 닷새 최저/최고",
+   "opts": [
+    {
+     "k": "title",
+     "label": "제목",
+     "type": "text"
+    }
+   ],
+   "server": true,
+   "ord": 2
+  },
+  {
+   "key": "cold",
+   "name": "한파 대처상황 보고",
+   "group": "기후재난",
+   "icon": "🥶",
+   "ext": "hwp",
+   "desc": "한파특보 표 · 예보 기온 범위 · 그림 셋",
+   "opts": [
+    {
+     "k": "title",
+     "label": "제목",
+     "type": "text"
+    },
+    {
+     "k": "stage",
+     "label": "위기경보 칸",
+     "type": "text",
+     "hint": "예) 경계(초기대응단계)"
+    },
+    {
+     "k": "temp_src",
+     "label": "현재기온 출처",
+     "type": "choice",
+     "values": [
+      [
+       "bangjae",
+       "스방"
+      ],
+      [
+       "gisang",
+       "기상서버"
+      ],
+      [
+       "kma",
+       "기상청 AWS"
+      ]
+     ],
+     "default": "bangjae",
+     "hint": "스방 = 스마트방재 [보고서 › 기온 › 현재기온](행망에서만) · 기상서버 = gisang.day 시군 최저 지점(지금 시각만) · 못 받으면 기상청 AWS 대표지점"
+    },
+    {
+     "k": "pic1",
+     "label": "그림 1",
+     "type": "choice",
+     "values": [
+      [
+       "alert",
+       "특보 지도"
+      ],
+      [
+       "ta",
+       "기온 분포"
+      ],
+      [
+       "sd",
+       "신적설 분포"
+      ],
+      [
+       "sat",
+       "위성영상"
+      ],
+      [
+       "radar",
+       "레이더"
+      ],
+      [
+       "qpf",
+       "강수 예측"
+      ],
+      [
+       "none",
+       "넣지 않음"
+      ]
+     ],
+     "default": "alert"
+    },
+    {
+     "k": "pic2",
+     "label": "그림 2",
+     "type": "choice",
+     "values": [
+      [
+       "alert",
+       "특보 지도"
+      ],
+      [
+       "ta",
+       "기온 분포"
+      ],
+      [
+       "sd",
+       "신적설 분포"
+      ],
+      [
+       "sat",
+       "위성영상"
+      ],
+      [
+       "radar",
+       "레이더"
+      ],
+      [
+       "qpf",
+       "강수 예측"
+      ],
+      [
+       "none",
+       "넣지 않음"
+      ]
+     ],
+     "default": "ta"
+    },
+    {
+     "k": "pic3",
+     "label": "그림 3",
+     "type": "choice",
+     "values": [
+      [
+       "alert",
+       "특보 지도"
+      ],
+      [
+       "ta",
+       "기온 분포"
+      ],
+      [
+       "sd",
+       "신적설 분포"
+      ],
+      [
+       "sat",
+       "위성영상"
+      ],
+      [
+       "radar",
+       "레이더"
+      ],
+      [
+       "qpf",
+       "강수 예측"
+      ],
+      [
+       "none",
+       "넣지 않음"
+      ]
+     ],
+     "default": "sat"
+    }
+   ],
+   "server": true,
+   "ord": 3
+  },
+  {
+   "key": "snow",
+   "name": "대설 대처 상황 보고",
+   "group": "기후재난",
+   "icon": "❄️",
+   "ext": "hwp",
+   "desc": "특보 · 24시간 신적설 · 강수형태 분포도",
+   "opts": [
+    {
+     "k": "title",
+     "label": "제목",
+     "type": "text"
+    },
+    {
+     "k": "temp_src",
+     "label": "현재기온 출처",
+     "type": "choice",
+     "values": [
+      [
+       "bangjae",
+       "스방"
+      ],
+      [
+       "gisang",
+       "기상서버"
+      ],
+      [
+       "kma",
+       "기상청 AWS"
+      ]
+     ],
+     "default": "bangjae",
+     "hint": "스방 = 스마트방재 [보고서 › 기온 › 현재기온](행망에서만) · 기상서버 = gisang.day 시군 최저 지점(지금 시각만) · 못 받으면 기상청 AWS 대표지점"
+    },
+    {
+     "k": "pic1",
+     "label": "그림 1",
+     "type": "choice",
+     "values": [
+      [
+       "alert",
+       "특보 지도"
+      ],
+      [
+       "ta",
+       "기온 분포"
+      ],
+      [
+       "sd",
+       "신적설 분포"
+      ],
+      [
+       "sat",
+       "위성영상"
+      ],
+      [
+       "radar",
+       "레이더"
+      ],
+      [
+       "qpf",
+       "강수 예측"
+      ],
+      [
+       "none",
+       "넣지 않음"
+      ]
+     ],
+     "default": "alert"
+    },
+    {
+     "k": "pic2",
+     "label": "그림 2",
+     "type": "choice",
+     "values": [
+      [
+       "alert",
+       "특보 지도"
+      ],
+      [
+       "ta",
+       "기온 분포"
+      ],
+      [
+       "sd",
+       "신적설 분포"
+      ],
+      [
+       "sat",
+       "위성영상"
+      ],
+      [
+       "radar",
+       "레이더"
+      ],
+      [
+       "qpf",
+       "강수 예측"
+      ],
+      [
+       "none",
+       "넣지 않음"
+      ]
+     ],
+     "default": "sd"
+    },
+    {
+     "k": "pic3",
+     "label": "그림 3",
+     "type": "choice",
+     "values": [
+      [
+       "alert",
+       "특보 지도"
+      ],
+      [
+       "ta",
+       "기온 분포"
+      ],
+      [
+       "sd",
+       "신적설 분포"
+      ],
+      [
+       "sat",
+       "위성영상"
+      ],
+      [
+       "radar",
+       "레이더"
+      ],
+      [
+       "qpf",
+       "강수 예측"
+      ],
+      [
+       "none",
+       "넣지 않음"
+      ]
+     ],
+     "default": "sat"
+    }
+   ],
+   "server": true,
+   "ord": 4
+  }
+ ]
+}

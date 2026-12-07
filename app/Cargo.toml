@@ -1,0 +1,41 @@
+[package]
+name = "jaenan-app"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "기상재난관리 Rust 판 — Tauri 2 껍데기. 화면은 webui/static 그대로, 보고서는 서버(/api/run)에 맡긴다(1단계)"
+
+[[bin]]
+name = "JaenanGisang"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+jaenan-core = { path = "../core" }
+jaenan-reports = { path = "../reports" }
+jaenan-hwp = { path = "../hwp" }
+velopack = "=1.2.161" # 설치판 업데이트 — 파이썬 판(velopack 1.2.161) · vpk 와 같은 판
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-clipboard-manager = "2"
+tauri-plugin-single-instance = "2"
+serde.workspace = true
+serde_json.workspace = true
+# 행망 보안 프록시가 인증서를 다시 서명한다 — OS 인증서 저장소를 믿는 native-tls(윈도 SChannel · 맥 Security.framework)
+reqwest = { version = "0.12", default-features = false, features = ["native-tls", "json", "system-proxy", "cookies"] }
+sha1 = "0.10"
+base64 = "0.22"
+flate2 = "1" # 실제 사례 샘플(samples/*.json.gz)
+tokio = { version = "1", features = ["sync", "time"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+regex = "1"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+sha2 = "0.10"
+encoding_rs = "0.8"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Security_Cryptography", "Win32_Foundation"] }

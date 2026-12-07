@@ -1,0 +1,117 @@
+//! 3단계 기준 시험 — 녹화한 기상청 응답으로 Rust 가 기상 · 일일상황보고 한글 파일을 처음부터 만들고,
+//! 파이썬 서버판이 같은 녹화로 만든 파일과 견준다(golden/<weather|daily>_<녹화>.json = Doc::snapshot — 누름틀 값 · 표 글자 · 그림 수/크기).
+//!
+//!   cargo test -p jaenan-reports --test golden_weather -- --nocapture
+//!
+//! 녹화에 날씨누리 지도는 없다(파이썬도 못 받아 빠진 채 기준이 됐다) — 그래서 지도 없이 견준다.
+
+use base64::Engine;
+use jaenan_core::{Ctx, Fetch, Kind, Opts, full};
+use jaenan_hwp::Doc;
+use jaenan_reports::{WeatherOpts, situation};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::io::Read;
+use std::path::PathBuf;
+
+struct Replay(HashMap<String, Vec<Value>>);
+impl Fetch for Replay {
+    fn get(&mut self, url: &str) -> Result<Vec<u8>, String> {
+        let q = self.0.get_mut(url).ok_or("녹화에 없는 주소")?;
+        let x = if q.len() > 1 { q.remove(0) } else { q[0].clone() };
+        base64::engine::general_purpose::STANDARD.decode(x["body"].as_str().unwrap_or("")).map_err(|e| e.to_string())
+    }
+}
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
+}
+
+fn check(kind: Kind, golden: &str, template: &str) {
+    let mut s = String::new();
+    flate2::read::GzDecoder::new(std::fs::File::open(root().join("fixtures/kma_rec_20261117.json.gz")).unwrap()).read_to_string(&mut s).unwrap();
+    let rec: Value = serde_json::from_str(&s).unwrap();
+    let mut f = Replay(rec["http"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_array().unwrap().clone())).collect());
+    let now = chrono_now(rec["now"].as_str().unwrap());
+    let mut ctx = Ctx { tm: rec["tm"].as_str().unwrap().into(), now, kind, fetch: &mut f };
+    let fl = full(&mut ctx, &Opts::default());
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../target/{golden}.rs.hwp"));
+    let o = WeatherOpts {
+        icons: true,
+        icon_mm: 8.0,
+        icon_dir: root().join("template/icons/weather"),
+        logo: Some(root().join("template/logos/도민과 함께 경남 대도약.png")),
+        maps: vec![],
+        daw: vec![],
+    };
+    let made = situation(&ctx, &fl, &root().join(template), &out, &o).unwrap();
+    println!("== {golden}: 아이콘 {} · 조각 {:?} · 못 넣음 {:?}", made.icons, made.rich, made.skipped);
+    let got = Doc::open_path(&out).unwrap().snapshot();
+    let want: Value = serde_json::from_slice(&std::fs::read(root().join(format!("golden/{golden}.json"))).unwrap()).unwrap();
+    let (gf, wf) = (got["fields"].as_array().unwrap(), want["fields"].as_array().unwrap());
+    let mut bad = 0;
+    for (i, w) in wf.iter().enumerate() {
+        let g = gf.get(i).cloned().unwrap_or(Value::Null);
+        if &g != w {
+            bad += 1;
+            println!("  ✗ 칸 {i}: 파이썬 {w} · Rust {g}");
+        }
+    }
+    if gf.len() != wf.len() {
+        bad += 1;
+        println!("  ✗ 칸 수: 파이썬 {} · Rust {}", wf.len(), gf.len());
+    }
+    if got["tables"] != want["tables"] {
+        bad += 1;
+        println!("  ✗ 표 글자가 다르다");
+    }
+    if got["pictures"] != want["pictures"] {
+        bad += 1;
+        println!("  ✗ 그림: 파이썬 {} · Rust {}", want["pictures"], got["pictures"]);
+    }
+    println!("  칸 {} · 표 {} · 그림 {} — 다른 곳 {bad}", wf.len(), want["tables"].as_array().unwrap().len(), want["pictures"].as_array().unwrap().len());
+    assert_eq!(bad, 0, "{golden}: 파이썬 서버판과 다른 곳이 있다(위 ✗)");
+}
+
+fn chrono_now(s: &str) -> chrono::NaiveDateTime {
+    chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S").unwrap()
+}
+
+#[test]
+fn weather_matches_python() {
+    check(Kind::Weather, "weather_20261117", "template/서버/재난상황과/01_기상상황보고.template");
+}
+
+#[test]
+fn daily_matches_python() {
+    check(Kind::Daily, "daily_20261117", "template/서버/재난상황과/02_일일상황보고.template");
+}
+
+/// 일일상황보고 [다우지점] — 앱이 고른 지점(스방 [강우/강풍] 3곳 · 기상청 AWS)을 서버판 _다우런 모양으로 넣는다.
+/// 같은 녹화 · 같은 서식, 지점만 준다(2026-12-04 — 전에는 이 칸을 아예 채우지 않아 빈칸이었다)
+#[test]
+fn daily_daw_field_text() {
+    let mut s = String::new();
+    flate2::read::GzDecoder::new(std::fs::File::open(root().join("fixtures/kma_rec_20261117.json.gz")).unwrap()).read_to_string(&mut s).unwrap();
+    let rec: Value = serde_json::from_str(&s).unwrap();
+    let mut f = Replay(rec["http"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_array().unwrap().clone())).collect());
+    let mut ctx = Ctx { tm: rec["tm"].as_str().unwrap().into(), now: chrono_now(rec["now"].as_str().unwrap()), kind: Kind::Daily, fetch: &mut f };
+    let fl = full(&mut ctx, &Opts::default());
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/daily_daw_test.rs.hwp");
+    let o = WeatherOpts {
+        icons: false,
+        icon_mm: 8.0,
+        icon_dir: root().join("template/icons/weather"),
+        logo: None,
+        maps: vec![],
+        daw: vec![(5.5, "함양군".into(), "평정".into()), (4.5, "산청군".into(), "지리산".into())],
+    };
+    let made = situation(&ctx, &fl, &root().join("template/서버/재난상황과/02_일일상황보고.template"), &out, &o).unwrap();
+    assert!(made.rich.contains(&"다우지점".to_string()), "{made:?}");
+    let got = Doc::open_path(&out).unwrap().snapshot();
+    let daw = got["fields"].as_array().unwrap().iter().find(|x| x[0] == "다우지점").cloned().unwrap();
+    assert_eq!(daw[1], "※다우지점 : 함양평정 5.5mm, 산청지리산 4.5mm");
+    let runs = jaenan_reports::daw_runs(&o.daw);
+    assert!(runs[1].superscript && runs[1].text == "함양" && !runs[2].superscript);
+    assert!(jaenan_reports::daw_runs(&[]).is_empty()); // 비면 칸을 건드리지 않는다
+}

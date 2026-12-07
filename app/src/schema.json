@@ -1,0 +1,961 @@
+{
+ "defaults": {
+  "hwp_open_mode": "new",
+  "do_precip": true,
+  "precip_start": "",
+  "precip_days": 2,
+  "precip_src": "aws",
+  "daw_src": "kma",
+  "daw_per_sigun": 2,
+  "daw_total": 10,
+  "rain_report_basis": false,
+  "do_temp_only": false,
+  "hide_console": true,
+  "hwp_visible": true,
+  "alert_valid_only": true,
+  "alert_soon_hours": 0,
+  "alert_show_places": true,
+  "hwp_alert_compact": false,
+  "hwp_alert_compact_threshold": 5,
+  "dashboard_dir": "..\\monitoring"
+ },
+ "global_opts": [
+  [
+   "hide_console",
+   "콘솔창 숨기기",
+   "검은 콘솔 창을 감추고 진행창으로만 보여준다"
+  ],
+  [
+   "hwp_visible",
+   "작성 중 한글 창 보이기",
+   "끄면 숨긴 채 작성해 더 빠르다. 끝나면 자동으로 띄운다"
+  ],
+  [
+   "alert_valid_only",
+   "기준시각에 유효한 특보만",
+   "07시/17시에 발효 중인 것만 집계. 발효 예정은 파란 글씨로 따로 안내"
+  ],
+  [
+   "alert_show_places",
+   "특보 규모에 '개소' 표기",
+   "끄면 '9개시군 10개소' → '9개시군' (해상 특보는 항상 개소)"
+  ],
+  [
+   "check_update_on_start",
+   "켤 때 업데이트 확인",
+   "GitHub 에 새 버전이 있는지 조용히 확인해 알려준다(받지는 않는다)"
+  ]
+ ],
+ "global_off": [
+  "check_update_on_start"
+ ],
+ "keys": [
+  [
+   "ORG_API_KEY",
+   "기상청 기관용 API 키",
+   "모든 기상청 API에 쓰입니다 (apihub-pub 전용)"
+  ],
+  [
+   "TELEGRAM_BOT_TOKEN",
+   "텔레그램 봇 토큰",
+   "감시모드 알림용. 안 쓰면 비워 두세요"
+  ],
+  [
+   "TELEGRAM_CHAT_ID",
+   "텔레그램 chat_id",
+   "개인=양수, 그룹=-100…  (봇 username 아님)"
+  ],
+  [
+   "WEATHER_SERVER_TOKEN",
+   "기상 서버 토큰",
+   "언레이드 기상 그림 API — 설정 동기화(연결 프로그램 탭). 안 쓰면 비워 두세요"
+  ],
+  [
+   "HRFCO_KEY",
+   "홍수통제소 API 키",
+   "하천 수위(상황판단회의) — 데이터 받는 곳이 「API 직접」일 때 · 서버가 안 될 때. 안 쓰면 비워 두세요"
+  ]
+ ],
+ "features": {
+  "weather": {
+   "name": "기상상황보고",
+   "icon": "🌤️",
+   "desc": "HWP 기상상황보고 서식 작성",
+   "top": true,
+   "order": 10,
+   "need": "한글 · 윈도우",
+   "defaults": {
+    "wicon_weather": "text",
+    "wicon_daily": "text",
+    "wicon_mm": 8,
+    "alert_pre_weather": false,
+    "alert_pre_daily": false,
+    "wait_1700": false
+   },
+   "ints": [
+    "daw_per_sigun",
+    "daw_total",
+    "hwp_alert_compact_threshold",
+    "wicon_mm"
+   ],
+   "parts": [
+    [
+     "wait1700",
+     "17시 대기",
+     "17시 발표 자료가 올라올 때까지 기다린 뒤 작성 — 끄면 기다리지 않는다",
+     false
+    ]
+   ]
+  },
+  "daily": {
+   "name": "일일상황보고",
+   "icon": "📄",
+   "desc": "HWP 일일상황보고 서식 작성 · 06시 기온·강수량",
+   "top": true,
+   "order": 20,
+   "need": "한글 · 윈도우",
+   "defaults": {
+    "wicon_weather": "text",
+    "wicon_daily": "text",
+    "wicon_mm": 8,
+    "alert_pre_weather": false,
+    "alert_pre_daily": false
+   },
+   "ints": [
+    "daw_per_sigun",
+    "daw_total",
+    "hwp_alert_compact_threshold",
+    "wicon_mm"
+   ],
+   "parts": [
+    [
+     "temponly",
+     "06시",
+     "열린 한글 문서에 06시 기온·강수량(기상청 AWS)",
+     false
+    ],
+    [
+     "temponly_avg",
+     "06시(평균)",
+     "열린 한글 문서에 06시 기온 + 스방 평균강수량·다우지점",
+     false
+    ]
+   ]
+  },
+  "kakao": {
+   "name": "카톡보고",
+   "icon": "💬",
+   "desc": "카카오톡용 텍스트 보고서 · 스방 강우",
+   "top": true,
+   "order": 30,
+   "need": "화면",
+   "defaults": {
+    "wait_0500": false
+   },
+   "ints": [],
+   "parts": [
+    [
+     "wait0500",
+     "05시 대기",
+     "05시 정시 기온·특보가 올라온 뒤 작성 — 끄면 기다리지 않는다",
+     false
+    ],
+    [
+     "bangjae",
+     "스방 강우",
+     "경남 스마트 통합 방재시스템 강우 보고서 창(별도 프로그램 bangjae · 내부망)",
+     true
+    ]
+   ]
+  },
+  "alertimg": {
+   "name": "특보이미지",
+   "icon": "🗺️",
+   "desc": "기상특보 모자이크 이미지 · 빠른확인",
+   "top": true,
+   "order": 40,
+   "need": "화면",
+   "defaults": {
+    "alert_image_wrn": "W,R,C,D,O,N,V,T,S,Y,H,F,K",
+    "alert_compact": false,
+    "alert_compact_threshold": 5,
+    "alert_show_pending": true,
+    "alert_image_prelim": true,
+    "temp_table": true,
+    "temp_extra_n": 6,
+    "alert_only_active": true,
+    "alert_image_tmef": 0
+   },
+   "ints": [
+    "alert_compact_threshold",
+    "temp_extra_n"
+   ],
+   "parts": [
+    [
+     "quick",
+     "빠른확인",
+     "지금 특보 지도를 바로(안 바뀌었으면 저장본)",
+     false
+    ]
+   ]
+  },
+  "emergency": {
+   "name": "긴급보고서",
+   "icon": "🚨",
+   "desc": "호우 등 긴급 상황보고 · 예측·실측·종합·움짤",
+   "top": true,
+   "order": 50,
+   "need": "화면",
+   "defaults": {},
+   "ints": [],
+   "parts": [
+    [
+     "quickfc3",
+     "예측3",
+     "향후 3시간 강수 예측 (다우지점 누적 순)",
+     true
+    ],
+    [
+     "quickfc6",
+     "예측6",
+     "향후 6시간 강수 예측 (다우지점 누적 순)",
+     true
+    ],
+    [
+     "quickrain",
+     "실측",
+     "지금까지 내린 강수량 표 (시군별 + 다우지점)",
+     true
+    ],
+    [
+     "quickcombo",
+     "종합",
+     "지금까지 온 비(최근 1시간 강조) + 앞으로 올 비 + 특보 — 카톡용 세로",
+     true
+    ],
+    [
+     "quickgif",
+     "움짤",
+     "앞으로 6시간 강수 분포도 + 시간별·누적 예측 표 — 카톡용 움직이는 그림(GIF)",
+     true
+    ],
+    [
+     "summary",
+     "설정 요약",
+     "줄 아래 한 줄 — 지금 긴급보고서 설정(예측 시간·다우지점·강우 기간)",
+     false
+    ]
+   ]
+  },
+  "nature": {
+   "name": "호우 대처상황 보고",
+   "icon": "🌧️",
+   "desc": "기간 내 특보 이력 · 기상전망 · 강우 현황 · 레이더",
+   "top": true,
+   "order": 55,
+   "need": "한글 · 윈도우",
+   "defaults": {
+    "nature_start": "",
+    "nature_end": "",
+    "nature_kind": "호우",
+    "nature_tail": "",
+    "nature_wrn": "호우",
+    "nature_stage": "",
+    "nature_rain_src": "report",
+    "nature_step": 10,
+    "nature_template": "자연재난과호우",
+    "nature_dist_days": 3,
+    "nature_daw_mode": "point",
+    "nature_wind": false,
+    "nature_wind_src": "",
+    "nature_acc_view": "127.8,35.9,2",
+    "nature_radar_view": "2,43,32",
+    "nature_demo": 0
+   },
+   "ints": [
+    "nature_step",
+    "nature_demo",
+    "nature_dist_days"
+   ],
+   "parts": [
+    [
+     "demo",
+     "데모",
+     "비가 많이 온 지난 호우 때로 만들어 보기 — 자료는 저장본(처음 한 번만 기상청 조회)",
+     true
+    ]
+   ]
+  },
+  "dashboard": {
+   "name": "대시보드",
+   "icon": "📊",
+   "desc": "경남 기상 대시보드(연결 프로그램 monitoring) 켜기·열기",
+   "top": true,
+   "order": 70,
+   "need": "화면",
+   "defaults": {
+    "dashboard_mode": "local",
+    "dashboard_server": "https://gisang.day"
+   },
+   "ints": [],
+   "parts": []
+  },
+  "watch": {
+   "name": "감시모드",
+   "icon": "👁️",
+   "desc": "초단기예측 시우량·기상특보 감시(알림)",
+   "top": false,
+   "order": 10,
+   "need": "화면",
+   "defaults": {
+    "watch_log_open": true,
+    "watch_on": false,
+    "watch_rain_on": true,
+    "watch_offset_min": 11,
+    "watch_probe_min": 1,
+    "watch_max_wait_min": 9,
+    "watch_threshold_mm": 20,
+    "watch_hours": 6,
+    "watch_sound": true,
+    "watch_action": "popup",
+    "watch_wrn_on": true,
+    "watch_wrn_min": 1,
+    "watch_telegram_on": false,
+    "watch_telegram_photo": true
+   },
+   "ints": [],
+   "parts": []
+  }
+ },
+ "alert_codes": [
+  [
+   "W",
+   "강풍"
+  ],
+  [
+   "R",
+   "호우"
+  ],
+  [
+   "C",
+   "한파"
+  ],
+  [
+   "D",
+   "건조"
+  ],
+  [
+   "O",
+   "해일"
+  ],
+  [
+   "N",
+   "지진해일"
+  ],
+  [
+   "V",
+   "풍랑"
+  ],
+  [
+   "T",
+   "태풍"
+  ],
+  [
+   "S",
+   "대설"
+  ],
+  [
+   "Y",
+   "황사"
+  ],
+  [
+   "H",
+   "폭염"
+  ],
+  [
+   "F",
+   "안개"
+  ],
+  [
+   "K",
+   "열대야"
+  ]
+ ],
+ "logo_default": "도민과 함께 경남 대도약",
+ "logo_h": 11,
+ "nature_demos": [
+  "거제극한호우  8.16. 00시 ~ 8.17. 00:50  (거제 927.6mm, 비가 옮겨 감)",
+  "호우경보  7.18. 00시 ~ 7.19. 21:17  (호우경보+주의보, 강수 최다)",
+  "서식예시  10.18. 00시 ~ 10.19. 02:00  (사천·고성·남해 호우주의보)"
+ ],
+ "sync_keys": [
+  "alert_image_wrn",
+  "alert_show_pending",
+  "alert_compact",
+  "alert_compact_threshold",
+  "alert_only_active",
+  "alert_image_prelim",
+  "alert_valid_only",
+  "alert_soon_hours",
+  "alert_show_places"
+ ],
+ "server_default": "https://report.gisang.day",
+ "dashboard_default": "..\\monitoring",
+ "bangjae_default": "..\\bangjae",
+ "wiki_default": "D:\\재난",
+ "bot_commands": [
+  [
+   "gif",
+   "움짤",
+   "gif",
+   "gif",
+   "앞으로 강수 예측 움짤(분포도 + 예측 표)",
+   "움짤"
+  ],
+  [
+   "combo",
+   "종합",
+   "combo",
+   "combo",
+   "강수현황 종합 — 지금까지·최근 1시간·앞으로·특보",
+   "종합 · 종합 2 · 종합 어둡게"
+  ],
+  [
+   "rain",
+   "실측",
+   "rain",
+   "rain",
+   "지금까지 내린 비(시군 + 다우지점 표)",
+   "실측"
+  ],
+  [
+   "forecast",
+   "예측",
+   "forecast",
+   "forecast",
+   "앞으로 3·6시간 읍면동 누적 순위",
+   "예측 · 예측 6"
+  ],
+  [
+   "alert",
+   "특보",
+   "alert",
+   "alert",
+   "특보 지도",
+   "특보 · 특보 호우,폭염"
+  ],
+  [
+   "report",
+   "보고서",
+   "report",
+   null,
+   "보고서 목록 — 번호나 이름을 붙이면 그 한글 파일(긴급 · 기상 · 일일 · 풍수해)",
+   "보고서 · 보고서 2 · 보고서 풍수해"
+  ],
+  [
+   "weather",
+   "기상보고",
+   "weather",
+   "weather",
+   "기상상황보고 한글 파일(단기 · 중기 예보, 기온, 통보문, 특보)",
+   "기상보고"
+  ],
+  [
+   "status",
+   "상태",
+   "status",
+   null,
+   "서버 판·시각",
+   "상태"
+  ],
+  [
+   "help",
+   "도움말",
+   "help",
+   null,
+   "명령 목록",
+   "도움말"
+  ]
+ ],
+ "bot_help": "기상 서버 · 텔레그램 봇 도움말\n\n■ 무엇인가\n언레이드의 기상 서버가 그림(움짤·종합·실측·예측·특보지도)을 만들어 텔레그램으로 보내 줍니다.\n그림 설정은 이 PC 에서만 고치면 저장할 때 서버로 보내집니다(위 '저장하면 서버에도 보내기').\n\n■ Hermes와 같은 봇 쓰기 (선택)\n 기존 봇을 Hermes에 연결할 때는 기상 서버를 relay 모드로 두고 Hermes만 수신합니다.\n .움짤 · .종합 · .예측 6 등 점(.) 명령은 기상 서버, 일반 대화와 /명령은 Hermes가 처리합니다.\n 수신 모드 파일은 서버 전용이므로 이 PC의 설정 저장으로 바뀌지 않습니다.\n 자세한 설치·복구는 docs/Hermes 연동.md. 단독 봇은 아래 설명 그대로입니다.\n\n■ 처음 한 번 ① — 봇 만들기 (휴대폰 텔레그램)\n 1. 검색창에서 @BotFather (파란 체크 공식 계정) → [시작]\n 2. /newbot 을 보낸다\n 3. 봇 이름 — 화면에 보일 이름. 예) 경남 기상\n 4. 사용자 이름 — 영문, 끝이 bot. 예) gn_weather_jh_bot\n 5. BotFather 가 토큰(123456789:AAH…)을 준다. 비밀번호와 같다 — 채팅·메신저에 붙이지 말 것.\n\n■ 처음 한 번 ② — 토큰을 서버에 넣기 (언레이드 웹 화면)\n 6. 오른쪽 위 >_ (터미널) 아이콘 → 아래 한 줄을 붙여넣고 Enter → 토큰을 붙여넣고 Enter\n    (토큰은 화면에도 명령 기록에도 남지 않는다. 아래 [명령 복사])\n\nread -rs -p \"봇 토큰 붙여넣고 Enter: \" T; echo; printf '%s' \"$T\" | tr -cd 'A-Za-z0-9:_-' > /mnt/user/appdata/jaenan-weather/config/telegram_bot_token.txt; chmod 600 /mnt/user/appdata/jaenan-weather/config/telegram_bot_token.txt; unset T; echo 저장됨\n\n 7. 1분 안에 봇이 저절로 켜진다 → [서버 명령어 설정] 맨 위에 '봇 켜짐 · @이름' 이 보이면 된다.\n\n■ 처음 한 번 ③ — 대화방 허용 (봇은 허용한 대화방에만 답한다)\n 8. 텔레그램에서 내 봇을 찾아 /start  (단톡방이면 봇을 초대하고 /help)\n    → 봇이 'chat_id …, 아직 허용되지 않았습니다' 라고 답한다.\n 9. [서버 명령어 설정] → '최근 말 건 대화방' 에서 그 대화방 [허용] → [저장하고 서버에 보내기]\n10. 다시 /도움말 — 명령 목록이 오면 끝.\n\n■ 명령 — 슬래시 없이 '움짤' 만 보내도 된다\n  /gif · 움짤  — 앞으로 강수 예측 움짤(분포도 + 예측 표)   예) 움짤\n  /combo · 종합  — 강수현황 종합 — 지금까지·최근 1시간·앞으로·특보   예) 종합 · 종합 2 · 종합 어둡게\n  /rain · 실측  — 지금까지 내린 비(시군 + 다우지점 표)   예) 실측\n  /forecast · 예측  — 앞으로 3·6시간 읍면동 누적 순위   예) 예측 · 예측 6\n  /alert · 특보  — 특보 지도   예) 특보 · 특보 호우,폭염\n  /report · 보고서  — 보고서 목록 — 번호나 이름을 붙이면 그 한글 파일(긴급 · 기상 · 일일 · 풍수해)   예) 보고서 · 보고서 2 · 보고서 풍수해\n  /weather · 기상보고  — 기상상황보고 한글 파일(단기 · 중기 예보, 기온, 통보문, 특보)   예) 기상보고\n  /status · 상태  — 서버 판·시각   예) 상태\n  /help · 도움말  — 명령 목록   예) 도움말\n  같은 그림은 2분 동안 다시 만들지 않고 그대로 보낸다(기상청 호출을 아끼려고).\n  ⚠ 단톡방에서는 /gif 처럼 영문 명령을 쓴다 — 텔레그램은 단톡방에서 봇에게\n    영문 명령만 넘긴다(BotFather /setprivacy → Disable 로 바꾸면 한글도 된다).\n\n■ 안 될 때\n - 봇이 답이 없다 → [서버 명령어 설정] 맨 위가 '봇 꺼짐' 인지 본다: 토큰(6) · 1분 기다리기(7).\n - '허용되지 않았습니다' → 9.\n - [연결 확인] 실패 → 서버 주소 · Tailscale · [API 키] 탭의 '기상 서버 토큰'.\n - 서버 그림이 PC 와 다르다 → [지금 보내기].\n - 서버 프로그램 갱신(GitHub 에 올린 뒤) → 언레이드 터미널에서\n     bash /mnt/user/appdata/jaenan-weather/repo/deploy/unraid/deploy.sh\n",
+ "bot_token_cmd": "read -rs -p \"봇 토큰 붙여넣고 Enter: \" T; echo; printf '%s' \"$T\" | tr -cd 'A-Za-z0-9:_-' > /mnt/user/appdata/jaenan-weather/config/telegram_bot_token.txt; chmod 600 /mnt/user/appdata/jaenan-weather/config/telegram_bot_token.txt; unset T; echo 저장됨",
+ "bot_update_cmd": "bash /mnt/user/appdata/jaenan-weather/repo/deploy/unraid/deploy.sh",
+ "emergency": {
+  "defaults": {
+   "codes": [
+    "R"
+   ],
+   "image": true,
+   "compact": false,
+   "threshold": 5,
+   "alert_one_line": false,
+   "rain_mode": "days",
+   "rain_days": 2,
+   "rain_hours": 3,
+   "img_dpi": 220,
+   "img_fmt": "png",
+   "rain_img_which": "both",
+   "daw_compact": false,
+   "daw_compact_n": 3,
+   "per_sigun": 3,
+   "daw_max": 20,
+   "daw_src": "kma",
+   "forecast": true,
+   "interval": 10,
+   "fc_per": 5,
+   "fc_max": 50,
+   "fc_hours": 1,
+   "fc_xlsx": false,
+   "qpf": false,
+   "qpf_hwp": true,
+   "qpf_as_char": false,
+   "pic_source": "qpf_B",
+   "qpf_interval": 60,
+   "qpf_hours": 6,
+   "qpf_plus10": true,
+   "qpf_box": null,
+   "vsrt_box": null,
+   "hwp": true,
+   "save_image": false,
+   "table_as_char": false
+  },
+  "combo_defaults": {
+   "combo_unit": "sigun",
+   "combo_sigun_value": "max",
+   "combo_sub_n": 2,
+   "combo_per_sigun": 3,
+   "combo_daw_n": 15,
+   "combo_scope": "wet",
+   "combo_top_n": 8,
+   "combo_wet_mm": 1.0,
+   "combo_order": "rank",
+   "combo_rank_by": "total",
+   "combo_period": "today",
+   "combo_hours": 6,
+   "combo_days": 2,
+   "combo_since": "",
+   "combo_fc_hours": 6,
+   "combo_m15": true,
+   "combo_rep_always": true,
+   "combo_fc_n": 8,
+   "combo_theme": "light",
+   "combo_pages": 1
+  },
+  "gif_defaults": {
+   "gif_source": "vsrt",
+   "gif_interval": 30,
+   "gif_hours": 6,
+   "gif_crop": "gn",
+   "gif_unit": "emd",
+   "gif_rows": 10,
+   "gif_theme": "light",
+   "gif_sec": 1.0,
+   "gif_width": 720
+  },
+  "codes": [
+   [
+    "W",
+    "강풍"
+   ],
+   [
+    "R",
+    "호우"
+   ],
+   [
+    "C",
+    "한파"
+   ],
+   [
+    "D",
+    "건조"
+   ],
+   [
+    "O",
+    "해일"
+   ],
+   [
+    "N",
+    "지진해일"
+   ],
+   [
+    "V",
+    "풍랑"
+   ],
+   [
+    "T",
+    "태풍"
+   ],
+   [
+    "S",
+    "대설"
+   ],
+   [
+    "Y",
+    "황사"
+   ],
+   [
+    "H",
+    "폭염"
+   ],
+   [
+    "F",
+    "안개"
+   ],
+   [
+    "K",
+    "열대야"
+   ]
+  ],
+  "pic_sources": [
+   [
+    "qpf_B",
+    "QPF 융합(B)",
+    "레이더외삽+모델 융합, 10분 간격"
+   ],
+   [
+    "qpf_M",
+    "QPF 레이더외삽(M)",
+    "레이더 에코 이동, 10분 간격"
+   ],
+   [
+    "qpf_K",
+    "QPF 모델(K)",
+    "수치모델, 10분 간격"
+   ],
+   [
+    "vsrt",
+    "초단기예보 분포도",
+    "RN1 격자 — 예측표와 같은 산출물, 1시간 간격"
+   ]
+  ],
+  "samples": [
+   [
+    "샘플1  7.19 21:17  호우경보+주의보 (강수 최다)",
+    "202607192117"
+   ],
+   [
+    "샘플2  7.19 18:41  호우주의보 (저녁 호우)",
+    "202607191841"
+   ],
+   [
+    "샘플3  7.19 04:37  새벽 강수",
+    "202607190437"
+   ],
+   [
+    "샘플4  7.18 21:17  호우 (전일)",
+    "202607182117"
+   ],
+   [
+    "샘플5  7.26 21:00  강수 적음(구조 확인)",
+    "202607262100"
+   ],
+   [
+    "샘플6  8.17 00:50  거제 극한호우 (비가 옮겨 감)",
+    "202608170050"
+   ]
+  ],
+  "combo": {
+   "presets": [
+    [
+     "1장 · 시군별 3곳",
+     1,
+     {
+      "combo_unit": "sigun_daw",
+      "combo_per_sigun": 3,
+      "combo_rep_always": true,
+      "combo_scope": "all",
+      "combo_order": "rank",
+      "combo_rank_by": "total"
+     }
+    ],
+    [
+     "1장 · 다우지점 순위",
+     1,
+     {
+      "combo_unit": "daw",
+      "combo_daw_n": 0,
+      "combo_rank_by": "total"
+     }
+    ],
+    [
+     "2장 · 시군별 3곳",
+     2,
+     {
+      "combo_unit": "sigun_daw",
+      "combo_per_sigun": 3,
+      "combo_rep_always": true,
+      "combo_scope": "all",
+      "combo_order": "rank",
+      "combo_rank_by": "total"
+     }
+    ],
+    [
+     "2장 · 다우지점 순위",
+     2,
+     {
+      "combo_unit": "daw",
+      "combo_daw_n": 0,
+      "combo_rank_by": "total"
+     }
+    ]
+   ],
+   "rank_by": [
+    [
+     "total",
+     "지금까지"
+    ],
+    [
+     "total_fc",
+     "지금까지+앞으로"
+    ],
+    [
+     "h1",
+     "최근 1시간"
+    ]
+   ],
+   "cases": [
+    [
+     "시군별 · 전부 · 표준 순서",
+     "비 많은 시군부터 화면에 들어가는 만큼, 보이는 건 표준 순서"
+    ],
+    [
+     "시군별 · 상위 N개 시군 · 많은 순",
+     "많아야 N줄 — 나머지는 \"그 밖 N개 시군\" 한 줄"
+    ],
+    [
+     "시군별 · 비 온 시군만",
+     "비 온 시군만 들어가는 만큼"
+    ],
+    [
+     "시군별 다우지점 1~5곳 (+대표)",
+     "시군 묶음 × 지점 줄 — 18개 시군이 다 들어가면 남는 자리는 빈칸"
+    ],
+    [
+     "다우지점 순위 · 상위 N / 자동",
+     "순위표 — 자동이면 화면에 꽉 차게(2장이면 두 화면)"
+    ]
+   ]
+  },
+  "gif_sources": [
+   [
+    "vsrt",
+    "초단기예보 분포도"
+   ],
+   [
+    "qpf_B",
+    "QPF 융합"
+   ],
+   [
+    "qpf_M",
+    "QPF 레이더외삽"
+   ],
+   [
+    "qpf_K",
+    "QPF 모델"
+   ]
+  ],
+  "default_box": {
+   "qpf": [
+    415,
+    362,
+    581,
+    594
+   ],
+   "vsrt": [
+    430,
+    985,
+    660,
+    1155
+   ]
+  }
+ },
+ "watch": {
+  "defaults": {
+   "watch_on": false,
+   "watch_rain_on": true,
+   "watch_offset_min": 11,
+   "watch_probe_min": 1,
+   "watch_max_wait_min": 9,
+   "watch_threshold_mm": 20,
+   "watch_repeat_step_mm": 10,
+   "watch_hours": 6,
+   "watch_sound": true,
+   "watch_action": "popup",
+   "watch_wrn_on": true,
+   "watch_wrn_min": 1,
+   "watch_telegram_on": false,
+   "watch_telegram_photo": true,
+   "watch_kakao_on": false,
+   "watch_kakao_rooms": [],
+   "watch_kakao_photo": true
+  },
+  "actions": [
+   [
+    "popup",
+    "팝업으로 알리고 작성 여부를 묻기 (권장)"
+   ],
+   [
+    "auto",
+    "자동으로 긴급보고서 작성 (확인 없이)"
+   ],
+   [
+    "silent",
+    "알림만 표시하고 아무것도 하지 않기"
+   ]
+  ],
+  "dots": {
+   "none": "#c8ced4",
+   "green": "#2e9b3a",
+   "blue": "#2f79d7",
+   "yellow": "#e8b100",
+   "red": "#e03131",
+   "purple": "#8c41ae"
+  },
+  "rain_dots": [
+   [
+    50,
+    "purple"
+   ],
+   [
+    30,
+    "red"
+   ],
+   [
+    20,
+    "yellow"
+   ],
+   [
+    10,
+    "blue"
+   ],
+   [
+    0.1,
+    "green"
+   ]
+  ]
+ },
+ "gn": {
+  "order": [
+   "창원",
+   "진주",
+   "통영",
+   "사천",
+   "김해",
+   "밀양",
+   "거제",
+   "양산",
+   "의령",
+   "함안",
+   "창녕",
+   "고성",
+   "남해",
+   "하동",
+   "산청",
+   "함양",
+   "거창",
+   "합천"
+  ],
+  "no_split": [
+   "고성"
+  ]
+ },
+ "wiki": {
+  "exclude": [
+   ".git",
+   ".obsidian",
+   ".trash",
+   "__pycache__",
+   "_install",
+   "data",
+   "node_modules",
+   "raw",
+   "tools"
+  ],
+  "flood_sub": [
+   "이력",
+   "판례",
+   "대피",
+   "기준",
+   "체계",
+   "복구",
+   "운영"
+  ],
+  "ai_prompt": "이 프로젝트에 올린 파일은 '경상남도 재난업무 위키'입니다(재난안전 업무의 기준 · 절차 · 근거를 정리한 문서).\n\n1. 답하기 전에 '00_먼저읽기' 파일의 규칙(AGENTS)과 목차(index-대응)를 먼저 보고, 목차에서 맞는 쪽을 찾아 읽으세요.\n2. 위키에 적힌 내용만 근거로 답하세요. 위키에 없으면 '위키에 없음'이라고 하고, 확인할 곳(원문 · 담당 부서)을 알려 주세요.\n3. 형식: 결론 한 줄 → 근거(숫자 · 표) → 출처. 출처는 쪽 제목으로 적으세요. 예) (출처: [[산사태 위험지역]])\n4. 숫자 · 기준은 그 쪽의 기준일 · 판본을 함께 밝히세요. 쪽마다 다르면 둘 다 보여 주고 '확인 필요'라고 하세요.\n5. 지금 특보 · 강수량 같은 실시간 상황은 위키에 없습니다. 묻는 사람에게 현재 값을 달라고 하세요.\n6. 대피명령 · 비상단계 같은 결정은 법이 정한 권한자 몫입니다. 기준에 해당하는지만 말하고 권한자를 함께 알려 주세요.\n7. 위키 문서의 [[이름]] 은 다른 쪽으로 가는 링크입니다 — 같은 묶음 파일들 안에서 그 제목(📄 이름)을 찾아 읽으세요.\n",
+  "ai_groups": [
+   [
+    "01_공통",
+    [
+     "공통"
+    ]
+   ],
+   [
+    "02_대응_체계와운영",
+    [
+     "체계",
+     "운영",
+     "풍수해",
+     "대응 카드"
+    ]
+   ],
+   [
+    "03_대응_기준",
+    [
+     "기준"
+    ]
+   ],
+   [
+    "04_대응_대피",
+    [
+     "대피"
+    ]
+   ],
+   [
+    "05_대응_이력",
+    [
+     "이력"
+    ]
+   ],
+   [
+    "06_대응_판례",
+    [
+     "판례"
+    ]
+   ],
+   [
+    "07_대응_복구",
+    [
+     "복구"
+    ]
+   ],
+   [
+    "08_대응_풍수해기타",
+    [
+     "풍수해 기타"
+    ]
+   ],
+   [
+    "09_대응_사회재난",
+    [
+     "사회재난"
+    ]
+   ],
+   [
+    "10_도구와안전관리",
+    [
+     "도구",
+     "안전관리"
+    ]
+   ]
+  ],
+  "ai_first": [
+   "AGENTS.md",
+   "index-대응.md",
+   "index.md",
+   "LLM 위키 사용법.md"
+  ],
+  "ai_skip": [
+   "CLAUDE.md",
+   "log.md"
+  ]
+ }
+}

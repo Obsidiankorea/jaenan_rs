@@ -1,0 +1,1700 @@
+//! 경로 — 파이썬 `server/app.py` `처리` 의 do_GET · do_PUT · do_POST 와 같은 주소 · 같은 답 꼴.
+//!
+//! 모든 답에 `Cache-Control: no-store`. 감시 주소(`/watch` · `/api/watch`)는 보안 머리글을 더하고 질의 문자열을 로그에 남기지 않는다.
+
+use crate::App;
+use crate::queue::RunError;
+use axum::{
+    Extension, Router,
+    body::Bytes,
+    extract::{ConnectInfo, DefaultBodyLimit, Path, RawQuery, State},
+    http::{HeaderMap, HeaderValue, Method, StatusCode, header},
+    response::{IntoResponse, Response},
+    routing::{any, get},
+};
+use jaenan_core::source::{DataSource, Track};
+use serde_json::{Map, Value, json};
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+type S = State<Arc<App>>;
+
+pub fn router(app: Arc<App>) -> Router {
+    Router::new()
+        .route("/", get(health))
+        .route("/health", get(health))
+        .route("/api/jobs", get(jobs_list))
+        .route("/api/settings", any(settings))
+        .route("/api/data-source", any(data_source))
+        .route("/api/data-source/check", any(data_source_check))
+        .route("/api/run/{job}", any(run))
+        .route("/api/progress", get(progress))
+        .route("/api/phrases/meeting", get(phrases))
+        .route("/api/river", get(river))
+        .route("/api/requests", any(requests))
+        .route("/api/kma/{*path}", get(kma_relay))
+        .route("/files/{name}", get(file))
+        .route("/api/logos", any(logos))
+        .route("/api/logos/img", get(logo_img))
+        .route("/api/logos/selected", any(logo_select))
+        .route("/api/bot", get(bot_status))
+        .route("/api/bot/update", any(bot_update))
+        .route(
+            "/api/wiki",
+            any(wiki_root).layer(DefaultBodyLimit::max(crate::wiki::MAX_ZIP + 1024)),
+        )
+        .route("/api/wiki/zip", get(wiki_zip))
+        .route("/api/wiki/note", any(wiki_note))
+        .route("/api/wiki/admin/{what}", any(wiki_admin))
+        .route("/api/wiki/ai", any(wiki_ai))
+        .route("/watch", get(watch_page))
+        .route("/watch/app.js", get(watch_page))
+        .route("/watch/style.css", get(watch_page))
+        .route("/api/watch/{*rest}", any(watch_api))
+        .route("/ui/{*path}", get(webui))
+        .fallback(|| async {
+            send(
+                StatusCode::NOT_FOUND,
+                json!({"ok": false, "error": "없는 주소"}),
+            )
+        })
+        .layer(DefaultBodyLimit::max(4 * 1024 * 1024))
+        .layer(axum::middleware::from_fn(no_store))
+        .with_state(app)
+}
+
+async fn no_store(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let path = req.uri().path().to_string();
+    let method = req.method().clone();
+    let mut r = next.run(req).await;
+    let h = r.headers_mut();
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if path.starts_with("/watch") || path.starts_with("/api/watch") {
+        h.insert("Referrer-Policy", HeaderValue::from_static("no-referrer"));
+        h.insert(
+            "X-Content-Type-Options",
+            HeaderValue::from_static("nosniff"),
+        );
+        h.insert(
+            "Content-Security-Policy",
+            HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"),
+        );
+    } else {
+        tracing::debug!("[http] {method} {path} {}", r.status().as_u16()); // 질의(토큰)는 찍지 않는다
+    }
+    r
+}
+
+pub fn send(code: StatusCode, v: Value) -> Response {
+    let body = serde_json::to_vec_pretty(&v).unwrap_or_default();
+    (
+        code,
+        [(header::CONTENT_TYPE, "application/json; charset=utf-8")],
+        body,
+    )
+        .into_response()
+}
+
+fn bytes(code: StatusCode, ctype: &str, b: Vec<u8>) -> Response {
+    (
+        code,
+        [(
+            header::CONTENT_TYPE,
+            HeaderValue::from_str(ctype)
+                .unwrap_or(HeaderValue::from_static("application/octet-stream")),
+        )],
+        b,
+    )
+        .into_response()
+}
+
+/// 질의 — 같은 이름이 여럿이면 마지막(파이썬 `parse_qs(...)[-1]`)
+pub fn query(raw: &Option<String>) -> HashMap<String, String> {
+    form_urlencoded::parse(raw.as_deref().unwrap_or("").as_bytes())
+        .into_owned()
+        .collect()
+}
+
+fn unauthorized() -> Response {
+    send(
+        StatusCode::UNAUTHORIZED,
+        json!({"ok": false, "error": "토큰이 없거나 틀렸습니다"}),
+    )
+}
+
+fn ok_token(app: &App, h: &HeaderMap, q: &HashMap<String, String>) -> bool {
+    crate::auth::allowed(&app.conf.token(), h, q.get("token").map(String::as_str))
+}
+
+fn header_only(app: &App, h: &HeaderMap) -> bool {
+    crate::auth::allowed(&app.conf.token(), h, None)
+}
+
+fn peer(ci: &Option<Extension<ConnectInfo<SocketAddr>>>) -> String {
+    ci.as_ref()
+        .map(|c| c.0.0.ip().to_string())
+        .unwrap_or_default()
+}
+
+/// 본문 JSON — 길이 · 꼴 검사(파이썬: 길이 0 이거나 너무 크면 400/413)
+#[allow(clippy::result_large_err)] // 답 하나를 바로 돌려준다
+fn body_json(b: &Bytes, max: usize) -> Result<Value, Response> {
+    if b.len() > max {
+        return Err(send(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            json!({"ok": false, "error": "본문이 너무 큽니다"}),
+        ));
+    }
+    if b.is_empty() {
+        return Err(send(
+            StatusCode::BAD_REQUEST,
+            json!({"ok": false, "error": "본문이 없거나 너무 큽니다"}),
+        ));
+    }
+    serde_json::from_slice(b).map_err(|e| {
+        send(
+            StatusCode::BAD_REQUEST,
+            json!({"ok": false, "error": e.to_string().chars().take(200).collect::<String>()}),
+        )
+    })
+}
+
+// ── 경로 ────────────────────────────────────────────────────────────
+
+async fn health(State(app): S) -> Response {
+    let now = chrono::Local::now();
+    let b = app.bot.status(&app);
+    let bot = json!({"on": b["on"], "username": b["username"], "receiver_mode": b["receiver_mode"], "relay_ready": b["relay_ready"]});
+    send(
+        StatusCode::OK,
+        json!({
+            "ok": true, "version": app.conf.version, "time": now.format("%Y-%m-%d %H:%M:%S").to_string(),
+            "tz": now.format("%Z").to_string(), "token_set": !app.conf.token().is_empty(),
+            "busy": app.queue.busy.load(std::sync::atomic::Ordering::SeqCst), "rhwp": "v0.9.1", "engine": "rust",
+            "bot": bot,
+            "data_source": app.net.source_json(),
+            "parallel": app.queue.parallel_json(),
+        }),
+    )
+}
+
+/// `GET·PUT /api/data-source` — 자료 받는 곳(`auto` · `server` · `kma`) 보기 · 바꾸기(토큰). 본문 `{"mode": "server"}`.
+/// 지도 서버 주소 · 열쇠는 `api_keys.txt`(읽기 전용으로 붙인다) — 여기서는 고르기만 바꾼다
+async fn data_source(
+    State(app): S,
+    method: Method,
+    headers: HeaderMap,
+    RawQuery(raw): RawQuery,
+    body: Bytes,
+) -> Response {
+    if !ok_token(&app, &headers, &query(&raw)) {
+        return unauthorized();
+    }
+    let modes = jaenan_core::source::DataSource::ALL
+        .iter()
+        .map(|m| json!({"v": m.as_str(), "label": m.label()}))
+        .collect::<Vec<_>>();
+    if method == Method::GET {
+        let mut v = app.net.source_json();
+        v["ok"] = true.into();
+        v["modes"] = modes.into();
+        v["parallel"] = app.queue.parallel_json();
+        return send(StatusCode::OK, v);
+    }
+    if method != Method::PUT && method != Method::POST {
+        return send(
+            StatusCode::METHOD_NOT_ALLOWED,
+            json!({"ok": false, "error": "GET · PUT 만"}),
+        );
+    }
+    // 본문 {"mode": "auto|server|kma"} · {"parallel": 1~6} — 하나 또는 둘 다
+    let got: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    let mode = match got.get("mode") {
+        None | Some(Value::Null) => None,
+        Some(x) => match x.as_str().and_then(jaenan_core::source::DataSource::parse) {
+            Some(m) => Some(m),
+            None => {
+                return send(
+                    StatusCode::BAD_REQUEST,
+                    json!({"ok": false, "error": "mode 는 auto · server · kma 중 하나"}),
+                );
+            }
+        },
+    };
+    let par = match got.get("parallel") {
+        None | Some(Value::Null) => None,
+        Some(x) => match jaenan_core::parallel::parse(x) {
+            Some(n) => Some(n),
+            None => {
+                return send(
+                    StatusCode::BAD_REQUEST,
+                    json!({"ok": false, "error": "parallel 은 1~6"}),
+                );
+            }
+        },
+    };
+    if mode.is_none() && par.is_none() {
+        return send(
+            StatusCode::BAD_REQUEST,
+            json!({"ok": false, "error": "mode(auto · server · kma) 또는 parallel(1~6)"}),
+        );
+    }
+    let a2 = app.clone();
+    let r = tokio::task::spawn_blocking(move || -> Result<Vec<String>, String> {
+        let mut warn = vec![];
+        if let Some(m) = mode {
+            let (now, _) = a2.net.set_mode(m)?;
+            a2.queue.clear_cache(); // 받는 곳이 바뀌었으니 만들어 둔 것은 다시
+            if now != m {
+                warn.push(format!(
+                    "자료 받는 곳은 환경변수 {}={} 이 이깁니다",
+                    jaenan_core::source::ENV_KEY,
+                    now.as_str()
+                ));
+            }
+        }
+        if let Some(n) = par {
+            let p = a2.queue.set_parallel(n)?;
+            if p["from"] == "env" {
+                warn.push(format!(
+                    "동시에 만들기는 환경변수 {} 가 이깁니다",
+                    jaenan_core::parallel::ENV_KEY
+                ));
+            } else if p["effective"].as_u64() < Some(n as u64) {
+                warn.push(format!(
+                    "메모리 한도로 동시에 {}개까지만 만듭니다",
+                    p["effective"]
+                ));
+            }
+        }
+        Ok(warn)
+    })
+    .await;
+    match r {
+        Ok(Ok(warn)) => {
+            let mut v = app.net.source_json();
+            v["ok"] = true.into();
+            if let Some(m) = mode {
+                v["saved"] = m.as_str().into();
+            }
+            v["modes"] = modes.into();
+            v["parallel"] = app.queue.parallel_json();
+            if !warn.is_empty() {
+                v["warn"] = warn.join(" · ").into();
+            }
+            send(StatusCode::OK, v)
+        }
+        Ok(Err(e)) => send(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"ok": false, "error": e}),
+        ),
+        Err(_) => send(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"ok": false, "error": "저장 중 멈춤"}),
+        ),
+    }
+}
+
+/// `POST /api/data-source/check` — [연결 확인]: 지도 서버(닿나 · 열쇠 받나) · 기상청(이 서버 키) 둘 다(토큰)
+async fn data_source_check(State(app): S, headers: HeaderMap, RawQuery(raw): RawQuery) -> Response {
+    if !ok_token(&app, &headers, &query(&raw)) {
+        return unauthorized();
+    }
+    let mut v = jaenan_core::source::check(&*app.net).await;
+    v["ok"] = true.into();
+    send(StatusCode::OK, v)
+}
+
+async fn bot_status(State(app): S, headers: HeaderMap, RawQuery(raw): RawQuery) -> Response {
+    if !ok_token(&app, &headers, &query(&raw)) {
+        return unauthorized();
+    }
+    let p = crate::telegram::prefs(&app);
+    let mut v = app.bot.status(&app);
+    v["ok"] = true.into();
+    v["seen"] = crate::telegram::seen(&app);
+    v["help"] =
+        crate::telegram::help_text(&p, crate::telegram::receiver_mode(&app) == "relay").into();
+    v["prefs"] = p;
+    send(StatusCode::OK, v)
+}
+
+/// `POST /api/bot/update` — Hermes 가 넘긴 Update(relay). 주소 토큰은 받지 않는다(헤더만)
+async fn bot_update(State(app): S, method: Method, headers: HeaderMap, body: Bytes) -> Response {
+    if method != Method::POST {
+        return send(
+            StatusCode::METHOD_NOT_ALLOWED,
+            json!({"ok": false, "error": "POST 만"}),
+        );
+    }
+    if !header_only(&app, &headers) {
+        return unauthorized();
+    }
+    if crate::telegram::receiver_mode(&app) != "relay" {
+        return send(
+            StatusCode::CONFLICT,
+            json!({"ok": false, "error": "relay 수신 모드가 아닙니다"}),
+        );
+    }
+    if crate::telegram::token().is_empty() {
+        return send(
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({"ok": false, "error": "봇 토큰이 없습니다"}),
+        );
+    }
+    if body.len() > 64 * 1024 {
+        return send(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            json!({"ok": false, "error": "본문이 너무 큽니다"}),
+        );
+    }
+    let bad = || {
+        send(
+            StatusCode::BAD_REQUEST,
+            json!({"ok": false, "error": "Telegram Update JSON 형식이 틀렸습니다"}),
+        )
+    };
+    if body.is_empty() || headers.contains_key(header::TRANSFER_ENCODING) {
+        return bad();
+    }
+    let Ok(u) = serde_json::from_slice::<Value>(&body) else {
+        return bad();
+    };
+    if crate::telegram::check_update(&u).is_err() {
+        return bad();
+    }
+    match app.bot.relay(&app, &u).await {
+        Ok(mut r) => {
+            r["ok"] = true.into();
+            send(StatusCode::OK, r)
+        }
+        Err(_) => send(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"ok": false, "error": "RuntimeError"}),
+        ), // 본문 · 토큰 · 주소를 싣지 않는다
+    }
+}
+
+async fn jobs_list(State(app): S, headers: HeaderMap, RawQuery(raw): RawQuery) -> Response {
+    if !ok_token(&app, &headers, &query(&raw)) {
+        return unauthorized();
+    }
+    let m: Map<String, Value> = crate::jobs::JOBS
+        .iter()
+        .map(|(k, d, a)| (k.to_string(), json!({"설명": d, "인자": a})))
+        .collect();
+    send(StatusCode::OK, Value::Object(m))
+}
+
+async fn settings(
+    State(app): S,
+    method: Method,
+    headers: HeaderMap,
+    RawQuery(raw): RawQuery,
+    ci: Option<Extension<ConnectInfo<SocketAddr>>>,
+    body: Bytes,
+) -> Response {
+    if !ok_token(&app, &headers, &query(&raw)) {
+        return unauthorized();
+    }
+    if method == Method::GET {
+        let mut v = crate::store::read_settings(&app.conf);
+        v["ok"] = true.into();
+        v["version"] = app.conf.version.clone().into();
+        return send(StatusCode::OK, v);
+    }
+    if method != Method::PUT && method != Method::POST {
+        return send(
+            StatusCode::METHOD_NOT_ALLOWED,
+            json!({"ok": false, "error": "GET · PUT 만"}),
+        );
+    }
+    if body.is_empty() || body.len() > crate::store::MAX_SETTINGS {
+        return send(
+            StatusCode::BAD_REQUEST,
+            json!({"ok": false, "error": "본문이 없거나 너무 큽니다"}),
+        );
+    }
+    let got: Value = match serde_json::from_slice(&body) {
+        Ok(v) => v,
+        Err(e) => {
+            return send(
+                StatusCode::BAD_REQUEST,
+                json!({"ok": false, "error": e.to_string().chars().take(200).collect::<String>()}),
+            );
+        }
+    };
+    let from = got
+        .get("from")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .unwrap_or_else(|| peer(&ci));
+    let c = app.conf.clone();
+    let r =
+        tokio::task::spawn_blocking(move || crate::store::write_settings(&c, &got, &from)).await;
+    match r {
+        Ok(Ok(saved)) => {
+            app.queue.clear_cache(); // 설정이 바뀌었으니 만들어 둔 그림은 다시
+            tracing::info!("[서버] 설정 받음 {saved} ← {}", peer(&ci));
+            send(
+                StatusCode::OK,
+                json!({"ok": true, "saved": saved, "version": app.conf.version}),
+            )
+        }
+        Ok(Err(e)) => send(
+            StatusCode::BAD_REQUEST,
+            json!({"ok": false, "error": e.chars().take(200).collect::<String>()}),
+        ),
+        Err(_) => send(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"ok": false, "error": "저장 중 멈춤"}),
+        ),
+    }
+}
+
+async fn run(
+    State(app): S,
+    Path(job): Path<String>,
+    method: Method,
+    headers: HeaderMap,
+    RawQuery(raw): RawQuery,
+    body: Bytes,
+) -> Response {
+    let q = query(&raw);
+    if !ok_token(&app, &headers, &q) {
+        return unauthorized();
+    }
+    let mut args: Map<String, Value> = Map::new();
+    if method == Method::POST && !body.is_empty() {
+        if body.len() > 64 * 1024 {
+            return send(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                json!({"ok": false, "error": "본문이 너무 큽니다"}),
+            );
+        }
+        match serde_json::from_slice::<Value>(&body) {
+            Ok(Value::Object(o)) => {
+                args.extend(o.into_iter().filter(|(k, _)| k != "token" && k != "image"))
+            }
+            Ok(_) => {
+                return send(
+                    StatusCode::BAD_REQUEST,
+                    json!({"ok": false, "error": "본문은 JSON 객체여야 합니다"}),
+                );
+            }
+            Err(e) => {
+                return send(
+                    StatusCode::BAD_REQUEST,
+                    json!({"ok": false, "error": e.to_string().chars().take(200).collect::<String>()}),
+                );
+            }
+        }
+    } else if method != Method::GET && method != Method::POST {
+        return send(
+            StatusCode::METHOD_NOT_ALLOWED,
+            json!({"ok": false, "error": "GET · POST 만"}),
+        );
+    }
+    for (k, v) in &q {
+        args.insert(k.clone(), Value::String(v.clone())); // 같은 이름이면 주소 인자가 이긴다
+    }
+    if !crate::jobs::known(&job) {
+        return send(
+            StatusCode::NOT_FOUND,
+            json!({"ok": false, "error": format!("없는 작업: {job}"), "jobs": crate::jobs::JOBS.iter().map(|j| j.0).collect::<Vec<_>>()}),
+        );
+    }
+    let image = q.get("image").is_some_and(|v| !v.is_empty());
+    match app.queue.make(&job, args).await {
+        Err(RunError::Waiting(st)) => send(
+            StatusCode::OK,
+            json!({"ok": false, "waiting": true, "job": job, "status": st}),
+        ),
+        Err(RunError::NotPorted(what)) => send(
+            StatusCode::NOT_IMPLEMENTED,
+            json!({"ok": false, "ported": false, "job": job, "error": format!("아직 Rust 서버에 없는 기능 — {what}")}),
+        ),
+        Err(RunError::Failed(e)) => send(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"ok": false, "error": app.mask(&e)}),
+        ),
+        Ok(mut r) => {
+            let names: Vec<String> = r["names"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(String::from))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if image && let Some(n) = names.first() {
+                return file_response(&app, n).await;
+            }
+            r["files"] = json!(
+                names
+                    .iter()
+                    .map(|n| format!("/files/{}", pct(n)))
+                    .collect::<Vec<_>>()
+            );
+            let ok = r["ok"].as_bool().unwrap_or(false);
+            send(
+                if ok {
+                    StatusCode::OK
+                } else {
+                    StatusCode::BAD_GATEWAY
+                },
+                r,
+            )
+        }
+    }
+}
+
+/// 주소 조각 인코딩(파이썬 `quote` — `/` 는 그대로)
+fn pct(s: &str) -> String {
+    s.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-_.~/".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
+async fn progress(State(app): S, headers: HeaderMap, RawQuery(raw): RawQuery) -> Response {
+    if !ok_token(&app, &headers, &query(&raw)) {
+        return unauthorized();
+    }
+    let all = app.queue.progress();
+    let mut v = all
+        .first()
+        .cloned()
+        .unwrap_or_else(|| json!({"running": false}));
+    v["jobs"] = Value::Array(all);
+    v["ok"] = true.into();
+    send(StatusCode::OK, v)
+}
+
+async fn phrases(State(app): S, headers: HeaderMap, RawQuery(raw): RawQuery) -> Response {
+    if !ok_token(&app, &headers, &query(&raw)) {
+        return unauthorized();
+    }
+    match crate::jobs::phrases(&app.conf.root) {
+        Ok(mut v) => {
+            if let Some(o) = v.as_object_mut() {
+                o.insert("ok".into(), true.into());
+            }
+            send(StatusCode::OK, v)
+        }
+        Err(e) => send(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"ok": false, "error": e}),
+        ),
+    }
+}
+
+async fn river(State(app): S, headers: HeaderMap, RawQuery(raw): RawQuery) -> Response {
+    let q = query(&raw);
+    if !ok_token(&app, &headers, &q) {
+        return unauthorized();
+    }
+    let mut names: Vec<String> = q
+        .get("names")
+        .map(|s| {
+            s.split(',')
+                .map(|n| n.trim().chars().take(20).collect::<String>())
+                .filter(|n| !n.is_empty())
+                .take(20)
+                .collect()
+        })
+        .unwrap_or_default();
+    if names.is_empty() {
+        names = crate::river::MEETING
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+    }
+    match crate::river::levels(&app.net, &names).await {
+        Some(rows) => send(StatusCode::OK, json!({"ok": true, "rows": rows})),
+        None => send(
+            StatusCode::BAD_GATEWAY,
+            json!({"ok": false, "rows": null, "error": "지도 서버 · 홍수통제소 모두 못 받음"}),
+        ),
+    }
+}
+
+async fn requests(
+    State(app): S,
+    method: Method,
+    headers: HeaderMap,
+    RawQuery(raw): RawQuery,
+    ci: Option<Extension<ConnectInfo<SocketAddr>>>,
+    body: Bytes,
+) -> Response {
+    if method == Method::GET {
+        if !ok_token(&app, &headers, &query(&raw)) {
+            return unauthorized();
+        }
+        return send(
+            StatusCode::OK,
+            json!({"ok": true, "items": crate::store::requests(&app.conf)}),
+        );
+    }
+    if method != Method::POST {
+        return send(
+            StatusCode::METHOD_NOT_ALLOWED,
+            json!({"ok": false, "error": "GET · POST 만"}),
+        );
+    }
+    if !header_only(&app, &headers) {
+        return unauthorized();
+    }
+    if body.is_empty() || body.len() > 16 * 1024 {
+        return send(
+            StatusCode::BAD_REQUEST,
+            json!({"ok": false, "error": "본문이 없거나 너무 큽니다"}),
+        );
+    }
+    let got: Value = match body_json(&body, 16 * 1024) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    match crate::store::post_request(&app.conf, &got, &peer(&ci)) {
+        Ok(item) => {
+            tracing::info!(
+                "[서버] 기능개선요청 {} ← {}",
+                item["id"].as_str().unwrap_or(""),
+                peer(&ci)
+            );
+            send(StatusCode::OK, json!({"ok": true, "item": item}))
+        }
+        Err(e) => send(StatusCode::BAD_REQUEST, json!({"ok": false, "error": e})),
+    }
+}
+
+/// `GET /api/kma/api/typ0[123]/…` — PC 런처가 기상청에 못 닿을 때 서버 키로 대신 묻는다(보낸 authKey 는 버린다). 답은 기상청 바이트 그대로
+async fn kma_relay(
+    State(app): S,
+    Path(path): Path<String>,
+    headers: HeaderMap,
+    RawQuery(raw): RawQuery,
+) -> Response {
+    if !ok_token(&app, &headers, &query(&raw)) {
+        return unauthorized();
+    }
+    let p = path.trim_start_matches('/');
+    let ok_path = ["api/typ01/", "api/typ02/", "api/typ03/"]
+        .iter()
+        .any(|s| p.starts_with(s))
+        && p.len() > 10
+        && !p.contains("..")
+        && p.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_./-".contains(&b));
+    if !ok_path {
+        return send(
+            StatusCode::BAD_REQUEST,
+            json!({"ok": false, "error": "기상청 api/typ01~03 길만"}),
+        );
+    }
+    let mut q: Vec<(String, String)> =
+        form_urlencoded::parse(raw.as_deref().unwrap_or("").as_bytes())
+            .into_owned()
+            .filter(|(k, _)| !k.eq_ignore_ascii_case("authkey") && k != "token")
+            .collect();
+    // 지도 서버가 제 키로 대신(파이썬 판은 이 중계도 kma_guard 를 거쳤다) — 성공이든 '기상청 실패'든 그 답을, 못 닿으면 기상청에 직접
+    let pass = |r: reqwest::Response| async move {
+        let st = StatusCode::from_u16(r.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+        let ct = r
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("application/octet-stream")
+            .to_string();
+        match r.bytes().await {
+            Ok(b) => bytes(st, &ct, b.to_vec()),
+            Err(_) => send(
+                StatusCode::GATEWAY_TIMEOUT,
+                json!({"ok": false, "error": "기상청 응답 없음 — 읽기 실패"}),
+            ),
+        }
+    };
+    // 자료 받는 곳 — 보고서와 같은 고르기(`source`): 기상청 직접만이면 지도 서버를 건너뛰고, 서버만이면 기상청에 직접 묻지 않는다
+    let (mode, _) = app.net.mode();
+    let it = jaenan_core::source::item(p);
+    if mode != DataSource::KmaOnly && app.net.has_gn() && !app.net.health.down() {
+        let mut gq: Vec<(String, String)> = vec![("path".into(), format!("/{p}"))];
+        gq.extend(q.iter().cloned());
+        if let Ok(r) = app
+            .net
+            .gn_get("/api/kma/pass")
+            .query(&gq)
+            .timeout(std::time::Duration::from_secs(95))
+            .send()
+            .await
+            && (r.status().as_u16() == 200 || r.headers().contains_key("X-GN-Kma-Fail"))
+        {
+            app.net.health.note(Track::Server, &it, true, "");
+            return pass(r).await;
+        }
+        app.net
+            .health
+            .note(Track::Server, &it, false, "중계 — 지도 서버 안 됨");
+    }
+    if mode == DataSource::ServerOnly {
+        return send(
+            StatusCode::BAD_GATEWAY,
+            json!({"ok": false, "error": format!("{it} — 지도 서버 안 됨 · '서버만'이라 기상청에 직접 묻지 않습니다")}),
+        );
+    }
+    q.push(("authKey".into(), app.net.org_key().to_string()));
+    let mut last = None;
+    for n in 0..2 {
+        if n == 1 {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+        match app
+            .net
+            .client
+            .get(format!("https://apihub-pub.kma.go.kr/{p}"))
+            .query(&q)
+            .timeout(std::time::Duration::from_secs(30))
+            .send()
+            .await
+        {
+            Ok(r) if n == 0 && matches!(r.status().as_u16(), 502..=504) => continue, // 504 는 다시 물으면 대개 바로 온다
+            Ok(r) => return pass(r).await,
+            Err(e) => {
+                last = Some(if e.is_timeout() {
+                    "Timeout"
+                } else {
+                    "ConnectionError"
+                })
+            }
+        }
+    }
+    send(
+        StatusCode::GATEWAY_TIMEOUT,
+        json!({"ok": false, "error": format!("기상청 응답 없음 — {}", last.unwrap_or("Timeout"))}),
+    )
+}
+
+pub fn mime(name: &str) -> &'static str {
+    let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    match ext.as_str() {
+        "png" => "image/png",
+        "gif" => "image/gif",
+        "jpg" | "jpeg" => "image/jpeg",
+        "svg" => "image/svg+xml",
+        "webp" => "image/webp",
+        "html" | "htm" => "text/html; charset=utf-8",
+        "txt" | "md" => "text/plain; charset=utf-8",
+        "js" | "mjs" => "application/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "json" => "application/json; charset=utf-8",
+        "hwp" => "application/x-hwp",
+        "hwpx" => "application/hwp+zip",
+        "pdf" => "application/pdf",
+        "zip" => "application/zip",
+        "woff2" => "font/woff2",
+        "ico" => "image/x-icon",
+        _ => "application/octet-stream",
+    }
+}
+
+async fn file_response(app: &App, name: &str) -> Response {
+    let n = crate::queue::safe_file(name);
+    match tokio::fs::read(app.conf.output.join(&n)).await {
+        Ok(b) => bytes(StatusCode::OK, mime(&n), b),
+        Err(_) => send(
+            StatusCode::NOT_FOUND,
+            json!({"ok": false, "error": "파일 없음"}),
+        ),
+    }
+}
+
+async fn file(
+    State(app): S,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+    RawQuery(raw): RawQuery,
+) -> Response {
+    if !ok_token(&app, &headers, &query(&raw)) {
+        return unauthorized();
+    }
+    file_response(&app, &name).await
+}
+
+async fn logos(
+    State(app): S,
+    method: Method,
+    headers: HeaderMap,
+    RawQuery(raw): RawQuery,
+    body: Bytes,
+) -> Response {
+    let q = query(&raw);
+    if !ok_token(&app, &headers, &q) {
+        return unauthorized();
+    }
+    if method == Method::GET {
+        let l = crate::logos::list(&app.conf);
+        let sel = Some(crate::logos::chosen(&app.conf))
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| crate::logos::DEFAULT.into());
+        return send(
+            StatusCode::OK,
+            json!({"ok": true, "logos": l.iter().map(|x| json!({"name": x.name, "user": x.user})).collect::<Vec<_>>(), "selected": sel, "default": crate::logos::DEFAULT}),
+        );
+    }
+    if body.is_empty() || body.len() > crate::logos::MAX_BYTES {
+        return send(
+            StatusCode::BAD_REQUEST,
+            json!({"ok": false, "error": if body.is_empty() { "본문이 없습니다" } else { "그림은 2MB 이하로 올려 주세요" }}),
+        );
+    }
+    let c = app.conf.clone();
+    let name = q.get("name").cloned().unwrap_or_else(|| "로고".into());
+    match tokio::task::spawn_blocking(move || crate::logos::add(&c, &body, &name)).await {
+        Ok(Ok(n)) => send(StatusCode::OK, json!({"ok": true, "name": n})),
+        Ok(Err(e)) => send(StatusCode::BAD_REQUEST, json!({"ok": false, "error": e})),
+        Err(_) => send(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"ok": false, "error": "그림 처리 중 멈춤"}),
+        ),
+    }
+}
+
+async fn logo_img(State(app): S, headers: HeaderMap, RawQuery(raw): RawQuery) -> Response {
+    let q = query(&raw);
+    if !ok_token(&app, &headers, &q) {
+        return unauthorized();
+    }
+    let name = q.get("name").cloned().unwrap_or_default();
+    match crate::logos::list(&app.conf)
+        .into_iter()
+        .find(|x| x.name == name)
+    {
+        Some(l) => match tokio::fs::read(&l.path).await {
+            Ok(b) => bytes(StatusCode::OK, "image/png", b),
+            Err(_) => send(
+                StatusCode::NOT_FOUND,
+                json!({"ok": false, "error": "없는 로고"}),
+            ),
+        },
+        None => send(
+            StatusCode::NOT_FOUND,
+            json!({"ok": false, "error": "없는 로고"}),
+        ),
+    }
+}
+
+async fn logo_select(
+    State(app): S,
+    method: Method,
+    headers: HeaderMap,
+    RawQuery(raw): RawQuery,
+    body: Bytes,
+) -> Response {
+    if !ok_token(&app, &headers, &query(&raw)) {
+        return unauthorized();
+    }
+    if method != Method::PUT && method != Method::POST {
+        return send(
+            StatusCode::NOT_FOUND,
+            json!({"ok": false, "error": "없는 주소"}),
+        );
+    }
+    let got = match body_json(&body, crate::logos::MAX_BYTES) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(o) = got.as_object() else {
+        return send(
+            StatusCode::BAD_REQUEST,
+            json!({"ok": false, "error": "본문은 {\"name\": …} JSON 객체여야 합니다"}),
+        );
+    };
+    let name = o.get("name").map(crate::jobs::as_text).unwrap_or_default();
+    match crate::logos::choose(&app.conf, &name) {
+        Ok(()) => {
+            app.queue.clear_cache(); // 로고가 바뀌었으니 만들어 둔 보고서는 다시
+            let sel = Some(crate::logos::chosen(&app.conf))
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| crate::logos::DEFAULT.into());
+            send(StatusCode::OK, json!({"ok": true, "selected": sel}))
+        }
+        Err(e) => send(StatusCode::BAD_REQUEST, json!({"ok": false, "error": e})),
+    }
+}
+
+/// 감시 화면 셋(`server/static` — `GN_STATIC`)
+async fn watch_page(State(app): S, uri: axum::http::Uri) -> Response {
+    let (name, ctype) = match uri.path() {
+        "/watch/app.js" => ("watch.js", "application/javascript; charset=utf-8"),
+        "/watch/style.css" => ("watch.css", "text/css; charset=utf-8"),
+        _ => ("watch.html", "text/html; charset=utf-8"),
+    };
+    match tokio::fs::read(app.conf.static_dir.join(name)).await {
+        Ok(b) => bytes(StatusCode::OK, ctype, b),
+        Err(_) => send(
+            StatusCode::NOT_FOUND,
+            json!({"ok": false, "error": "화면 파일 없음"}),
+        ),
+    }
+}
+
+/// 감시 API(watch_web.handle) — 헤더 토큰만 · 다른 사이트 요청 막기 · JSON 16KB
+async fn watch_api(
+    State(app): S,
+    method: Method,
+    uri: axum::http::Uri,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let path = uri.path().trim_end_matches('/');
+    if !header_only(&app, &headers) {
+        return send(
+            StatusCode::UNAUTHORIZED,
+            json!({"ok": false, "error": "서버 토큰을 확인하세요"}),
+        );
+    }
+    let host = headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let cross = headers
+        .get(header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|o| {
+            o.split_once("://")
+                .map(|(_, r)| r)
+                .unwrap_or(o)
+                .split('/')
+                .next()
+                != Some(host)
+        })
+        || headers
+            .get("sec-fetch-site")
+            .is_some_and(|v| v == "cross-site");
+    if cross {
+        return send(
+            StatusCode::FORBIDDEN,
+            json!({"ok": false, "error": "다른 사이트에서 요청할 수 없습니다"}),
+        );
+    }
+    let w = &app.watch;
+    if method == Method::GET {
+        match path {
+            "/api/watch/config" => {
+                return match w.store.read() {
+                    Ok(c) => send(StatusCode::OK, json!({"ok": true, "config": c})),
+                    Err(e) => send(StatusCode::BAD_REQUEST, json!({"ok": false, "error": e})),
+                };
+            }
+            "/api/watch/status" => {
+                let c = match w.store.read() {
+                    Ok(c) => c,
+                    Err(e) => {
+                        return send(StatusCode::BAD_REQUEST, json!({"ok": false, "error": e}));
+                    }
+                };
+                let mode = c["source_mode"].as_str().unwrap_or("auto").to_string();
+                let mut v = w.status();
+                v["ok"] = true.into();
+                v["config"] = Value::Object(c);
+                v["allowed_chats"] = json!(crate::telegram::allowed_chats(&app));
+                v["source"] = match mode.as_str() {
+                    "auto" => "GN 자료 우선 · 실패/오래된 자료면 기상청 직접조회",
+                    "direct" => "기상청 직접조회",
+                    _ => "GN 자료만",
+                }
+                .into();
+                v["source_mode"] = mode.into();
+                return send(StatusCode::OK, v);
+            }
+            "/api/watch/check" | "/api/watch/test" => {
+                return send(
+                    StatusCode::METHOD_NOT_ALLOWED,
+                    json!({"ok": false, "error": "POST 전용"}),
+                );
+            }
+            _ => {}
+        }
+    }
+    if ![
+        "/api/watch/config",
+        "/api/watch/check",
+        "/api/watch/test",
+        "/api/watch/status",
+    ]
+    .contains(&path)
+    {
+        return send(
+            StatusCode::NOT_FOUND,
+            json!({"ok": false, "error": "없는 감시 주소"}),
+        );
+    }
+    if !((path == "/api/watch/config" && method == Method::PUT)
+        || ((path == "/api/watch/check" || path == "/api/watch/test") && method == Method::POST))
+    {
+        return send(
+            StatusCode::METHOD_NOT_ALLOWED,
+            json!({"ok": false, "error": "요청 방식을 확인하세요"}),
+        );
+    }
+    if body.len() > 16 * 1024 {
+        return send(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            json!({"ok": false, "error": "본문이 너무 큽니다"}),
+        );
+    }
+    let bad = |e: &str| {
+        send(
+            StatusCode::BAD_REQUEST,
+            json!({"ok": false, "error": e.chars().take(160).collect::<String>()}),
+        )
+    };
+    if body.is_empty() || headers.contains_key(header::TRANSFER_ENCODING) {
+        return bad("JSON 본문이 필요합니다");
+    }
+    if headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.split(';').next().unwrap_or("").trim())
+        != Some("application/json")
+    {
+        return bad("application/json 본문이 필요합니다");
+    }
+    let Ok(data) = serde_json::from_slice::<Value>(&body) else {
+        return bad("JSON 형식이 틀렸습니다");
+    };
+    if path == "/api/watch/config" {
+        if let Err(e) = crate::watch::validate(&data) {
+            return bad(&e);
+        }
+        let allowed = crate::telegram::allowed_chats(&app);
+        if data
+            .get("recipients")
+            .and_then(Value::as_array)
+            .is_some_and(|r| {
+                r.iter()
+                    .any(|c| !c.as_i64().is_some_and(|c| allowed.contains(&c)))
+            })
+        {
+            return bad("기존 봇 설정에서 허용한 대화방만 선택하세요");
+        }
+        return match w.store.update(&data) {
+            Ok(c) => {
+                w.wake();
+                send(StatusCode::OK, json!({"ok": true, "config": c}))
+            }
+            Err(e) => bad(&e),
+        };
+    }
+    if data != json!({}) {
+        return bad("빈 JSON 객체를 보내세요");
+    }
+    if path == "/api/watch/check" {
+        return match w.request_check() {
+            Ok(()) => send(StatusCode::ACCEPTED, json!({"ok": true, "queued": true})),
+            Err(e) => bad(&e),
+        };
+    }
+    match w.test_send(&app).await {
+        Ok(r) => {
+            let ok = r["ok"] == true;
+            send(
+                if ok {
+                    StatusCode::OK
+                } else {
+                    StatusCode::BAD_GATEWAY
+                },
+                r,
+            )
+        }
+        Err(e) => bad(&e),
+    }
+}
+
+// ── 위키 ────────────────────────────────────────────────────────────
+
+/// `GET /api/wiki` 판 · `POST /api/wiki` 올리기(올리기 열쇠로만)
+async fn wiki_root(
+    State(app): S,
+    method: Method,
+    headers: HeaderMap,
+    RawQuery(raw): RawQuery,
+    ci: Option<Extension<ConnectInfo<SocketAddr>>>,
+    body: Bytes,
+) -> Response {
+    if method == Method::POST {
+        let key = app.wiki.upload_key();
+        let h = headers
+            .get(header::AUTHORIZATION)
+            .map(|v| v.as_bytes())
+            .unwrap_or(b"");
+        if key.is_empty() || !crate::auth::same(h, format!("Bearer {key}").as_bytes()) {
+            return send(
+                StatusCode::UNAUTHORIZED,
+                json!({"ok": false, "error": "올리기 열쇠가 없거나 틀렸습니다(서버 /config/wiki_upload_token.txt)"}),
+            );
+        }
+        if body.is_empty()
+            || body.len() > crate::wiki::MAX_ZIP
+            || headers.contains_key(header::TRANSFER_ENCODING)
+        {
+            return send(
+                StatusCode::BAD_REQUEST,
+                json!({"ok": false, "error": "묶음이 없거나 너무 큽니다(30MB 까지)"}),
+            );
+        }
+        let (w, from) = (app.wiki.clone(), peer(&ci));
+        return match tokio::task::spawn_blocking(move || w.upload(&body, &from)).await {
+            Ok(Ok(mut d)) => {
+                tracing::info!(
+                    "[서버] 위키 {} {} · 글 {}개 ← {}",
+                    if d["same"] == true {
+                        "같은 내용"
+                    } else {
+                        "새 판"
+                    },
+                    d["ver"],
+                    d["files"],
+                    peer(&ci)
+                );
+                d["ok"] = true.into();
+                send(StatusCode::OK, d)
+            }
+            Ok(Err(e)) => send(
+                StatusCode::BAD_REQUEST,
+                json!({"ok": false, "error": e.chars().take(200).collect::<String>()}),
+            ),
+            Err(_) => send(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                json!({"ok": false, "error": "RuntimeError"}),
+            ),
+        };
+    }
+    if !ok_token(&app, &headers, &query(&raw)) {
+        return unauthorized();
+    }
+    match app.wiki.current() {
+        Some(mut d) => {
+            d.insert("ok".into(), true.into());
+            send(StatusCode::OK, Value::Object(d))
+        }
+        None => send(
+            StatusCode::NOT_FOUND,
+            json!({"ok": false, "error": "아직 올린 위키가 없습니다"}),
+        ),
+    }
+}
+
+async fn wiki_zip(State(app): S, headers: HeaderMap, RawQuery(raw): RawQuery) -> Response {
+    if !ok_token(&app, &headers, &query(&raw)) {
+        return unauthorized();
+    }
+    let Some(p) = app.wiki.current().and_then(|d| {
+        d.get("ver")
+            .and_then(Value::as_str)
+            .and_then(|v| app.wiki.zip_path(v))
+    }) else {
+        return send(
+            StatusCode::NOT_FOUND,
+            json!({"ok": false, "error": "아직 올린 위키가 없습니다"}),
+        );
+    };
+    match tokio::fs::read(p).await {
+        Ok(b) => bytes(StatusCode::OK, "application/zip", b),
+        Err(_) => send(
+            StatusCode::NOT_FOUND,
+            json!({"ok": false, "error": "아직 올린 위키가 없습니다"}),
+        ),
+    }
+}
+
+/// `GET /api/wiki/note?path=` 글 하나 · `POST` 고치기 요청(헤더 토큰)
+async fn wiki_note(
+    State(app): S,
+    method: Method,
+    headers: HeaderMap,
+    RawQuery(raw): RawQuery,
+    ci: Option<Extension<ConnectInfo<SocketAddr>>>,
+    body: Bytes,
+) -> Response {
+    let q = query(&raw);
+    if method == Method::GET {
+        if !ok_token(&app, &headers, &q) {
+            return unauthorized();
+        }
+        return match app
+            .wiki
+            .read_note(q.get("path").map(String::as_str).unwrap_or(""))
+        {
+            Ok(mut v) => {
+                v["ok"] = true.into();
+                send(StatusCode::OK, v)
+            }
+            Err(e) => send(
+                StatusCode::BAD_REQUEST,
+                json!({"ok": false, "error": e.chars().take(200).collect::<String>()}),
+            ),
+        };
+    }
+    if method != Method::POST {
+        return send(
+            StatusCode::METHOD_NOT_ALLOWED,
+            json!({"ok": false, "error": "GET · POST 만"}),
+        );
+    }
+    if !header_only(&app, &headers) {
+        return unauthorized();
+    }
+    if body.is_empty()
+        || body.len() > 4 * 1024 * 1024
+        || headers.contains_key(header::TRANSFER_ENCODING)
+    {
+        return send(
+            StatusCode::BAD_REQUEST,
+            json!({"ok": false, "error": "본문이 없거나 너무 큽니다"}),
+        );
+    }
+    let got = match body_json(&body, 4 * 1024 * 1024) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let (w, from) = (app.wiki.clone(), peer(&ci));
+    match tokio::task::spawn_blocking(move || w.write_note(&got, &from)).await {
+        Ok(Ok(mut d)) => {
+            d["ok"] = true.into();
+            send(StatusCode::OK, d)
+        }
+        Ok(Err(crate::wiki::NoteError::Conflict(text, sha))) => send(
+            StatusCode::CONFLICT,
+            json!({"ok": false, "error": "그 사이 다른 곳에서 고쳤습니다", "conflict": true, "text": text, "sha": sha}),
+        ),
+        Ok(Err(crate::wiki::NoteError::Bad(e))) => send(
+            StatusCode::BAD_REQUEST,
+            json!({"ok": false, "error": e.chars().take(200).collect::<String>()}),
+        ),
+        Err(_) => send(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"ok": false, "error": "RuntimeError"}),
+        ),
+    }
+}
+
+/// `POST /api/wiki/admin/login {login, pw}` · `/passwd {login, old, new}`
+async fn wiki_admin(
+    State(app): S,
+    Path(what): Path<String>,
+    method: Method,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if method != Method::POST || !(what == "login" || what == "passwd") {
+        return send(
+            StatusCode::NOT_FOUND,
+            json!({"ok": false, "error": "없는 주소"}),
+        );
+    }
+    if !header_only(&app, &headers) {
+        return unauthorized();
+    }
+    if body.is_empty() || body.len() > 4096 || headers.contains_key(header::TRANSFER_ENCODING) {
+        return send(
+            StatusCode::BAD_REQUEST,
+            json!({"ok": false, "error": "본문이 없거나 너무 큽니다"}),
+        );
+    }
+    let b = match body_json(&body, 4096) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let s = |k: &str| b.get(k).map(crate::jobs::as_text).unwrap_or_default();
+    let (login, pw, old, new) = (s("login"), s("pw"), s("old"), s("new"));
+    let w = app.wiki.clone();
+    let wl = what.clone();
+    let r = tokio::task::spawn_blocking(move || {
+        if wl == "login" {
+            w.login(&login, &pw)
+        } else {
+            w.change_password(&login, &old, &new)
+                .map_err(|e| (false, e))
+        }
+    })
+    .await;
+    match r {
+        Ok(Ok(mut d)) => {
+            tracing::info!("[위키] 관리자 {what} {}", d["login"].as_str().unwrap_or(""));
+            d["ok"] = true.into();
+            send(StatusCode::OK, d)
+        }
+        Ok(Err((true, e))) => send(
+            StatusCode::TOO_MANY_REQUESTS,
+            json!({"ok": false, "error": e}),
+        ),
+        Ok(Err((false, e))) => send(
+            StatusCode::BAD_REQUEST,
+            json!({"ok": false, "error": e.chars().take(200).collect::<String>()}),
+        ),
+        Err(_) => send(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"ok": false, "error": "RuntimeError"}),
+        ),
+    }
+}
+
+/// `GET /api/wiki/ai[?id=]` 쓸 수 있나 · 작업 상태, `POST {request, path, who}` → {ok, id}
+async fn wiki_ai(
+    State(app): S,
+    method: Method,
+    headers: HeaderMap,
+    RawQuery(raw): RawQuery,
+    body: Bytes,
+) -> Response {
+    if !header_only(&app, &headers) {
+        return unauthorized();
+    }
+    if method == Method::GET {
+        let q = query(&raw);
+        return match q.get("id").filter(|s| !s.is_empty()) {
+            None => send(StatusCode::OK, crate::wiki_ai::ready(&app)),
+            Some(id) => match crate::wiki_ai::status(&app, id) {
+                Ok(mut v) => {
+                    v["ok"] = true.into();
+                    send(StatusCode::OK, v)
+                }
+                Err(e) => send(StatusCode::NOT_FOUND, json!({"ok": false, "error": e})),
+            },
+        };
+    }
+    if method != Method::POST {
+        return send(
+            StatusCode::METHOD_NOT_ALLOWED,
+            json!({"ok": false, "error": "GET · POST 만"}),
+        );
+    }
+    if body.is_empty() || body.len() > 32 * 1024 || headers.contains_key(header::TRANSFER_ENCODING)
+    {
+        return send(
+            StatusCode::BAD_REQUEST,
+            json!({"ok": false, "error": "본문이 없거나 너무 큽니다"}),
+        );
+    }
+    let b = match body_json(&body, 32 * 1024) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let s = |k: &str| b.get(k).map(crate::jobs::as_text).unwrap_or_default();
+    let who: String = s("who").chars().take(20).collect();
+    match crate::wiki_ai::start(&app, &s("request"), &s("path"), &who) {
+        Ok(id) => {
+            tracing::info!("[위키] AI 편집 {id}");
+            send(StatusCode::OK, json!({"ok": true, "id": id}))
+        }
+        Err(e) => send(
+            StatusCode::BAD_REQUEST,
+            json!({"ok": false, "error": e.chars().take(300).collect::<String>()}),
+        ),
+    }
+}
+
+/// `/ui/…` — PC 화면 파일(`webui/static` — `GN_WEBUI`). 폴더 밖으로 못 나간다
+async fn webui(State(app): S, Path(path): Path<String>) -> Response {
+    let rel = std::path::Path::new(&path);
+    if rel
+        .components()
+        .any(|c| !matches!(c, std::path::Component::Normal(_)))
+    {
+        return send(
+            StatusCode::NOT_FOUND,
+            json!({"ok": false, "error": "없는 주소"}),
+        );
+    }
+    match tokio::fs::read(app.conf.webui_dir.join(rel)).await {
+        Ok(b) => bytes(StatusCode::OK, mime(&path), b),
+        Err(_) => send(
+            StatusCode::NOT_FOUND,
+            json!({"ok": false, "error": "없는 주소"}),
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn query_last_wins() {
+        let q = query(&Some("a=1&a=2&b=%ED%95%9C".into()));
+        assert_eq!(q["a"], "2");
+        assert_eq!(q["b"], "한");
+    }
+
+    #[test]
+    fn pct_keeps_slash() {
+        assert_eq!(pct("20261207_a b/한.png"), "20261207_a%20b/%ED%95%9C.png");
+    }
+}
+
+#[cfg(test)]
+mod serve_tests {
+    //! 루프백으로 띄워 부른다 — 바깥 서비스는 부르지 않는다(지도 서버도 루프백 가짜)
+    use super::*;
+
+    async fn start(tag: &str, keys: crate::keys::Keys) -> (String, Arc<App>) {
+        let c = crate::store::tests::conf(tag);
+        std::fs::write(&c.token_file, "test-token-123\n").unwrap();
+        let app = App::new(c, keys, tokio::runtime::Handle::current());
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        let r = router(app.clone());
+        tokio::spawn(async move {
+            axum::serve(l, r.into_make_service_with_connect_info::<SocketAddr>())
+                .await
+                .unwrap()
+        });
+        (format!("http://{addr}"), app)
+    }
+
+    async fn get(url: &str, token: bool) -> (u16, Value) {
+        let mut rb = reqwest::Client::new().get(url);
+        if token {
+            rb = rb.bearer_auth("test-token-123");
+        }
+        let r = rb.send().await.unwrap();
+        let st = r.status().as_u16();
+        (
+            st,
+            serde_json::from_slice(&r.bytes().await.unwrap()).unwrap_or(Value::Null),
+        )
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn health_auth_and_not_ported() {
+        let (base, _app) = start("srv", crate::keys::Keys::default()).await;
+        let (st, h) = get(&format!("{base}/health"), false).await;
+        assert_eq!(st, 200);
+        assert_eq!(h["token_set"], true);
+        assert_eq!(h["busy"], 0);
+        assert_eq!(get(&format!("{base}/api/jobs"), false).await.0, 401);
+        assert_eq!(
+            get(&format!("{base}/api/jobs?token=wrong"), false).await.0,
+            401
+        );
+        let (st, j) = get(&format!("{base}/api/jobs?token=test-token-123"), false).await;
+        assert_eq!(st, 200);
+        assert!(j["weather"]["설명"].is_string());
+        let (st, r) = get(&format!("{base}/api/run/gif?sample=209901010000"), true).await;
+        assert_eq!(st, 500, "{r}"); // 그 시각 저장본 없음
+        assert!(r["error"].as_str().unwrap_or("").contains("저장본"));
+        assert_eq!(get(&format!("{base}/api/run/nope"), true).await.0, 404);
+        assert_eq!(get(&format!("{base}/api/wiki"), true).await.0, 404); // 아직 올린 위키 없음
+        let (st, a) = get(&format!("{base}/api/wiki/ai"), true).await;
+        assert_eq!(st, 200);
+        assert!(a["ok"].is_boolean());
+        let (st, w) = get(&format!("{base}/api/watch/status"), true).await;
+        assert_eq!(st, 200, "{w}");
+        assert_eq!(w["config"]["enabled"], false);
+        assert_eq!(
+            get(
+                &format!("{base}/api/watch/status?token=test-token-123"),
+                false
+            )
+            .await
+            .0,
+            401
+        );
+        let (st, p) = get(&format!("{base}/api/progress"), true).await;
+        assert_eq!(
+            (st, p["running"].clone(), p["ok"].clone()),
+            (200, json!(false), json!(true))
+        );
+        assert_eq!(
+            get(&format!("{base}/files/../../etc/passwd"), true).await.0,
+            404
+        );
+        assert_eq!(get(&format!("{base}/nothing"), true).await.0, 404);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn settings_put_get() {
+        let (base, _app) = start("srvset", crate::keys::Keys::default()).await;
+        let c = reqwest::Client::new();
+        let r = c
+            .put(format!("{base}/api/settings"))
+            .bearer_auth("test-token-123")
+            .body(r#"{"launcher": {"alert_compact": true}}"#)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status().as_u16(), 200);
+        let r = c
+            .put(format!("{base}/api/settings"))
+            .bearer_auth("test-token-123")
+            .body("[1]")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status().as_u16(), 400);
+        let (st, s) = get(&format!("{base}/api/settings"), true).await;
+        assert_eq!(st, 200);
+        assert_eq!(s["launcher"]["alert_compact"], true);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn data_source_put_get_and_check() {
+        // 가짜 지도 서버 — 열쇠가 맞으면 특보 원자료, 틀리면 401
+        let fake = Router::new().route(
+            "/api/alerts/raw",
+            axum::routing::get(|h: HeaderMap| async move {
+                if h.get("x-gn-key").map(|v| v.as_bytes()) != Some(b"gk") {
+                    return send(StatusCode::UNAUTHORIZED, json!({}));
+                }
+                (StatusCode::OK, "RAW").into_response()
+            }),
+        );
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let gn = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, fake).await.unwrap() });
+        let (base, app) = start(
+            "srvds",
+            crate::keys::Keys::from_pairs(&[("GN_URL", &gn), ("GN_API_KEY", "gk")]),
+        )
+        .await;
+        let (_, h) = get(&format!("{base}/health"), false).await;
+        assert_eq!(h["data_source"]["mode"], "auto");
+        assert_eq!(h["data_source"]["server"]["ready"], true);
+        assert!(h["data_source"]["server"].get("key").is_none()); // 열쇠 값은 싣지 않는다
+        assert_eq!(get(&format!("{base}/api/data-source"), false).await.0, 401);
+        let c = reqwest::Client::new();
+        let put = |body: &'static str| {
+            c.put(format!("{base}/api/data-source"))
+                .bearer_auth("test-token-123")
+                .body(body)
+                .send()
+        };
+        assert_eq!(
+            put(r#"{"mode": "x"}"#).await.unwrap().status().as_u16(),
+            400
+        );
+        let r = put(r#"{"mode": "server"}"#).await.unwrap();
+        assert_eq!(r.status().as_u16(), 200);
+        assert_eq!(app.net.mode().0, DataSource::ServerOnly);
+        let saved = crate::store::read_json(&app.conf.launcher_prefs);
+        assert_eq!(
+            (saved["data_source"].as_str(), saved["kma_first"].as_str()),
+            (Some("server"), Some("server"))
+        );
+        // PC 가 특보 옵션을 보내도 서버의 자료 받는 곳은 남는다
+        let r = c
+            .put(format!("{base}/api/settings"))
+            .bearer_auth("test-token-123")
+            .body(r#"{"launcher": {"alert_compact": true, "data_source": "kma"}}"#)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status().as_u16(), 200);
+        assert_eq!(
+            crate::store::read_json(&app.conf.launcher_prefs)["data_source"],
+            "server"
+        );
+        let (st, d) = get(&format!("{base}/api/data-source"), true).await;
+        assert_eq!((st, d["mode"].as_str()), (200, Some("server")));
+        assert_eq!(d["modes"].as_array().map(Vec::len), Some(3));
+        // 연결 확인 — 서버는 열쇠 받음, 기상청은 이 서버에 키가 없다(바깥에는 부르지 않는다)
+        let r = c
+            .post(format!("{base}/api/data-source/check"))
+            .bearer_auth("test-token-123")
+            .send()
+            .await
+            .unwrap();
+        let v: Value = serde_json::from_slice(&r.bytes().await.unwrap()).unwrap();
+        assert_eq!(v["server"]["ok"], true, "{v}");
+        assert_eq!(v["kma"]["ok"], false);
+        assert!(v["kma"]["msg"].as_str().unwrap().contains("ORG_API_KEY"));
+        // 서버만 — 중계도 기상청에 직접 묻지 않는다(가짜 지도 서버에는 pass 길이 없다)
+        let (st, e) = get(
+            &format!("{base}/api/kma/api/typ01/url/fct_afs_dl.php?reg="),
+            true,
+        )
+        .await;
+        assert_eq!(st, 502, "{e}");
+        assert!(e["error"].as_str().unwrap().contains("서버만"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn river_from_fake_monitor() {
+        // 가짜 지도 서버 — 열쇠가 맞을 때만 답한다
+        let fake = Router::new().route(
+            "/api/river",
+            axum::routing::get(|h: HeaderMap| async move {
+                if h.get("x-gn-key").map(|v| v.as_bytes()) != Some(b"gk") {
+                    return send(StatusCode::FORBIDDEN, json!({}));
+                }
+                let t = chrono::Local::now().format("%Y%m%d%H%M").to_string();
+                send(StatusCode::OK, json!({"rows": [{"kind": "wl", "name": "창녕군(적포교)", "v": 2.5, "t": t, "thr": [1, 2, 3, 4]}]}))
+            }),
+        );
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let gn = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, fake).await.unwrap() });
+        let (base, _app) = start(
+            "srvriver",
+            crate::keys::Keys::from_pairs(&[("GN_URL", &gn), ("GN_API_KEY", "gk")]),
+        )
+        .await;
+        let (st, r) = get(&format!("{base}/api/river?names=적포교"), true).await;
+        assert_eq!(st, 200, "{r}");
+        assert_eq!(r["rows"][0]["st"], "주의");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn kma_relay_goes_through_monitor() {
+        let fake = Router::new().route(
+            "/api/kma/pass",
+            axum::routing::get(|q: RawQuery| async move {
+                let q = q.0.unwrap_or_default();
+                assert!(
+                    !q.to_lowercase().contains("authkey") && !q.contains("token"),
+                    "{q}"
+                );
+                (
+                    [(header::CONTENT_TYPE, "text/plain;charset=EUC-KR")],
+                    format!("PASSED {q}"),
+                )
+            }),
+        );
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let gn = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, fake).await.unwrap() });
+        let (base, _app) = start(
+            "srvkma",
+            crate::keys::Keys::from_pairs(&[("GN_URL", &gn), ("GN_API_KEY", "gk")]),
+        )
+        .await;
+        let r = reqwest::Client::new()
+            .get(format!(
+                "{base}/api/kma/api/typ01/url/x.php?a=1&authKey=zz&token=test-token-123"
+            ))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            r.headers()[header::CONTENT_TYPE],
+            "text/plain;charset=EUC-KR"
+        );
+        let t = r.text().await.unwrap();
+        assert!(
+            t.starts_with("PASSED path=%2Fapi%2Ftyp01%2Furl%2Fx.php&a=1"),
+            "{t}"
+        );
+        assert_eq!(
+            get(&format!("{base}/api/kma/etc/passwd"), true).await.0,
+            400
+        );
+    }
+}

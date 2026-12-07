@@ -1,0 +1,422 @@
+//! 기상청 자료 받기 — `jaenan_core` 가 만든 주소(끝이 `authKey=`)를 진짜로 받는다.
+//!
+//! **어디서 받나는 `jaenan_core::source`**(보고서 서버와 같은 한 곳) — 설정 › 자료 받는 곳(`main_prefs.json` 의 `data_source`):
+//! - `auto`(서버 먼저, 기본) — 지도 서버(`GN_URL` · `GN_API_KEY`) → 안 되면 2분 동안 기상청 직접(이 PC `ORG_API_KEY`)
+//! - `server`(서버만) — 기상청에 직접 묻지 않는다. 지도 서버에 길이 없는 자료(날씨누리 통보문 PDF 등)는 이름을 대며 실패
+//! - `kma`(기상청 직접만) — 지도 서버를 부르지 않는다. 옛 설정 `kma_first: "kma"`('API 직접')는 이것으로 읽는다
+//!
+//! 서버 갈래는 지도 서버에 바로 간다. 지도 서버 열쇠가 없고 기상 서버 토큰(`WEATHER_SERVER_TOKEN`)만 있으면 보고서 서버 중계
+//! (`{기상 서버}/api/kma{경로}` — 서버가 지도 서버 · 제 키로 대신)로 간다 — 행망 PC 는 기상청에 직접 못 닿는다.
+//! 기상청 직접은 30초 기다리고, 끊기거나 502~504 면 1초 뒤 한 번 더. 작업 하나 안에서 같은 자료가 6번 넘게 실패하고 성공보다 많으면 더 묻지 않는다([`JobFetch`]).
+
+use crate::{home, server};
+use jaenan_core::source::{self, DataSource, Health, NetErr, Resp};
+use std::collections::HashMap;
+use std::sync::LazyLock;
+use std::time::Duration;
+
+const CAP_S: u64 = 30;
+const RELAY_S: u64 = 40; // 서버가 기상청을 기다리며 한 번 더 묻는 시간까지
+const BREAK_N: u32 = 6;
+
+/// 갈래 상태(이 PC 하나) — 서버 갈래 쉬는 때 · 마지막 갈래. 설정 › 자료 받는 곳이 보인다
+pub static HEALTH: LazyLock<Health> = LazyLock::new(Health::default);
+
+/// 같이 도는 보고서들이 나눠 쓰는 받기 — 같은 주소는 한 번만 부르고 2분 동안 다시 쓴다(128MB 까지)
+pub static SHARED: LazyLock<source::SharedCache> = LazyLock::new(|| source::SharedCache::new(Duration::from_secs(120), 128 << 20));
+
+fn slots(env: &str, d: usize) -> tokio::sync::Semaphore {
+    tokio::sync::Semaphore::new(std::env::var(env).ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(d).max(1))
+}
+/// 기상청 직접 동시 호출 자리(`KMA_CONCURRENCY`, 기본 3 — 같은 키 동시 요청은 기상청이 버거워한다) · 지도 서버 동시 부름(`GN_CONCURRENCY`, 기본 4)
+static KMA_SLOTS: LazyLock<tokio::sync::Semaphore> = LazyLock::new(|| slots("KMA_CONCURRENCY", 3));
+static GN_SLOTS: LazyLock<tokio::sync::Semaphore> = LazyLock::new(|| slots("GN_CONCURRENCY", 4));
+
+/// 지금 고른 곳(설정 파일)
+pub fn mode() -> DataSource {
+    DataSource::from_prefs(&home::prefs())
+}
+
+/// 이 PC 의 두 갈래 — 지도 서버 주소 · 열쇠(없으면 기상 서버 중계) · 기상청 키
+pub struct AppNet {
+    pub gn_url: String,
+    pub gn_key: String,
+    pub org_key: String,
+    relay_token: String,
+}
+
+impl AppNet {
+    /// api_keys.txt 에서 — `GN_URL`(없으면 기본 `https://gisang.day`) · `GN_API_KEY` · `ORG_API_KEY` · `WEATHER_SERVER_TOKEN`
+    pub fn load() -> Self {
+        Self::with(&home::key("GN_URL"), &home::key("GN_API_KEY"))
+    }
+
+    /// 지도 서버 주소 · 열쇠만 바꿔서(저장 전 [연결 확인])
+    pub fn with(gn_url: &str, gn_key: &str) -> Self {
+        let url = gn_url.trim().trim_end_matches('/');
+        AppNet {
+            gn_url: if url.is_empty() { DEFAULT_GN.into() } else { url.into() },
+            gn_key: gn_key.trim().into(),
+            org_key: home::key("ORG_API_KEY").trim().into(),
+            relay_token: home::key("WEATHER_SERVER_TOKEN").trim().into(),
+        }
+    }
+
+    fn direct_gn(&self) -> bool {
+        !self.gn_key.is_empty()
+    }
+}
+
+/// 지도 서버 바깥 주소(대시보드)
+pub const DEFAULT_GN: &str = "https://gisang.day";
+
+fn net_err(e: &reqwest::Error) -> NetErr {
+    if e.is_timeout() && !e.is_connect() {
+        NetErr::Timeout
+    } else if e.is_connect() {
+        NetErr::Connect
+    } else {
+        NetErr::Other("요청 실패".into())
+    }
+}
+
+/// 보내기 — 앱 공용 연결(시스템 프록시). 시험에서는 프록시 없이(다른 시험이 HTTP_PROXY 를 죽은 자리로 바꿔 둔다 — bangjae.rs)
+fn client(secs: u64) -> reqwest::Client {
+    if cfg!(test) {
+        return reqwest::Client::builder().timeout(Duration::from_secs(secs)).no_proxy().build().expect("http client");
+    }
+    server::client(secs)
+}
+
+impl source::Transport for AppNet {
+    fn server_ready(&self) -> bool {
+        self.direct_gn() || !self.relay_token.is_empty()
+    }
+
+    async fn server(&self, path: &str, query: &[(String, String)], timeout: Duration) -> Result<Resp, NetErr> {
+        let rb = if self.direct_gn() {
+            client(timeout.as_secs().max(1) + 5).get(format!("{}{path}", self.gn_url)).query(query).header("X-GN-Key", &self.gn_key)
+        } else if path == "/api/kma/pass" && !self.relay_token.is_empty() {
+            // 보고서 서버 중계 — 그 서버가 지도 서버 · 제 키로 대신 받는다
+            let p = query.iter().find(|(k, _)| k == "path").map(|(_, v)| v.clone()).unwrap_or_default();
+            let q: Vec<_> = query.iter().filter(|(k, _)| k != "path").cloned().collect();
+            client(RELAY_S).get(format!("{}/api/kma{p}", home::server_url())).query(&q).bearer_auth(&self.relay_token)
+        } else {
+            return Err(NetErr::Other("중계로는 없는 길".into()));
+        };
+        let wait = if self.direct_gn() { timeout } else { Duration::from_secs(RELAY_S) };
+        let _slot = GN_SLOTS.acquire().await;
+        let r = rb.timeout(wait).send().await.map_err(|e| net_err(&e))?;
+        let status = r.status().as_u16();
+        // 보고서 서버 중계의 4xx 는 기상청 답 그대로(서버는 닿았다) — 기상청 실패로 쓴다
+        let h = r.headers();
+        let kma_fail = status >= 400 && (h.contains_key("X-GN-Kma-Fail") || h.contains_key("X-GN-Upstream-Fail") || (!self.direct_gn() && status < 500 && status != 401 && status != 403));
+        let anal = h.get("x-anal").and_then(|v| v.to_str().ok()).map(String::from);
+        let body = r.bytes().await.map_err(|_| NetErr::Other("답을 못 읽음".into()))?;
+        Ok(Resp { status, kma_fail, anal, body: body.to_vec() })
+    }
+
+    async fn kma(&self, url: &str, slow: bool) -> Result<Vec<u8>, String> {
+        let url = fill_keys(url)?; // 조위 · 브이월드 키 — 없으면 부르지 않는다(지도 서버 길은 키를 보내지 않는다)
+        let mut u = reqwest::Url::parse(&url).map_err(|e| format!("주소가 잘못됨: {e}"))?;
+        if u.query_pairs().any(|(a, _)| a.eq_ignore_ascii_case("authkey")) {
+            if self.org_key.is_empty() {
+                return Err("기상청 키(ORG_API_KEY)가 없습니다".into());
+            }
+            let q: Vec<(String, String)> =
+                u.query_pairs().map(|(a, b)| if a.eq_ignore_ascii_case("authkey") { (a.into_owned(), self.org_key.clone()) } else { (a.into_owned(), b.into_owned()) }).collect();
+            u.query_pairs_mut().clear().extend_pairs(&q);
+        }
+        let mut last = String::new();
+        for n in 0..if slow { 1 } else { 2 } {
+            if n == 1 {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+            let _slot = KMA_SLOTS.acquire().await;
+            match client(CAP_S).get(u.clone()).header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)").send().await {
+                Err(e) if e.is_connect() && !e.is_timeout() => return Err("기상청에 닿지 않음".into()),
+                Err(e) => last = if e.is_timeout() { "응답 없음(시간 초과)".into() } else { "연결 실패".into() },
+                Ok(r) => {
+                    let st = r.status().as_u16();
+                    if matches!(st, 502..=504) {
+                        last = format!("HTTP {st}");
+                        continue;
+                    }
+                    let b = r.bytes().await.map_err(|_| "기상청 답을 못 읽음".to_string())?;
+                    return if st >= 400 { Err(format!("HTTP {st}")) } else { Ok(b.to_vec()) };
+                }
+            }
+        }
+        Err(last)
+    }
+}
+
+/// 기상청이 아닌 주소 — 기상 서버면 토큰을, 지도 서버면 열쇠를 붙이고, 그 밖(조위 · 브이월드)은 그냥 받는다
+async fn other(u: &reqwest::Url) -> Result<Vec<u8>, String> {
+    let srv = home::server_url();
+    let mut rb = server::client(30).get(u.as_str()).header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+    if u.as_str().starts_with(srv.trim_end_matches('/')) {
+        let t = home::key("WEATHER_SERVER_TOKEN");
+        if !t.is_empty() {
+            rb = rb.bearer_auth(t.trim());
+        }
+    } else {
+        let n = AppNet::load();
+        if n.direct_gn() && u.as_str().starts_with(&n.gn_url) {
+            rb = rb.header("X-GN-Key", &n.gn_key);
+        }
+    }
+    let r = rb.send().await.map_err(|e| format!("닿지 않음: {e}"))?;
+    let st = r.status().as_u16();
+    let b = r.bytes().await.map_err(|_| "답을 못 읽음".to_string())?;
+    if st >= 400 { Err(format!("HTTP {st}")) } else { Ok(b.to_vec()) }
+}
+
+/// 주소 안 `{DATA_GO_KR_KEY}` · `{VWORLD_KEY}` 자리를 키로(퍼센트 인코딩) — 보고서 코드는 키를 모른다(조위 · 산사태 바탕 지도)
+fn fill_keys(url: &str) -> Result<String, String> {
+    let mut out = url.to_string();
+    for (name, what) in [("DATA_GO_KR_KEY", "공공데이터포털(조위)"), ("VWORLD_KEY", "브이월드(지도)")] {
+        let slot = format!("{{{name}}}");
+        if out.contains(&slot) {
+            let k = home::key(name);
+            if k.is_empty() {
+                return Err(format!("{what} 키가 없습니다 — api_keys.txt 에 {name}"));
+            }
+            let enc: String = k.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+            out = out.replace(&slot, &enc);
+        }
+    }
+    Ok(out)
+}
+
+/// 주소 하나(끝이 `authKey=`) → 바이트 — 고르기가 다스리는 주소면 자료 받는 곳대로(`source::fetch`)
+pub async fn get(url: &str) -> Result<Vec<u8>, String> {
+    get_with_anal(url).await.0
+}
+
+/// [`get`] + 지도 서버 답의 x-anal(산사태 그림)
+pub async fn get_with_anal(url: &str) -> (Result<Vec<u8>, String>, Option<String>) {
+    if !source::governed(url) {
+        let u = match fill_keys(url).and_then(|u| reqwest::Url::parse(&u).map_err(|e| format!("주소가 잘못됨: {e}"))) {
+            Ok(u) => u,
+            Err(e) => return (Err(e), None),
+        };
+        return (other(&u).await, None); // 기상 서버 /api/river 등
+    }
+    let got = source::fetch(&AppNet::load(), mode(), &HEALTH, url, false).await;
+    if let Some(fb) = &got.fell_back {
+        eprintln!("[자료 받는 곳] {}: {fb}", source::item(url));
+    }
+    (got.r, got.anal)
+}
+
+/// 날씨누리 특보 지도 — 자료 받는 곳대로(`source::nuri_maps`). `direct` = 날씨누리에 직접. → (지도 둘, 로그 한 줄)
+pub async fn nuri_maps<F, Fut>(direct: F) -> (Vec<Option<Vec<u8>>>, String)
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Vec<Option<Vec<u8>>>>,
+{
+    source::nuri_maps(&AppNet::load(), mode(), &HEALTH, direct).await
+}
+
+/// 자료 이름 — 실패 세기 · 요약에 쓴다(`jaenan_core::source::item`)
+pub fn label(url: &str) -> String {
+    source::item(url)
+}
+
+/// 보고서 하나 동안 쓰는 받기 — `jaenan_core::Fetch`. ⚠️ 막는(blocking) 함수라 `spawn_blocking` 안에서 부른다
+#[derive(Default)]
+pub struct JobFetch {
+    /// 자료 이름 → (성공, 실패, 마지막 까닭)
+    pub stat: HashMap<String, (u32, u32, String)>,
+    /// 한 번 만드는 동안 같은 주소는 한 번만(파이썬 서버판 kma_cache 와 같은 뜻 — 단기예보 전국 파일을 여러 번 부른다)
+    memo: HashMap<String, Vec<u8>>,
+    /// 실제로 부른 주소 수
+    pub calls: usize,
+    /// 마지막 지도 서버 답의 x-anal(산사태 그림)
+    anal: Option<String>,
+}
+
+impl JobFetch {
+    /// 끝내 실패한 자료 — "통보문 2/3(HTTP 504)" 꼴, 많이 실패한 것부터
+    pub fn summary(&self) -> Vec<String> {
+        let mut v: Vec<_> = self.stat.iter().filter(|(_, s)| s.1 > 0).collect();
+        v.sort_by(|a, b| (b.1.1 * (a.1.0 + a.1.1)).cmp(&(a.1.1 * (b.1.0 + b.1.1))).then(a.0.cmp(b.0)));
+        v.into_iter().map(|(k, (ok, f, w))| format!("{k} {f}/{}({w})", ok + f)).collect()
+    }
+}
+
+impl jaenan_core::Fetch for JobFetch {
+    fn last_anal(&self) -> Option<String> {
+        self.anal.clone()
+    }
+
+    fn get(&mut self, url: &str) -> Result<Vec<u8>, String> {
+        if let Some(r) = crate::sample::get(url) {
+            return r; // 실제 사례 샘플 재생 중 — 녹화만(src/sample.rs)
+        }
+        if let Some(b) = self.memo.get(url) {
+            return Ok(b.clone());
+        }
+        let l = label(url);
+        let s = self.stat.entry(l.clone()).or_default();
+        if s.1 >= BREAK_N && s.1 > s.0 {
+            s.1 += 1;
+            s.2 = "기상청이 계속 답하지 않아 건너뜀".into();
+            return Err(format!("{l} — {}", s.2));
+        }
+        // 같이 도는 보고서와 나눠 받기 — 같은 주소는 한 번만(부르는 중이면 기다렸다 같은 답) · 2분 기억
+        let mut anal = None;
+        let fetch_one = |calls: &mut usize, anal: &mut Option<String>| {
+            *calls += 1;
+            let (r, a) = tauri::async_runtime::block_on(get_with_anal(url));
+            *anal = a;
+            r
+        };
+        // 산사태 그림은 x-anal(분석 시각)이 같이 와야 해서 나눠 받지 않는다
+        let (r, shared) = if url.starts_with(source::SLIDE_IMG) { (fetch_one(&mut self.calls, &mut anal), false) } else { SHARED.get_or(url, || fetch_one(&mut self.calls, &mut anal)) };
+        self.anal = if shared { None } else { anal };
+        if let Ok(b) = &r {
+            self.memo.insert(url.to_string(), b.clone());
+        }
+        let s = self.stat.entry(l).or_default();
+        match &r {
+            Ok(_) => s.0 += 1,
+            Err(e) => {
+                s.1 += 1;
+                s.2 = e.clone();
+            }
+        }
+        r
+    }
+}
+
+/// 설정 파일(main_prefs.json)에서 칸 값 옵션 — 없는 키는 파이썬 기본값
+pub fn opts() -> jaenan_core::Opts {
+    let p = home::prefs();
+    let b = |k: &str, d: bool| p.get(k).and_then(|v| v.as_bool()).unwrap_or(d);
+    jaenan_core::Opts {
+        precip_start: p.get("precip_start").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(String::from),
+        alerts: jaenan_core::alerts::TextOpts {
+            valid_only: b("alert_valid_only", true),
+            soon_hours: p.get("alert_soon_hours").and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))).unwrap_or(0),
+            show_places: b("alert_show_places", true),
+            pre: false, // 예비특보 포함은 보고서마다(alert_pre_weather · alert_pre_daily) — local.rs situation 이 정한다
+        },
+        rain: None, // 기상청 AWS — 일일상황보고 스방 선택은 local.rs 가 정한다(crate::daily)
+    }
+}
+
+/// 보고서 칸 값을 이 PC 에서 — (칸 값, 실패 요약). 보고서 만들기는 local.rs(core::full)로 가고, 이것은 실제로 받기 시험(live_values)이 쓴다
+#[cfg_attr(not(test), allow(dead_code))]
+pub async fn values(tm: String, kind: jaenan_core::Kind) -> (jaenan_core::Values, Vec<String>) {
+    let o = opts();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut f = JobFetch::default();
+        let mut ctx = jaenan_core::Ctx { tm, now: chrono::Local::now().naive_local(), kind, fetch: &mut f };
+        let v = jaenan_core::values(&mut ctx, &o);
+        (v, f.summary())
+    })
+    .await
+    .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+    use jaenan_core::Fetch;
+
+    #[test]
+    fn labels() {
+        assert_eq!(label("https://apihub-pub.kma.go.kr/api/typ01/url/fct_afs_dl.php?reg=&authKey="), "단기 · 중기예보");
+        assert_eq!(label("https://apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?fe=f&authKey="), "기상특보");
+        assert_eq!(label("https://x/y/unknown.php?a=aws"), "unknown.php"); // 질의 글자는 보지 않는다
+    }
+
+    #[test]
+    fn breaks_after_repeated_failures() {
+        let mut f = JobFetch::default();
+        f.stat.insert("파고".into(), (1, BREAK_N, "HTTP 504".into()));
+        let e = f.get("https://apihub-pub.kma.go.kr/api/typ01/url/fct_afs_do.php?authKey=").unwrap_err();
+        assert!(e.contains("건너뜀"), "{e}");
+        assert_eq!(f.stat["파고"].1, BREAK_N + 1);
+        assert_eq!(f.summary(), vec![format!("파고 {}/{}(기상청이 계속 답하지 않아 건너뜀)", BREAK_N + 1, BREAK_N + 2)]);
+    }
+
+    /// 실제로 받아 칸 값 — `KMA_LIVE=<기상|일일>[:YYYYMMDDHHMM] cargo test -p jaenan-app live_values -- --nocapture`
+    #[test]
+    fn live_values() {
+        let Ok(arg) = std::env::var("KMA_LIVE") else { return };
+        let (k, tm) = arg.split_once(':').unwrap_or((&arg, ""));
+        let kind = if k.starts_with('일') { jaenan_core::Kind::Daily } else { jaenan_core::Kind::Weather };
+        let tm = if tm.is_empty() { chrono::Local::now().format("%Y%m%d%H00").to_string() } else { tm.to_string() };
+        let t0 = Instant::now();
+        let (v, fails) = tauri::async_runtime::block_on(values(tm.clone(), kind));
+        let filled = v.values().filter(|s| s.as_str() != "none" && !s.is_empty()).count();
+        println!("LIVE {} {tm}: 칸 {} 중 채움 {filled} · {:.1}초 · 실패 {fails:?}", kind.name(), v.len(), t0.elapsed().as_secs_f64());
+        for (k, s) in &v {
+            println!("  {k} = {s:?}");
+        }
+    }
+
+    /// 가짜 지도 서버(루프백, 표준 TcpListener) — `X-GN-Key: gk` 면 200 "PASS", 아니면 401. 부른 수를 센다
+    fn fake_gn() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let h2 = hits.clone();
+        std::thread::spawn(move || {
+            for mut c in l.incoming().flatten() {
+                h2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let (mut got, mut buf) = (Vec::new(), [0u8; 4096]);
+                while !got.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match c.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => got.extend_from_slice(&buf[..n]),
+                    }
+                }
+                let req = String::from_utf8_lossy(&got).to_ascii_lowercase();
+                let (st, body) = if req.contains("x-gn-key: gk") { ("200 OK", "PASS") } else { ("401 Unauthorized", "no") };
+                let _ = write!(c, "HTTP/1.1 {st}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        (url, hits)
+    }
+
+    /// 키 파일을 읽지 않는 이 PC 갈래(시험용)
+    fn net(gn_url: &str, gn_key: &str) -> AppNet {
+        AppNet { gn_url: gn_url.into(), gn_key: gn_key.into(), org_key: String::new(), relay_token: String::new() }
+    }
+
+    #[test]
+    fn modes_with_loopback() {
+        use std::sync::atomic::Ordering;
+        let (gn, hits) = fake_gn();
+        let u = "https://apihub-pub.kma.go.kr/api/typ01/url/fct_afs_dl.php?reg=&authKey=";
+        let run = |n: &AppNet, m: DataSource, h: &Health| tauri::async_runtime::block_on(source::fetch(n, m, h, u, false));
+        // 서버 먼저 — 지도 서버가 답한다
+        let h = Health::default();
+        let g = run(&net(&gn, "gk"), DataSource::Auto, &h);
+        assert_eq!(g.r.as_deref(), Ok(&b"PASS"[..]), "{g:?}");
+        assert_eq!(h.last_track(), Some(source::Track::Server));
+        // 열쇠가 틀리면(401) 서버 먼저는 기상청 직접으로 — 이 시험엔 기상청 키가 없어 '키 없음'으로 드러난다(바깥에 안 나간다)
+        let g = run(&net(&gn, "bad"), DataSource::Auto, &h);
+        assert!(g.r.unwrap_err().contains("ORG_API_KEY"));
+        assert!(g.fell_back.unwrap().contains("401"));
+        // 서버만 — 기상청에 묻지 않는다
+        let e = run(&net(&gn, "bad"), DataSource::ServerOnly, &Health::default()).r.unwrap_err();
+        assert!(e.contains("서버만") && e.contains("401"), "{e}");
+        // 기상청 직접만 — 지도 서버를 부르지 않는다
+        let before = hits.load(Ordering::SeqCst);
+        let g = run(&net(&gn, "gk"), DataSource::KmaOnly, &Health::default());
+        assert!(g.r.unwrap_err().contains("ORG_API_KEY"));
+        assert_eq!(hits.load(Ordering::SeqCst), before);
+        // 연결 확인 — 서버는 열쇠를 받고, 기상청 키는 없다
+        let v = tauri::async_runtime::block_on(source::check(&net(&gn, "gk")));
+        assert_eq!((v["server"]["ok"].as_bool(), v["kma"]["ok"].as_bool()), (Some(true), Some(false)), "{v}");
+        let v = tauri::async_runtime::block_on(source::check(&net(&gn, "bad")));
+        assert!(v["server"]["msg"].as_str().unwrap().contains("거절"), "{v}");
+    }
+}
