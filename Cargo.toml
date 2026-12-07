@@ -1,5 +1,5 @@
-# 재난상황보고서 Rust 판 작업공간 — docs/Rust 리빌드 계획.md
-# hwp(rhwp 로 서식 채우기 — 0단계) · core(기상청 자료 · 칸 값 — 2단계) · app(Tauri 2 껍데기 — 1단계). render · reports 는 다음 단계에서.
+# 기상재난관리(재난상황보고서) Rust 판 작업공간 — README.md · docs/Rust 리빌드 계획.md · docs/서버 Rust 이관.md
+# hwp(rhwp 로 서식 채우기) · core(기상청 자료 · 칸 값) · reports(보고서 한 벌씩) · server(언레이드 보고서 서버) · app(Tauri 2 PC 앱)
 [workspace]
 resolver = "3"
 members = ["hwp", "core", "reports", "app", "server"]

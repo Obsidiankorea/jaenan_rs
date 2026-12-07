@@ -1,0 +1,26 @@
+# jaenan_rs — 기상재난관리(재난상황보고서) Rust 판
+
+경상남도 재난 보고서(한글 · 그림 · 카톡 글) 만들기의 **유일한 코드**다. 하나의 Cargo 작업공간이 윈도 PC 앱과 언레이드 보고서 서버를 같이 만든다.
+옛 저장소(재난상황보고서 — 파이썬 판)는 더 고치지 않는 기록이다(2026-12-08 에 그 `feat/rust-server` 의 Rust 판만 가져와 새로 시작).
+
+- **파이썬은 없다.** 빌드 · 시험 · 배포 · 설치 묶음 어디에도 파이썬을 쓰지 않는다(.py · requirements · PyInstaller 를 더하지 않는다).
+  코드 주석의 '파이썬 `jobs.py` 그대로'는 동작의 출처 설명이다. 파이썬 도구가 뽑아 두었던 `golden/` · `app/src/schema.json` · `core/src/holidays.json` 은 이제 손으로 고치는 원본이다.
+- 구조(뿌리가 작업공간, 상자 이름 그대로):
+  `hwp/`(jaenan-hwp — rhwp 로 서식 채우기) · `core/`(jaenan-core — 기상청 자료 → 칸 값, 받는 곳 고르기) · `reports/`(jaenan-reports — 보고서 한 벌씩) ·
+  `server/`(gn-report-server — 언레이드 보고서 서버, axum) · `app/`(jaenan-app — Tauri 2 PC 앱 `JaenanGisang`).
+  런타임 자료: `template/`(서버 서식 · 아이콘 · 로고 · 지점표 · 격자 · 시군 경계 · 태풍 브리핑 틀 · `samples/` 재현 저장본), `samples/`(PC 앱 실제 사례 녹화).
+  시험 자료: `golden/`(기준 값) · `fixtures/`(녹화한 HTTP 응답).
+- **화면은 그 자리에서 바로 고친다** — `webui/static`(PC 앱 화면 · 서버 `/ui/…`) · `server/static`(감시 `/watch`). 사본 · sync 없음.
+  PC 앱은 `webui/static` 을 exe 에 넣으므로(Tauri frontendDist) 고치면 다시 빌드한다. JS 는 고친 뒤 `node --check` 로 문법만 본다.
+- 빌드 · 시험(claude-dev 컨테이너): `cd /work/repos/jaenan_rs && cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace`.
+  커밋 전에 셋이 깨끗해야 한다(clippy 경고 0, 허용은 함수 하나씩 좁게). 새 상자(crate)는 사용자에게 묻고 더한다.
+  app 은 리눅스에서도 GTK · WebKit 개발 꾸러미가 있어야 빌드된다(CI 가 깐다). 시험에서 앱 폴더를 바꿀 때는 `JAENAN_HOME` 말고 `home::set_test_root`(같이 도는 시험이 보지 않게).
+- 키 · 토큰은 커밋하지 않고 로그 · 출력에 찍지 않는다. 키 파일(`api_keys.txt` · `server_token.txt` · 봇 토큰 …)을 읽지 않는다.
+  **시험은 바깥 서비스를 부르지 않는다**(녹화 응답 · loopback · 가짜 값). 실제로 부르는 시험은 `#[ignore]` 로 두고 손으로만.
+- 배포(언레이드 Tower): `main` 에 push 하면 1분 갱신(`deploy/unraid/updater.sh`)이 이미지를 다시 만들어 `jaenan-weather-rs` 를 갈아 끼운다
+  (만들던 보고서를 기다리고, `/health` 가 안 뜨면 앞 이미지로 되돌린다). 지금은 파이썬 판(:8765) 옆 :8766 — 갈아타기 · 되돌리기는 [docs/DEPLOY.md](docs/DEPLOY.md).
+  `Dockerfile` 은 뿌리(빌드 문맥 = 저장소 뿌리), 서버만 만든다(`-p gn-report-server`).
+- 윈도 설치 묶음(Velopack, packId `JaenanGisang`): `deploy/windows/pack.ps1` · 손으로만 도는 `.github/workflows/windows.yml` — [docs/WINDOWS.md](docs/WINDOWS.md).
+- 문서: `docs/` — 옵시디언 스타일(앞머리 · `[[링크]]` · 콜아웃). 서버 이관 기록 [docs/서버 Rust 이관.md](docs/서버%20Rust%20이관.md), PC 앱 계획 · 검증은
+  `docs/Rust 리빌드 계획.md` · `docs/Rust 판 검증.md` · `docs/Rust 판 행망 시험 결과.md`.
+- 코드 모양: `.claude/skills` — `idiomatic-rust` · `rust-errors` · `async-rust` · `rust-testing`(출처 rewrite-rs/skills, BSD-3 — `.claude/skills/LICENSE-rewrite-rs`).
