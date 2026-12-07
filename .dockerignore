@@ -1,0 +1,21 @@
+# Docker 이미지에 넣지 않는 것 — ⚠️ 키 · 개인 설정은 절대 이미지에 굽지 않는다(실행할 때 /config 에서 붙인다)
+.git
+.github
+.claude
+target
+dist
+output
+logs
+docs
+*.md
+api_keys.txt
+*.env
+main_prefs.json
+emergency_prefs.json
+*.hwp
+*.hwpx
+# 시험 자료 · PC 앱 사례 녹화 · 설치 묶음 · 배포 스크립트 — 서버 이미지가 쓰지 않는다
+golden
+fixtures
+samples
+deploy
