@@ -6,6 +6,16 @@ fn main() {
     let s = &d.core.document().sections[0];
     for i in a[2..].iter().filter_map(|x| x.parse::<usize>().ok()) {
         let p = &s.paragraphs[i];
-        println!("p{i} {:?} para_shape={} style={} break={:?} char_shapes={:?}", p.text, p.para_shape_id, p.style_id, p.column_type, p.char_shapes.iter().map(|c| (c.start_pos, c.char_shape_id)).collect::<Vec<_>>());
+        println!(
+            "p{i} {:?} para_shape={} style={} break={:?} char_shapes={:?}",
+            p.text,
+            p.para_shape_id,
+            p.style_id,
+            p.column_type,
+            p.char_shapes
+                .iter()
+                .map(|c| (c.start_pos, c.char_shape_id))
+                .collect::<Vec<_>>()
+        );
     }
 }

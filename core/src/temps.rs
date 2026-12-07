@@ -9,9 +9,14 @@ use std::collections::HashMap;
 
 /// 매분자료 tm 한 시각 → {지점: 기온}. 열: YYMMDDHHMI STN WD1 WS1 WDS WSS WD10 WS10 TA …
 fn from_min(ctx: &mut Ctx, tm: &str) -> HashMap<u32, f64> {
-    let url = format!("{}/api/typ01/cgi-bin/url/nph-aws2_min?tm2={tm}&stn=0&disp=0&help=0&authKey=", kma::HOST);
+    let url = format!(
+        "{}/api/typ01/cgi-bin/url/nph-aws2_min?tm2={tm}&stn=0&disp=0&help=0&authKey=",
+        kma::HOST
+    );
     let mut out = HashMap::new();
-    let Some(t) = kma::get_text(ctx.fetch, &url) else { return out };
+    let Some(t) = kma::get_text(ctx.fetch, &url) else {
+        return out;
+    };
     for ln in t.lines() {
         if ln.trim().is_empty() || ln.starts_with('#') {
             continue;
@@ -20,7 +25,9 @@ fn from_min(ctx: &mut Ctx, tm: &str) -> HashMap<u32, f64> {
         if p.len() < 9 {
             continue;
         }
-        let (Ok(stn), Ok(ta)) = (p[1].parse::<u32>(), p[8].parse::<f64>()) else { continue };
+        let (Ok(stn), Ok(ta)) = (p[1].parse::<u32>(), p[8].parse::<f64>()) else {
+            continue;
+        };
         if REP_STN.contains(&stn) && ta > -50.0 {
             out.insert(stn, ta);
         }
@@ -30,9 +37,14 @@ fn from_min(ctx: &mut Ctx, tm: &str) -> HashMap<u32, f64> {
 
 /// 정시자료 awsh(var=TA) — 열: YYMMDDHHMI STN TA (파이썬 _get_kma_weather_data_once)
 fn from_awsh(ctx: &mut Ctx, tm: &str) -> HashMap<u32, f64> {
-    let url = format!("{}/api/typ01/url/awsh.php?var=TA&tm={tm}&help=0&authKey=", kma::HOST);
+    let url = format!(
+        "{}/api/typ01/url/awsh.php?var=TA&tm={tm}&help=0&authKey=",
+        kma::HOST
+    );
     let mut out = HashMap::new();
-    let Some(t) = kma::get_text(ctx.fetch, &url) else { return out };
+    let Some(t) = kma::get_text(ctx.fetch, &url) else {
+        return out;
+    };
     for ln in t.lines() {
         if ln.trim().is_empty() || ln.starts_with('#') {
             continue;
@@ -41,7 +53,9 @@ fn from_awsh(ctx: &mut Ctx, tm: &str) -> HashMap<u32, f64> {
         if p.len() < 3 {
             continue;
         }
-        let (Ok(stn), Ok(ta)) = (p[1].parse::<u32>(), p[2].parse::<f64>()) else { continue };
+        let (Ok(stn), Ok(ta)) = (p[1].parse::<u32>(), p[2].parse::<f64>()) else {
+            continue;
+        };
         if REP_STN.contains(&stn) {
             out.insert(stn, ta);
         }
@@ -61,13 +75,24 @@ impl Sub {
     /// 팝업 · 로그 한 줄
     pub fn note(&self) -> String {
         match &self.at {
-            Some((tm, _)) => format!("{} 현재기온: 대표지점({}) 자료 없음 — {}시 정시 값으로 대신함(보고서는 빨간 글씨)", self.sigun, self.stn, tm.get(8..10).unwrap_or("?")),
-            None => format!("{} 현재기온: 대표지점({}) 자료 없음 — 대신할 값도 없어 '자료없음'", self.sigun, self.stn),
+            Some((tm, _)) => format!(
+                "{} 현재기온: 대표지점({}) 자료 없음 — {}시 정시 값으로 대신함(보고서는 빨간 글씨)",
+                self.sigun,
+                self.stn,
+                tm.get(8..10).unwrap_or("?")
+            ),
+            None => format!(
+                "{} 현재기온: 대표지점({}) 자료 없음 — 대신할 값도 없어 '자료없음'",
+                self.sigun, self.stn
+            ),
         }
     }
     /// 칸에 넣을 글(소수 dec 자리) — 없으면 '자료없음'
     pub fn cell(&self, dec: usize) -> String {
-        self.at.as_ref().map(|(_, v)| format!("{v:.dec$}")).unwrap_or_else(|| "자료없음".into())
+        self.at
+            .as_ref()
+            .map(|(_, v)| format!("{v:.dec$}"))
+            .unwrap_or_else(|| "자료없음".into())
     }
 }
 
@@ -89,7 +114,14 @@ pub fn take_notes() -> Vec<String> {
 
 /// 빠진 (시군, 대표지점) → 정시자료 awsh 로(그 정시부터 3시간 앞까지). 메모도 남긴다
 pub fn backfill(ctx: &mut Ctx, used: &str, missing: &[(&'static str, u32)]) -> Vec<Sub> {
-    let mut subs: Vec<Sub> = missing.iter().map(|(c, s)| Sub { sigun: c, stn: *s, at: None }).collect();
+    let mut subs: Vec<Sub> = missing
+        .iter()
+        .map(|(c, s)| Sub {
+            sigun: c,
+            stn: *s,
+            at: None,
+        })
+        .collect();
     if let Ok(t) = NaiveDateTime::parse_from_str(used.get(..12).unwrap_or(""), "%Y%m%d%H%M") {
         let t = t.with_minute(0).unwrap();
         for h in 0..=3 {
@@ -115,11 +147,18 @@ pub fn backfill(ctx: &mut Ctx, used: &str, missing: &[(&'static str, u32)]) -> V
 /// 시군 현재기온 + 빠진 대표지점 메움(Sub). 값들에는 메운 값도 들어 있다
 pub fn collect_full(ctx: &mut Ctx) -> (Vec<(&'static str, f64)>, Option<String>, Vec<Sub>) {
     let (mut out, used) = collect(ctx);
-    let Some(u) = used.clone() else { return (out, used, vec![]) };
+    let Some(u) = used.clone() else {
+        return (out, used, vec![]);
+    };
     if out.is_empty() || out.len() == SIGUN.len() {
         return (out, used, vec![]); // 통째로 못 받은 건 메울 일이 아니다
     }
-    let missing: Vec<(&'static str, u32)> = SIGUN.iter().zip(REP_STN).filter(|(c, _)| !out.iter().any(|x| x.0 == **c)).map(|(c, s)| (*c, s)).collect();
+    let missing: Vec<(&'static str, u32)> = SIGUN
+        .iter()
+        .zip(REP_STN)
+        .filter(|(c, _)| !out.iter().any(|x| x.0 == **c))
+        .map(|(c, s)| (*c, s))
+        .collect();
     let subs = backfill(ctx, &u, &missing);
     for s in &subs {
         if let Some((_, v)) = s.at {
@@ -132,9 +171,14 @@ pub fn collect_full(ctx: &mut Ctx) -> (Vec<(&'static str, f64)>, Option<String>,
 
 /// 시군 현재기온(관제순, -50 이하 결측은 빠짐)과 쓴 정시 — 파이썬 collect_current_temperatures 의 (city_temps, used_tm)
 pub fn collect(ctx: &mut Ctx) -> (Vec<(&'static str, f64)>, Option<String>) {
-    let Ok(base) = NaiveDateTime::parse_from_str(ctx.tm.get(..12).unwrap_or(""), "%Y%m%d%H%M") else { return (vec![], None) };
+    let Ok(base) = NaiveDateTime::parse_from_str(ctx.tm.get(..12).unwrap_or(""), "%Y%m%d%H%M")
+    else {
+        return (vec![], None);
+    };
     let base = base.with_minute(0).unwrap();
-    let cands: Vec<String> = (0..4).map(|h| (base - Duration::hours(h)).format("%Y%m%d%H%M").to_string()).collect();
+    let cands: Vec<String> = (0..4)
+        .map(|h| (base - Duration::hours(h)).format("%Y%m%d%H%M").to_string())
+        .collect();
     let mut got = from_min(ctx, &cands[0]);
     let mut used = (!got.is_empty()).then(|| cands[0].clone());
     if got.is_empty() {
@@ -146,7 +190,11 @@ pub fn collect(ctx: &mut Ctx) -> (Vec<(&'static str, f64)>, Option<String>) {
             }
         }
     }
-    let out = SIGUN.iter().zip(REP_STN).filter_map(|(c, stn)| got.get(&stn).filter(|t| **t > -50.0).map(|t| (*c, *t))).collect();
+    let out = SIGUN
+        .iter()
+        .zip(REP_STN)
+        .filter_map(|(c, stn)| got.get(&stn).filter(|t| **t > -50.0).map(|t| (*c, *t)))
+        .collect();
     (out, used)
 }
 
@@ -184,7 +232,15 @@ mod tests {
     #[test]
     fn 결측은_직전_정시로_메운다() {
         let mut f = F;
-        let mut ctx = Ctx { tm: "202611271100".into(), now: chrono::NaiveDate::from_ymd_opt(2026, 11, 27).unwrap().and_hms_opt(11, 5, 0).unwrap(), kind: crate::Kind::Daily, fetch: &mut f };
+        let mut ctx = Ctx {
+            tm: "202611271100".into(),
+            now: chrono::NaiveDate::from_ymd_opt(2026, 11, 27)
+                .unwrap()
+                .and_hms_opt(11, 5, 0)
+                .unwrap(),
+            kind: crate::Kind::Daily,
+            fetch: &mut f,
+        };
         take_notes();
         let subs = backfill(&mut ctx, "202611271100", &[("의령", 263), ("산청", 289)]);
         assert_eq!(subs[0].at, Some(("202611271000".into(), 15.9)));

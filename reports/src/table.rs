@@ -12,7 +12,13 @@ const RAMP_TOTAL: (Rgb, Rgb) = ([255, 248, 214], [191, 144, 0]);
 const RAMP_GREEN: (Rgb, Rgb) = ([229, 245, 224], [0, 100, 40]);
 const RAMP_HRSUM: (Rgb, Rgb) = ([228, 228, 248], [67, 56, 160]);
 const HR_EDGES: [f64; 4] = [10.0, 20.0, 30.0, 50.0];
-const HR_RGB: [Rgb; 5] = [[222, 235, 247], [158, 202, 225], [82, 157, 204], [33, 113, 181], [8, 69, 148]];
+const HR_RGB: [Rgb; 5] = [
+    [222, 235, 247],
+    [158, 202, 225],
+    [82, 157, 204],
+    [33, 113, 181],
+    [8, 69, 148],
+];
 
 #[derive(Clone, Debug, Default)]
 pub struct Grid {
@@ -60,7 +66,11 @@ pub fn hr_rgb(v: f64) -> Option<Rgb> {
 }
 /// 강수량 글 — 0 은 '-', 그 밖은 소수 한 자리
 pub fn mm(v: f64) -> String {
-    if v != 0.0 { format!("{v:.1}") } else { "-".into() }
+    if v != 0.0 {
+        format!("{v:.1}")
+    } else {
+        "-".into()
+    }
 }
 
 fn is_num(t: &str) -> bool {
@@ -72,7 +82,11 @@ fn is_num(t: &str) -> bool {
 pub fn make(doc: &mut Doc, field: &str, g: &Grid) -> Result<(), String> {
     let (nrow, ncol) = (g.grid.len(), g.grid[0].len());
     let sum: f64 = g.widths.iter().sum();
-    let mut w: Vec<f64> = g.widths.iter().map(|x| (x / sum * 100.0 * 100.0).round() / 100.0).collect();
+    let mut w: Vec<f64> = g
+        .widths
+        .iter()
+        .map(|x| (x / sum * 100.0 * 100.0).round() / 100.0)
+        .collect();
     let rest: f64 = w[..ncol - 1].iter().sum();
     w[ncol - 1] = ((100.0 - rest) * 100.0).round() / 100.0;
     let t = doc.insert_table_at_field(field, nrow as u16, ncol as u16, &w)?;
@@ -80,7 +94,13 @@ pub fn make(doc: &mut Doc, field: &str, g: &Grid) -> Result<(), String> {
         for (c, s) in row.iter().enumerate() {
             if !s.is_empty() {
                 doc.set_cell_text(&t, r as u16, c as u16, s)?;
-                doc.cell_char(&t, r as u16, c as u16, json!({"textColor": "#000000", "bold": false, "italic": false}), None)?; // keepStyle 끔 = 검정 글씨
+                doc.cell_char(
+                    &t,
+                    r as u16,
+                    c as u16,
+                    json!({"textColor": "#000000", "bold": false, "italic": false}),
+                    None,
+                )?; // keepStyle 끔 = 검정 글씨
             }
         }
     }
@@ -136,7 +156,10 @@ pub fn make(doc: &mut Doc, field: &str, g: &Grid) -> Result<(), String> {
 }
 
 fn sigun_name(s: &str) -> String {
-    let i = jaenan_core::SIGUN.iter().position(|x| *x == s).unwrap_or(99);
+    let i = jaenan_core::SIGUN
+        .iter()
+        .position(|x| *x == s)
+        .unwrap_or(99);
     format!("{s}{}", if i < 8 { "시" } else { "군" })
 }
 fn mmdd(d: chrono::NaiveDate) -> String {
@@ -216,23 +239,55 @@ pub fn rain_grid(t: &Table) -> Grid {
     let mx_total = col_max(rws.iter().map(|r| r.v.total));
     let mx_today = col_max(rws.iter().map(|r| r.v.today));
     let mx_prev = col_max(rws.iter().map(|r| r.v.prev));
-    let hmx: Vec<f64> = t.cols.iter().enumerate().map(|(i, c)| if c.is_group() { rws.iter().map(|r| r.v.cols[i]).fold(f64::NEG_INFINITY, f64::max).max(0.0) } else { 0.0 }).collect();
-    let hfill = |i: usize, v: f64| if t.cols[i].is_group() { ramp(v, hmx[i], RAMP_HRSUM, 10.0) } else { hr_rgb(v) };
+    let hmx: Vec<f64> = t
+        .cols
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            if c.is_group() {
+                rws.iter()
+                    .map(|r| r.v.cols[i])
+                    .fold(f64::NEG_INFINITY, f64::max)
+                    .max(0.0)
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    let hfill = |i: usize, v: f64| {
+        if t.cols[i].is_group() {
+            ramp(v, hmx[i], RAMP_HRSUM, 10.0)
+        } else {
+            hr_rgb(v)
+        }
+    };
     let line = |name: String, v: &Vals, paint: bool| -> (Vec<String>, Vec<Option<Rgb>>) {
         let (mut vals, mut fills) = (vec![name], vec![None]);
         if has_prev {
             vals.push(mm(v.prev));
-            fills.push(if paint { ramp(v.prev, mx_prev, RAMP_GREEN, 10.0) } else { None });
+            fills.push(if paint {
+                ramp(v.prev, mx_prev, RAMP_GREEN, 10.0)
+            } else {
+                None
+            });
         }
         for (i, c) in v.cols.iter().enumerate() {
             vals.push(mm(*c));
             fills.push(if paint { hfill(i, *c) } else { None });
         }
         vals.push(mm(v.today));
-        fills.push(if paint { ramp(v.today, mx_today, RAMP_GREEN, 10.0) } else { None });
+        fills.push(if paint {
+            ramp(v.today, mx_today, RAMP_GREEN, 10.0)
+        } else {
+            None
+        });
         if has_total {
             vals.push(mm(v.total));
-            fills.push(if paint { ramp(v.total, mx_total, RAMP_TOTAL, 10.0) } else { None });
+            fills.push(if paint {
+                ramp(v.total, mx_total, RAMP_TOTAL, 10.0)
+            } else {
+                None
+            });
         }
         (vals, fills)
     };
@@ -280,5 +335,14 @@ pub fn rain_grid(t: &Table) -> Grid {
     let mut vm = vmerge.clone();
     vm.sort_by(|a, b| b.cmp(a));
     merges.extend(vm.into_iter().map(|c| (0, c as u16, 1, c as u16)));
-    Grid { grid, widths, header_rows: 2, fills, sups, merges, fill_mm: None, pt: None }
+    Grid {
+        grid,
+        widths,
+        header_rows: 2,
+        fills,
+        sups,
+        merges,
+        fill_mm: None,
+        pt: None,
+    }
 }

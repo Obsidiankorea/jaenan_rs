@@ -20,8 +20,10 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::Instant;
 
-static SCHEMA: LazyLock<Value> = LazyLock::new(|| serde_json::from_str(include_str!("schema.json")).expect("schema.json"));
-static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[\[([^\]|#^]+)(?:[#^][^\]|]*)?(?:\|[^\]]*)?\]\]").unwrap());
+static SCHEMA: LazyLock<Value> =
+    LazyLock::new(|| serde_json::from_str(include_str!("schema.json")).expect("schema.json"));
+static LINK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\[\[([^\]|#^]+)(?:[#^][^\]|]*)?(?:\|[^\]]*)?\]\]").unwrap());
 static CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)```.*?```").unwrap());
 static FM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)\A---\n(.*?)\n---\n").unwrap());
 
@@ -63,11 +65,17 @@ pub fn local_meta() -> Value {
     if !copy_vault().is_dir() {
         return Value::Null;
     }
-    std::fs::read(meta_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null)
+    std::fs::read(meta_file())
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or(Value::Null)
 }
 
 fn wiki_dir(p: &Map<String, Value>) -> String {
-    p.get("wiki_dir").map(s).filter(|x| !x.is_empty()).unwrap_or_else(|| DEFAULT_VAULT.into())
+    p.get("wiki_dir")
+        .map(s)
+        .filter(|x| !x.is_empty())
+        .unwrap_or_else(|| DEFAULT_VAULT.into())
 }
 
 pub fn source(p: &Map<String, Value>) -> &'static str {
@@ -91,7 +99,12 @@ fn vault(p: &Map<String, Value>) -> PathBuf {
 // ── 색인 ──
 
 fn list(v: &str) -> Vec<String> {
-    v.trim().trim_matches(['[', ']']).split(',').map(|a| a.trim().trim_matches(['"', '\'']).to_string()).filter(|a| !a.is_empty()).collect()
+    v.trim()
+        .trim_matches(['[', ']'])
+        .split(',')
+        .map(|a| a.trim().trim_matches(['"', '\'']).to_string())
+        .filter(|a| !a.is_empty())
+        .collect()
 }
 
 /// #태그 — 앞 글자가 낱말 · / · & · # 이면 태그가 아니다(파이썬 `(?<![\w/&#])#` 와 같다)
@@ -99,7 +112,9 @@ fn tags_in(body: &str) -> Vec<String> {
     let b = CODE.replace_all(body, "");
     let chars: Vec<char> = b.chars().collect();
     let mut out = vec![];
-    let ok = |c: char| c.is_alphanumeric() || c == '_' || c == '/' || c == '-' || ('가'..='힣').contains(&c);
+    let ok = |c: char| {
+        c.is_alphanumeric() || c == '_' || c == '/' || c == '-' || ('가'..='힣').contains(&c)
+    };
     for i in 0..chars.len() {
         if chars[i] != '#' {
             continue;
@@ -110,7 +125,10 @@ fn tags_in(body: &str) -> Vec<String> {
                 continue;
             }
         }
-        let t: String = chars[i + 1..].iter().take_while(|c| ok(**c) && (c.is_ascii() || ('가'..='힣').contains(*c))).collect();
+        let t: String = chars[i + 1..]
+            .iter()
+            .take_while(|c| ok(**c) && (c.is_ascii() || ('가'..='힣').contains(*c)))
+            .collect();
         if !t.is_empty() {
             out.push(t);
         }
@@ -119,14 +137,29 @@ fn tags_in(body: &str) -> Vec<String> {
 }
 
 fn group_of(parts: &[&str]) -> String {
-    let flood: Vec<String> = SCHEMA["wiki"]["flood_sub"].as_array().into_iter().flatten().map(s).collect();
+    let flood: Vec<String> = SCHEMA["wiki"]["flood_sub"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(s)
+        .collect();
     if parts.len() > 2 && parts[0] == "대응" && parts[1] == "풍수해" {
-        return if flood.iter().any(|x| x == parts[2]) { parts[2].into() } else { "풍수해 기타".into() };
+        return if flood.iter().any(|x| x == parts[2]) {
+            parts[2].into()
+        } else {
+            "풍수해 기타".into()
+        };
     }
     if parts.first() == Some(&"대응") {
-        return parts.get(1).map(|x| x.to_string()).unwrap_or_else(|| "대응".into());
+        return parts
+            .get(1)
+            .map(|x| x.to_string())
+            .unwrap_or_else(|| "대응".into());
     }
-    parts.first().map(|x| x.to_string()).unwrap_or_else(|| "목차".into())
+    parts
+        .first()
+        .map(|x| x.to_string())
+        .unwrap_or_else(|| "목차".into())
 }
 
 fn note(path: &Path, rel: &str) -> std::io::Result<Value> {
@@ -150,8 +183,10 @@ fn note(path: &Path, rel: &str) -> std::io::Result<Value> {
     let mut tags: BTreeSet<String> = list(&g("tags")).into_iter().collect();
     tags.extend(tags_in(body));
     let links: Vec<String> = LINK.captures_iter(body).map(|c| c[1].to_string()).collect();
-    Ok(json!({"id": id, "group": group_of(dirs), "sub": dirs.join(" › "), "path": rel, "type": g("type"), "summary": g("summary"),
-              "updated": g("updated"), "aliases": list(&g("aliases")), "tags": tags, "body": body, "links": links}))
+    Ok(
+        json!({"id": id, "group": group_of(dirs), "sub": dirs.join(" › "), "path": rel, "type": g("type"), "summary": g("summary"),
+              "updated": g("updated"), "aliases": list(&g("aliases")), "tags": tags, "body": body, "links": links}),
+    )
 }
 
 fn cache_file() -> PathBuf {
@@ -164,9 +199,21 @@ pub fn index(root: &Path) -> Value {
         return json!({"err": format!("위키 폴더가 없습니다: {} — 설정에서 위키 폴더를 고르세요", root.display()), "root": root});
     }
     let root_s = root.to_string_lossy().into_owned();
-    let cache: Value = std::fs::read(cache_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(json!({}));
-    let old = if s(&cache["root"]) == root_s { cache["files"].as_object().cloned().unwrap_or_default() } else { Map::new() };
-    let skip: HashSet<String> = SCHEMA["wiki"]["exclude"].as_array().into_iter().flatten().map(s).collect();
+    let cache: Value = std::fs::read(cache_file())
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or(json!({}));
+    let old = if s(&cache["root"]) == root_s {
+        cache["files"].as_object().cloned().unwrap_or_default()
+    } else {
+        Map::new()
+    };
+    let skip: HashSet<String> = SCHEMA["wiki"]["exclude"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(s)
+        .collect();
     let mut new = Map::new();
     let mut notes: Vec<Value> = vec![];
     let mut seen_ids: HashSet<String> = HashSet::new();
@@ -174,7 +221,11 @@ pub fn index(root: &Path) -> Value {
     let mut stack = vec![root.to_path_buf()];
     let mut files: Vec<(PathBuf, String)> = vec![];
     while let Some(d) = stack.pop() {
-        let mut ents: Vec<_> = std::fs::read_dir(&d).into_iter().flatten().flatten().collect();
+        let mut ents: Vec<_> = std::fs::read_dir(&d)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .collect();
         ents.sort_by_key(|e| e.file_name());
         for e in ents {
             let name = e.file_name().to_string_lossy().into_owned();
@@ -184,15 +235,26 @@ pub fn index(root: &Path) -> Value {
                     stack.push(p);
                 }
             } else if name.ends_with(".md") {
-                let rel = p.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+                let rel = p
+                    .strip_prefix(root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/");
                 files.push((p, rel));
             }
         }
     }
     files.sort_by(|a, b| a.1.cmp(&b.1));
     for (p, rel) in files {
-        let Ok(md) = std::fs::metadata(&p) else { continue };
-        let mt = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos() as u64).unwrap_or(0);
+        let Ok(md) = std::fs::metadata(&p) else {
+            continue;
+        };
+        let mt = md
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0);
         let key = json!([mt, md.len()]);
         let e = match old.get(&rel).filter(|e| e["key"] == key) {
             Some(e) => e.clone(),
@@ -211,7 +273,12 @@ pub fn index(root: &Path) -> Value {
     if reread > 0 || new.len() != old.len() {
         let _ = std::fs::create_dir_all(cache_file().parent().unwrap());
         let tmp = cache_file().with_extension("json.tmp");
-        if std::fs::write(&tmp, serde_json::to_vec(&json!({"root": root_s, "files": new})).unwrap_or_default()).is_ok() {
+        if std::fs::write(
+            &tmp,
+            serde_json::to_vec(&json!({"root": root_s, "files": new})).unwrap_or_default(),
+        )
+        .is_ok()
+        {
             let _ = std::fs::rename(&tmp, cache_file());
         }
     }
@@ -270,16 +337,33 @@ pub fn index(root: &Path) -> Value {
 fn name_ok(name: &str) -> Result<String, String> {
     let n = name.replace('\\', "/");
     let drive = n.len() > 1 && n.as_bytes()[1] == b':' && n.as_bytes()[0].is_ascii_alphabetic();
-    if n.is_empty() || n.starts_with('/') || drive || n.contains('\0') || n.split('/').any(|p| p.is_empty() || p == "." || p == "..") || !n.to_lowercase().ends_with(".md") {
-        return Err(format!("받을 수 없는 이름: {}", n.chars().take(80).collect::<String>()));
+    if n.is_empty()
+        || n.starts_with('/')
+        || drive
+        || n.contains('\0')
+        || n.split('/').any(|p| p.is_empty() || p == "." || p == "..")
+        || !n.to_lowercase().ends_with(".md")
+    {
+        return Err(format!(
+            "받을 수 없는 이름: {}",
+            n.chars().take(80).collect::<String>()
+        ));
     }
     Ok(n)
 }
 
 /// 묶음 지문 — 서버 wiki_store.검사 와 같은 셈(이름 차례로 이름 \0 내용 \0)
 fn zip_sha(raw: &[u8]) -> Result<String, String> {
-    let mut z = zip::ZipArchive::new(std::io::Cursor::new(raw)).map_err(|_| "zip 이 아닙니다".to_string())?;
-    let mut names: Vec<String> = (0..z.len()).filter_map(|i| z.by_index(i).ok().filter(|f| !f.is_dir()).map(|f| f.name().to_string())).collect();
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(raw))
+        .map_err(|_| "zip 이 아닙니다".to_string())?;
+    let mut names: Vec<String> = (0..z.len())
+        .filter_map(|i| {
+            z.by_index(i)
+                .ok()
+                .filter(|f| !f.is_dir())
+                .map(|f| f.name().to_string())
+        })
+        .collect();
     names.sort();
     let mut h = Sha256::new();
     for n in names {
@@ -299,7 +383,10 @@ fn sha_hex(b: &[u8]) -> String {
 }
 
 fn read_base() -> HashMap<String, String> {
-    std::fs::read(base_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    std::fs::read(base_file())
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
 }
 fn write_base(m: &HashMap<String, String>) -> Result<(), String> {
     std::fs::create_dir_all(copy_dir()).map_err(|e| e.to_string())?;
@@ -314,7 +401,8 @@ fn rel_path(root: &Path, rel: &str) -> Result<PathBuf, String> {
     if n.split('/').any(|p| p.starts_with('.')) {
         return Err("숨김 폴더의 글은 다루지 않습니다".into());
     }
-    Ok(n.split('/').fold(root.to_path_buf(), |acc, part| acc.join(part)))
+    Ok(n.split('/')
+        .fold(root.to_path_buf(), |acc, part| acc.join(part)))
 }
 
 /// 사본 볼트의 .md 전부 → (상대 경로, 경로)
@@ -331,7 +419,13 @@ fn vault_files(root: &Path) -> Vec<(String, PathBuf)> {
             if p.is_dir() {
                 stack.push(p);
             } else if name.to_lowercase().ends_with(".md") {
-                out.push((p.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/"), p));
+                out.push((
+                    p.strip_prefix(root)
+                        .unwrap()
+                        .to_string_lossy()
+                        .replace('\\', "/"),
+                    p,
+                ));
             }
         }
     }
@@ -345,7 +439,10 @@ pub fn pending() -> Vec<String> {
     }
     if !base_file().exists() {
         // 예전 판(지문 기록 전)에 받은 사본 — 지금 글을 받은 그대로로 본다(전부 '고친 글'로 올리지 않게)
-        let m: HashMap<String, String> = vault_files(&copy_vault()).into_iter().filter_map(|(r, p)| Some((r, sha_hex(&std::fs::read(p).ok()?)))).collect();
+        let m: HashMap<String, String> = vault_files(&copy_vault())
+            .into_iter()
+            .filter_map(|(r, p)| Some((r, sha_hex(&std::fs::read(p).ok()?))))
+            .collect();
         let _ = write_base(&m);
     }
     let base = read_base();
@@ -364,7 +461,8 @@ pub fn pending() -> Vec<String> {
 /// 묶음 → 사본볼트. .md · 상대 경로만. 글마다 바뀐 것만 고쳐 쓰고 없어진 글은 지운다 —
 /// 이 PC 에서 고치고 아직 못 올린 글은 건드리지 않는다(지문도 옛 것 그대로 — 올릴 때 충돌을 알아챈다)
 fn unpack(raw: &[u8], meta: &Value) -> Result<(), String> {
-    let mut z = zip::ZipArchive::new(std::io::Cursor::new(raw)).map_err(|_| "zip 이 아닙니다".to_string())?;
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(raw))
+        .map_err(|_| "zip 이 아닙니다".to_string())?;
     let mut got: Vec<(String, Vec<u8>)> = vec![];
     let mut total = 0;
     for i in 0..z.len() {
@@ -410,7 +508,8 @@ fn unpack(raw: &[u8], meta: &Value) -> Result<(), String> {
     }
     write_base(&base)?;
     let tmp = meta_file().with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec(meta).unwrap_or_default()).map_err(|e| e.to_string())?;
+    std::fs::write(&tmp, serde_json::to_vec(meta).unwrap_or_default())
+        .map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, meta_file()).map_err(|e| e.to_string())
 }
 
@@ -421,7 +520,16 @@ fn unpack_seed() -> Option<Value> {
         return None;
     }
     let raw = std::fs::read(&p).ok()?;
-    let at = std::fs::metadata(&p).ok()?.modified().ok().map(|t| chrono::DateTime::<chrono::Local>::from(t).format("%Y-%m-%d").to_string()).unwrap_or_default();
+    let at = std::fs::metadata(&p)
+        .ok()?
+        .modified()
+        .ok()
+        .map(|t| {
+            chrono::DateTime::<chrono::Local>::from(t)
+                .format("%Y-%m-%d")
+                .to_string()
+        })
+        .unwrap_or_default();
     let meta = json!({"ver": "", "at": at, "sha": "", "from": "seed"});
     unpack(&raw, &meta).ok().map(|_| meta)
 }
@@ -433,7 +541,9 @@ async fn server_meta() -> Result<Value, String> {
     match server::get_json("/api/wiki", 8).await {
         Ok(v) if v["ok"] == json!(true) => Ok(v),
         Ok(v) => Err(s(&v["error"])),
-        Err(e) if e.contains("404") || e.contains("없") => Err("서버에 아직 올린 위키가 없습니다".into()),
+        Err(e) if e.contains("404") || e.contains("없") => {
+            Err("서버에 아직 올린 위키가 없습니다".into())
+        }
         Err(e) => Err(e),
     }
 }
@@ -441,11 +551,16 @@ async fn server_meta() -> Result<Value, String> {
 pub async fn status(with_server: bool) -> Value {
     let p = home::prefs();
     let src = source(&p);
-    let mut out = json!({"src": src, "local": Value::Null, "server": Value::Null, "err": "", "newer": false});
+    let mut out =
+        json!({"src": src, "local": Value::Null, "server": Value::Null, "err": "", "newer": false});
     if src != "server" {
         return out;
     }
-    let local = if local_meta().is_null() { unpack_seed().unwrap_or(Value::Null) } else { local_meta() };
+    let local = if local_meta().is_null() {
+        unpack_seed().unwrap_or(Value::Null)
+    } else {
+        local_meta()
+    };
     out["local"] = local.clone();
     if with_server {
         match server_meta().await {
@@ -472,7 +587,9 @@ pub async fn update() -> Result<Value, String> {
         st["same"] = json!(true);
         return Ok(st);
     }
-    let raw = server::download("/api/wiki/zip").await.map_err(|e| format!("위키 묶음을 못 받았습니다 — {e}"))?;
+    let raw = server::download("/api/wiki/zip")
+        .await
+        .map_err(|e| format!("위키 묶음을 못 받았습니다 — {e}"))?;
     if zip_sha(&raw)? != s(&d["sha"]) {
         return Err("받은 묶음이 서버 판과 다릅니다 — 다시 눌러 주세요".into());
     }
@@ -490,14 +607,20 @@ pub async fn update() -> Result<Value, String> {
 pub async fn read() -> Value {
     let p = home::prefs();
     let src = source(&p);
-    if src == "server" && local_meta().is_null() && unpack_seed().is_none()
+    if src == "server"
+        && local_meta().is_null()
+        && unpack_seed().is_none()
         && let Err(e) = update().await
     {
         return json!({"err": format!("위키를 서버에서 못 받았습니다 — {e}"), "src": "server"});
     }
     let mut d = index(&vault(&p));
     d["src"] = json!(src);
-    d["local"] = if src == "server" { local_meta() } else { Value::Null };
+    d["local"] = if src == "server" {
+        local_meta()
+    } else {
+        Value::Null
+    };
     d
 }
 
@@ -513,11 +636,18 @@ fn admin_file() -> PathBuf {
     copy_dir().join("admin.json")
 }
 fn admin_token() -> String {
-    std::fs::read(admin_file()).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).map(|v| s(&v["token"])).unwrap_or_default()
+    std::fs::read(admin_file())
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .map(|v| s(&v["token"]))
+        .unwrap_or_default()
 }
 /// {login} — 로그인 안 했으면 login 이 빈 글자
 pub fn admin() -> Value {
-    let v = std::fs::read(admin_file()).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).unwrap_or(json!({}));
+    let v = std::fs::read(admin_file())
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .unwrap_or(json!({}));
     json!({"ok": true, "login": s(&v["login"])})
 }
 fn admin_keep(v: &Value) -> Value {
@@ -525,23 +655,42 @@ fn admin_keep(v: &Value) -> Value {
         return json!({"ok": true, "login": v["login"], "must_change": v["must_change"]});
     }
     let _ = std::fs::create_dir_all(copy_dir());
-    match std::fs::write(admin_file(), serde_json::to_vec(&json!({"login": v["login"], "token": v["token"]})).unwrap_or_default()) {
+    match std::fs::write(
+        admin_file(),
+        serde_json::to_vec(&json!({"login": v["login"], "token": v["token"]})).unwrap_or_default(),
+    ) {
         Ok(_) => json!({"ok": true, "login": v["login"], "must_change": false}),
         Err(e) => json!({"ok": false, "err": format!("열쇠를 저장하지 못했습니다 — {e}")}),
     }
 }
 /// 관리자 로그인 → {ok, login, must_change} — must_change 면 열쇠 없음(먼저 비밀번호를 바꾼다: [`admin_passwd`])
 pub async fn admin_login(login: &str, pw: &str) -> Value {
-    match server::post_raw("/api/wiki/admin/login", &json!({"login": login, "pw": pw}), 20).await {
+    match server::post_raw(
+        "/api/wiki/admin/login",
+        &json!({"login": login, "pw": pw}),
+        20,
+    )
+    .await
+    {
         Ok((200, v)) => admin_keep(&v),
-        Ok((_, v)) => json!({"ok": false, "err": v["error"].as_str().unwrap_or("로그인하지 못했습니다")}),
+        Ok((_, v)) => {
+            json!({"ok": false, "err": v["error"].as_str().unwrap_or("로그인하지 못했습니다")})
+        }
         Err(e) => json!({"ok": false, "err": e}),
     }
 }
 pub async fn admin_passwd(login: &str, old: &str, new: &str) -> Value {
-    match server::post_raw("/api/wiki/admin/passwd", &json!({"login": login, "old": old, "new": new}), 20).await {
+    match server::post_raw(
+        "/api/wiki/admin/passwd",
+        &json!({"login": login, "old": old, "new": new}),
+        20,
+    )
+    .await
+    {
         Ok((200, v)) => admin_keep(&v),
-        Ok((_, v)) => json!({"ok": false, "err": v["error"].as_str().unwrap_or("바꾸지 못했습니다")}),
+        Ok((_, v)) => {
+            json!({"ok": false, "err": v["error"].as_str().unwrap_or("바꾸지 못했습니다")})
+        }
         Err(e) => json!({"ok": false, "err": e}),
     }
 }
@@ -560,7 +709,9 @@ fn note_body(rel: &str, base: &str, text: &str) -> Value {
 }
 
 fn who() -> String {
-    std::env::var("COMPUTERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default()
+    std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("USER"))
+        .unwrap_or_default()
 }
 
 /// 글 원문(머리말 포함) → {path, text, sha, exists}
@@ -570,7 +721,9 @@ pub fn get(rel: &str) -> Value {
         Err(e) => return json!({"ok": false, "err": e}),
     };
     match std::fs::read(&p) {
-        Ok(b) => json!({"ok": true, "path": rel, "text": String::from_utf8_lossy(&b).replace("\r\n", "\n"), "sha": sha_hex(&b), "exists": true}),
+        Ok(b) => {
+            json!({"ok": true, "path": rel, "text": String::from_utf8_lossy(&b).replace("\r\n", "\n"), "sha": sha_hex(&b), "exists": true})
+        }
         Err(_) => json!({"ok": true, "path": rel, "text": "", "sha": "", "exists": false}),
     }
 }
@@ -624,7 +777,9 @@ pub async fn save(rel: &str, base: &str, text: &str) -> Value {
             json!({"ok": true, "sha": v["sha"], "ver": v["ver"], "requested": v["queued"] == json!(true) && !auto, "auto": auto})
         }
         Ok((409, v)) => json!({"ok": false, "conflict": true, "text": v["text"], "sha": v["sha"]}),
-        Ok((_, v)) => json!({"ok": false, "err": v["error"].as_str().unwrap_or("서버가 받지 않았습니다")}),
+        Ok((_, v)) => {
+            json!({"ok": false, "err": v["error"].as_str().unwrap_or("서버가 받지 않았습니다")})
+        }
         Err(e) => {
             // 서버에 안 닿음 — 이 PC 사본에 두면 '고친 글'로 잡혀 닿을 때 올라간다(지문은 고치기 시작한 판 그대로)
             if now.as_deref().map(sha_hex).unwrap_or_default() != base {
@@ -646,8 +801,12 @@ pub async fn push() -> Value {
     }
     let root = copy_vault();
     for rel in pending() {
-        let Ok(path) = rel_path(&root, &rel) else { continue };
-        let Ok(b) = std::fs::read(&path) else { continue };
+        let Ok(path) = rel_path(&root, &rel) else {
+            continue;
+        };
+        let Ok(b) = std::fs::read(&path) else {
+            continue;
+        };
         let text = String::from_utf8_lossy(&b).replace("\r\n", "\n");
         let base = read_base().get(&rel).cloned().unwrap_or_default();
         match server::post_raw("/api/wiki/note", &note_body(&rel, &base, &text), 30).await {
@@ -663,7 +822,10 @@ pub async fn push() -> Value {
             Ok((409, v)) => {
                 // 그 사이 원본이 바뀜 — 내 글은 충돌 폴더로, 사본은 원본으로
                 let at = chrono::Local::now().format("%Y%m%d_%H%M%S");
-                let mine = copy_dir().join("충돌").join(format!("{}_{at}.md", rel.trim_end_matches(".md").replace('/', " › ")));
+                let mine = copy_dir().join("충돌").join(format!(
+                    "{}_{at}.md",
+                    rel.trim_end_matches(".md").replace('/', " › ")
+                ));
                 let _ = std::fs::create_dir_all(mine.parent().unwrap());
                 let _ = std::fs::write(&mine, &b);
                 let theirs = s(&v["text"]);
@@ -675,10 +837,16 @@ pub async fn push() -> Value {
                 let mut m = read_base();
                 m.insert(rel.clone(), s(&v["sha"]));
                 let _ = write_base(&m);
-                out["conflicts"].as_array_mut().unwrap().push(json!({"path": rel, "mine": mine}));
+                out["conflicts"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!({"path": rel, "mine": mine}));
             }
             Ok((_, v)) => {
-                out["err"] = json!(format!("{rel}: {}", v["error"].as_str().unwrap_or("서버가 받지 않았습니다")));
+                out["err"] = json!(format!(
+                    "{rel}: {}",
+                    v["error"].as_str().unwrap_or("서버가 받지 않았습니다")
+                ));
             }
             Err(e) => {
                 out["err"] = json!(e);
@@ -700,7 +868,9 @@ pub fn start(app: tauri::AppHandle) {
             if source(&p) == "folder" && n % 10 == 0 {
                 let dir = PathBuf::from(wiki_dir(&p));
                 if dir.join(".git").exists() {
-                    let r = tauri::async_runtime::spawn_blocking(move || git_pull(&dir)).await.unwrap_or_else(|e| Err(e.to_string()));
+                    let r = tauri::async_runtime::spawn_blocking(move || git_pull(&dir))
+                        .await
+                        .unwrap_or_else(|e| Err(e.to_string()));
                     note_pull(&r);
                     if r == Ok(true) {
                         let _ = app.emit("ev", json!({"t": "wiki"}));
@@ -750,14 +920,23 @@ fn note_pull(r: &Result<bool, String>) {
 
 /// 볼트 이름(폴더 끝 이름)
 fn vault_name(dir: &str) -> String {
-    Path::new(dir.trim_end_matches(['/', '\\'])).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| dir.to_string())
+    Path::new(dir.trim_end_matches(['/', '\\']))
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| dir.to_string())
 }
 
 /// 최근 볼트 — 설정 `wiki_vaults`(지금 폴더가 맨 앞, 8개까지)
 fn vaults(p: &Map<String, Value>) -> Vec<String> {
     let mut v: Vec<String> = vec![];
     let now = wiki_dir(p);
-    for d in std::iter::once(now).chain(p.get("wiki_vaults").and_then(|x| x.as_array()).into_iter().flatten().map(s)) {
+    for d in std::iter::once(now).chain(
+        p.get("wiki_vaults")
+            .and_then(|x| x.as_array())
+            .into_iter()
+            .flatten()
+            .map(s),
+    ) {
         if !d.trim().is_empty() && !v.iter().any(|x| x == &d) {
             v.push(d);
         }
@@ -834,7 +1013,9 @@ pub async fn pull_now() -> Value {
     if !dir.join(".git").exists() {
         return json!({"ok": false, "err": "이 폴더는 git 사본이 아닙니다 — GitHub 에서 git clone 한 폴더를 고르세요", "how": "git"});
     }
-    let r = tauri::async_runtime::spawn_blocking(move || git_pull(&dir)).await.unwrap_or_else(|e| Err(e.to_string()));
+    let r = tauri::async_runtime::spawn_blocking(move || git_pull(&dir))
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()));
     note_pull(&r);
     match r {
         Ok(c) => json!({"ok": true, "changed": c, "how": "git"}),
@@ -867,7 +1048,14 @@ pub fn dir_check(path: &str) -> Value {
     let mut n = 0;
     count(&d, &mut n, 0);
     let git = d.join(".git").exists();
-    let why = format!("글 {n}개 · {}", if git { "git 사본 — 켤 때 · 5분마다 GitHub 에서 새 글을 받습니다" } else { "git 사본이 아님 — 새 글은 이 폴더를 직접 바꿔야 들어옵니다" });
+    let why = format!(
+        "글 {n}개 · {}",
+        if git {
+            "git 사본 — 켤 때 · 5분마다 GitHub 에서 새 글을 받습니다"
+        } else {
+            "git 사본이 아님 — 새 글은 이 폴더를 직접 바꿔야 들어옵니다"
+        }
+    );
     let mut out = json!({"ok": n > 0, "path": d.display().to_string(), "why": why});
     if n == 0 {
         out["warn"] = json!(".md 글이 없습니다 — 위키 폴더(jaenan-wiki 를 받은 곳)가 맞나요?");
@@ -883,17 +1071,28 @@ fn git_pull(dir: &Path) -> Result<bool, String> {
     }
     let git = |args: &[&str]| -> Result<String, String> {
         let mut c = std::process::Command::new("git");
-        c.arg("-C").arg(dir).args(args).env("GIT_TERMINAL_PROMPT", "0").env("GIT_HTTP_LOW_SPEED_LIMIT", "1000").env("GIT_HTTP_LOW_SPEED_TIME", "8");
+        c.arg("-C")
+            .arg(dir)
+            .args(args)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GIT_HTTP_LOW_SPEED_LIMIT", "1000")
+            .env("GIT_HTTP_LOW_SPEED_TIME", "8");
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
             c.creation_flags(0x0800_0000); // 창 깜빡임 없이
         }
-        let o = c.output().map_err(|e| format!("git 을 못 띄웠습니다 — {e}"))?;
+        let o = c
+            .output()
+            .map_err(|e| format!("git 을 못 띄웠습니다 — {e}"))?;
         if o.status.success() {
             Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
         } else {
-            Err(String::from_utf8_lossy(&o.stderr).trim().chars().take(300).collect())
+            Err(String::from_utf8_lossy(&o.stderr)
+                .trim()
+                .chars()
+                .take(300)
+                .collect())
         }
     };
     let before = git(&["rev-parse", "HEAD"])?;
@@ -907,7 +1106,9 @@ fn obsidian_config() -> Option<PathBuf> {
     let base = if cfg!(windows) {
         PathBuf::from(std::env::var_os("APPDATA")?)
     } else if cfg!(target_os = "macos") {
-        PathBuf::from(std::env::var_os("HOME")?).join("Library").join("Application Support")
+        PathBuf::from(std::env::var_os("HOME")?)
+            .join("Library")
+            .join("Application Support")
     } else {
         PathBuf::from(std::env::var_os("HOME")?).join(".config")
     };
@@ -922,12 +1123,20 @@ fn obsidian_running() -> bool {
             .args(["/FI", "IMAGENAME eq Obsidian.exe", "/NH"])
             .creation_flags(0x0800_0000)
             .output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).to_lowercase().contains("obsidian.exe"))
+            .map(|o| {
+                String::from_utf8_lossy(&o.stdout)
+                    .to_lowercase()
+                    .contains("obsidian.exe")
+            })
             .unwrap_or(false)
     }
     #[cfg(not(windows))]
     {
-        std::process::Command::new("pgrep").args(["-x", "Obsidian"]).output().map(|o| o.status.success()).unwrap_or(false)
+        std::process::Command::new("pgrep")
+            .args(["-x", "Obsidian"])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
     }
 }
 
@@ -947,13 +1156,24 @@ pub fn obsidian_uri(rel: &str) -> Result<String, String> {
     }
     let cfg = obsidian_config().ok_or("옵시디언 설정 자리를 모릅니다")?;
     if !cfg.parent().is_some_and(|d| d.is_dir()) {
-        return Err("이 PC 에 옵시디언이 없습니다 — https://obsidian.md 에서 설치한 뒤 다시 누르세요(무료)".into());
+        return Err(
+            "이 PC 에 옵시디언이 없습니다 — https://obsidian.md 에서 설치한 뒤 다시 누르세요(무료)"
+                .into(),
+        );
     }
-    let mut j: Value = std::fs::read(&cfg).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(json!({}));
-    let known = j["vaults"].as_object().is_some_and(|m| m.values().any(|v| same_path(&s(&v["path"]), &root)));
+    let mut j: Value = std::fs::read(&cfg)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or(json!({}));
+    let known = j["vaults"]
+        .as_object()
+        .is_some_and(|m| m.values().any(|v| same_path(&s(&v["path"]), &root)));
     if !known {
         if obsidian_running() {
-            return Err(format!("옵시디언이 켜져 있어 위키를 볼트로 더하지 못했습니다 — 옵시디언을 닫고 다시 누르거나, 옵시디언에서 '폴더를 볼트로 열기'로 {} 를 여세요", root.display()));
+            return Err(format!(
+                "옵시디언이 켜져 있어 위키를 볼트로 더하지 못했습니다 — 옵시디언을 닫고 다시 누르거나, 옵시디언에서 '폴더를 볼트로 열기'로 {} 를 여세요",
+                root.display()
+            ));
         }
         let id = &sha_hex(root.to_string_lossy().as_bytes())[..16];
         if !j.is_object() {
@@ -964,15 +1184,22 @@ pub fn obsidian_uri(rel: &str) -> Result<String, String> {
         }
         j["vaults"][id] = json!({"path": root, "ts": chrono::Local::now().timestamp_millis()});
         let tmp = cfg.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec(&j).unwrap_or_default()).map_err(|e| e.to_string())?;
+        std::fs::write(&tmp, serde_json::to_vec(&j).unwrap_or_default())
+            .map_err(|e| e.to_string())?;
         std::fs::rename(&tmp, &cfg).map_err(|e| e.to_string())?;
     }
-    let target = if rel.is_empty() { root.clone() } else { rel_path(&root, rel)? };
+    let target = if rel.is_empty() {
+        root.clone()
+    } else {
+        rel_path(&root, rel)?
+    };
     let mut u = reqwest::Url::parse("obsidian://open").map_err(|e| e.to_string())?;
     if rel.is_empty() {
-        u.query_pairs_mut().append_pair("path", &target.join("index.md").to_string_lossy());
+        u.query_pairs_mut()
+            .append_pair("path", &target.join("index.md").to_string_lossy());
     } else {
-        u.query_pairs_mut().append_pair("path", &target.to_string_lossy());
+        u.query_pairs_mut()
+            .append_pair("path", &target.to_string_lossy());
     }
     Ok(u.to_string().replace('+', "%20")) // 옵시디언은 + 를 빈칸으로 읽지 않는다(진짜 + 는 %2B 로 이미 바뀌어 있다)
 }
@@ -984,7 +1211,9 @@ pub fn obsidian_uri(rel: &str) -> Result<String, String> {
 pub async fn ai_ready() -> Value {
     match server::get_raw("/api/wiki/ai", 10).await {
         Ok((200, v)) => v,
-        Ok((_, v)) => json!({"ok": false, "error": v["error"].as_str().unwrap_or("서버가 아직 AI 편집을 모릅니다 — 서버를 새 판으로")}),
+        Ok((_, v)) => {
+            json!({"ok": false, "error": v["error"].as_str().unwrap_or("서버가 아직 AI 편집을 모릅니다 — 서버를 새 판으로")})
+        }
         Err(e) => json!({"ok": false, "error": e}),
     }
 }
@@ -995,7 +1224,9 @@ pub async fn ai_edit(request: &str, focus: &str) -> Value {
     let body = json!({"request": request, "path": focus, "who": who()});
     let id = match server::post_raw("/api/wiki/ai", &body, 30).await {
         Ok((200, v)) if v["ok"] == json!(true) => s(&v["id"]),
-        Ok((_, v)) => return json!({"ok": false, "err": v["error"].as_str().unwrap_or("서버가 받지 않았습니다")}),
+        Ok((_, v)) => {
+            return json!({"ok": false, "err": v["error"].as_str().unwrap_or("서버가 받지 않았습니다")});
+        }
         Err(e) => return json!({"ok": false, "err": e}),
     };
     for _ in 0..180 {
@@ -1003,10 +1234,14 @@ pub async fn ai_edit(request: &str, focus: &str) -> Value {
         match server::get_raw(&format!("/api/wiki/ai?id={id}"), 15).await {
             Ok((200, v)) => match v["state"].as_str() {
                 Some("done") => return v,
-                Some("error") => return json!({"ok": false, "err": v["error"].as_str().unwrap_or("AI 가 실패했습니다")}),
+                Some("error") => {
+                    return json!({"ok": false, "err": v["error"].as_str().unwrap_or("AI 가 실패했습니다")});
+                }
                 _ => {}
             },
-            Ok((_, v)) => return json!({"ok": false, "err": v["error"].as_str().unwrap_or("작업 상태를 못 읽었습니다")}),
+            Ok((_, v)) => {
+                return json!({"ok": false, "err": v["error"].as_str().unwrap_or("작업 상태를 못 읽었습니다")});
+            }
             Err(_) => {} // 잠깐 끊김 — 다음 번에 다시
         }
     }
@@ -1030,14 +1265,32 @@ pub fn ai_pack(out_dir: &Path) -> Result<Value, String> {
     let nodes = d["nodes"].as_array().cloned().unwrap_or_default();
     let by: HashMap<String, Value> = nodes.iter().map(|n| (s(&n["path"]), n.clone())).collect();
     let page = |n: &Value| {
-        let mut head = vec![format!("\n\n---\n\n# 📄 {}", s(&n["id"])), format!("- 위치: {}", if s(&n["sub"]).is_empty() { "(맨 위)".into() } else { s(&n["sub"]) })];
+        let mut head = vec![
+            format!("\n\n---\n\n# 📄 {}", s(&n["id"])),
+            format!(
+                "- 위치: {}",
+                if s(&n["sub"]).is_empty() {
+                    "(맨 위)".into()
+                } else {
+                    s(&n["sub"])
+                }
+            ),
+        ];
         if !s(&n["summary"]).is_empty() {
-            head.push(format!("- 요약: {}", s(&n["summary"]).trim().trim_matches(['"', '\''])));
+            head.push(format!(
+                "- 요약: {}",
+                s(&n["summary"]).trim().trim_matches(['"', '\''])
+            ));
         }
         if !s(&n["updated"]).is_empty() {
             head.push(format!("- 고친 날: {}", s(&n["updated"])));
         }
-        let al: Vec<String> = n["aliases"].as_array().into_iter().flatten().map(s).collect();
+        let al: Vec<String> = n["aliases"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(s)
+            .collect();
         if !al.is_empty() {
             head.push(format!("- 다른 이름: {}", al.join(", ")));
         }
@@ -1045,17 +1298,36 @@ pub fn ai_pack(out_dir: &Path) -> Result<Value, String> {
     };
     let write = |name: &str, desc: &str, ns: &[Value]| -> Result<Value, String> {
         let body: String = ns.iter().map(page).collect();
-        let text = format!("# 경상남도 재난업무 위키 — {desc}\n\n> 묶은 날 {today} · {}쪽. 각 쪽은 '# 📄 제목' 으로 시작한다. [[이름]] 은 다른 쪽(같은 묶음 파일들 안)을 가리킨다.\n{body}", ns.len());
+        let text = format!(
+            "# 경상남도 재난업무 위키 — {desc}\n\n> 묶은 날 {today} · {}쪽. 각 쪽은 '# 📄 제목' 으로 시작한다. [[이름]] 은 다른 쪽(같은 묶음 파일들 안)을 가리킨다.\n{body}",
+            ns.len()
+        );
         std::fs::write(out_dir.join(format!("{name}.md")), &text).map_err(|e| e.to_string())?;
         Ok(json!({"name": format!("{name}.md"), "pages": ns.len(), "chars": text.chars().count()}))
     };
     let w = &SCHEMA["wiki"];
     let mut files = vec![];
-    let first: Vec<Value> = w["ai_first"].as_array().into_iter().flatten().filter_map(|p| by.get(&s(p)).cloned()).collect();
-    files.push(write("00_먼저읽기", "규칙 · 목차 · 사용법 (AI 가 가장 먼저 읽는다)", &first)?);
+    let first: Vec<Value> = w["ai_first"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| by.get(&s(p)).cloned())
+        .collect();
+    files.push(write(
+        "00_먼저읽기",
+        "규칙 · 목차 · 사용법 (AI 가 가장 먼저 읽는다)",
+        &first,
+    )?);
     let mut used: HashSet<String> = first.iter().map(|n| s(&n["path"])).collect();
     used.extend(w["ai_skip"].as_array().into_iter().flatten().map(s));
-    let rest: Vec<Value> = nodes.iter().filter(|n| { let p = s(&n["path"]); !used.contains(&p) && p.contains('/') && !p.starts_with("proposals/") }).cloned().collect();
+    let rest: Vec<Value> = nodes
+        .iter()
+        .filter(|n| {
+            let p = s(&n["path"]);
+            !used.contains(&p) && p.contains('/') && !p.starts_with("proposals/")
+        })
+        .cloned()
+        .collect();
     for g in w["ai_groups"].as_array().into_iter().flatten() {
         let name = s(&g[0]);
         let kinds: Vec<String> = g[1].as_array().into_iter().flatten().map(s).collect();
@@ -1063,25 +1335,37 @@ pub fn ai_pack(out_dir: &Path) -> Result<Value, String> {
             .iter()
             .filter(|n| {
                 let p = s(&n["path"]);
-                let k = if p.starts_with("대응/") { s(&n["group"]) } else { p.split('/').next().unwrap_or("").to_string() };
+                let k = if p.starts_with("대응/") {
+                    s(&n["group"])
+                } else {
+                    p.split('/').next().unwrap_or("").to_string()
+                };
                 kinds.contains(&k) && !used.contains(&p)
             })
             .cloned()
             .collect();
         ns.sort_by_key(|n| s(&n["path"]));
         if !ns.is_empty() {
-            let desc = name.split_once('_').map(|x| x.1).unwrap_or(&name).replace('_', " · ");
+            let desc = name
+                .split_once('_')
+                .map(|x| x.1)
+                .unwrap_or(&name)
+                .replace('_', " · ");
             files.push(write(&name, &desc, &ns)?);
             used.extend(ns.iter().map(|n| s(&n["path"])));
         }
     }
-    let mut left: Vec<Value> = rest.into_iter().filter(|n| !used.contains(&s(&n["path"]))).collect();
+    let mut left: Vec<Value> = rest
+        .into_iter()
+        .filter(|n| !used.contains(&s(&n["path"])))
+        .collect();
     left.sort_by_key(|n| s(&n["path"]));
     if !left.is_empty() {
         files.push(write("11_그밖", "그 밖", &left)?);
     }
     let crlf = |t: &str| format!("\u{feff}{}", t.replace('\n', "\r\n"));
-    std::fs::write(out_dir.join("지시문.txt"), crlf(&s(&ai_prompt()))).map_err(|e| e.to_string())?;
+    std::fs::write(out_dir.join("지시문.txt"), crlf(&s(&ai_prompt())))
+        .map_err(|e| e.to_string())?;
     let guide = format!(
         "경상남도 재난업무 위키 — AI 용 묶음 ({today})\n\n1. ChatGPT · Claude 의 '프로젝트'(또는 기관 AI 의 참고 자료 · 지식 폴더)를 하나 만든다.\n2. 이 폴더의 .md 파일을 모두 올린다 — 다 못 올리면 00_먼저읽기 와 필요한 분야만.\n3. 지시문.txt 내용을 프로젝트 지침(instructions)에 붙여 넣는다.\n4. 위키가 바뀌면 런처 위키 › [AI에 넣기] › [묶음 만들기] 로 새로 만들어, 프로젝트의 옛 파일을 지우고 새 파일을 올린다.\n\n주의: 위키에 개인정보 · 비공개 자료를 넣지 말고, 외부 AI 사용은 기관 지침을 따른다. AI 의 답은 원문으로 확인한다.\n"
     );
@@ -1096,11 +1380,26 @@ mod tests {
     fn 위키_폴더_git_pull() {
         let d = std::env::temp_dir().join(format!("jaenan_wikipull_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
-        let sh = |c: &str| assert!(std::process::Command::new("sh").arg("-c").arg(c).current_dir(&d).status().unwrap().success(), "{c}");
+        let sh = |c: &str| {
+            assert!(
+                std::process::Command::new("sh")
+                    .arg("-c")
+                    .arg(c)
+                    .current_dir(&d)
+                    .status()
+                    .unwrap()
+                    .success(),
+                "{c}"
+            )
+        };
         std::fs::create_dir_all(&d).unwrap();
-        sh("git init -q -b main up && cd up && git -c user.name=t -c user.email=t@t commit -q --allow-empty -m a && cd .. && git clone -q up copy");
+        sh(
+            "git init -q -b main up && cd up && git -c user.name=t -c user.email=t@t commit -q --allow-empty -m a && cd .. && git clone -q up copy",
+        );
         assert_eq!(git_pull(&d.join("copy")), Ok(false)); // 같으면 그대로
-        sh("cd up && echo x > a.md && git add a.md && git -c user.name=t -c user.email=t@t commit -q -m b");
+        sh(
+            "cd up && echo x > a.md && git add a.md && git -c user.name=t -c user.email=t@t commit -q -m b",
+        );
         assert_eq!(git_pull(&d.join("copy")), Ok(true));
         assert!(d.join("copy/a.md").is_file());
         assert_eq!(git_pull(&d.join("up/..")), Ok(false)); // git 사본이 아니면 아무것도
@@ -1111,14 +1410,19 @@ mod tests {
 
     #[test]
     fn tags_like_python() {
-        assert_eq!(tags_in("#호우 와 a#b 그리고 /#x &#39; ##y #풍수해/기준"), vec!["호우", "풍수해/기준"]);
+        assert_eq!(
+            tags_in("#호우 와 a#b 그리고 /#x &#39; ##y #풍수해/기준"),
+            vec!["호우", "풍수해/기준"]
+        );
         assert!(tags_in("```\n#코드\n```").is_empty());
     }
 
     #[test]
     fn names() {
         assert!(name_ok("대응/a.md").is_ok());
-        for bad in ["../x.md", "/x.md", "C:/x.md", "a/./b.md", "a.txt", "a//b.md"] {
+        for bad in [
+            "../x.md", "/x.md", "C:/x.md", "a/./b.md", "a.txt", "a//b.md",
+        ] {
             assert!(name_ok(bad).is_err(), "{bad}");
         }
     }
@@ -1126,22 +1430,44 @@ mod tests {
     /// 실제 볼트로 파이썬 색인과 견주기 — `WIKI_VAULT=<폴더> cargo test -p jaenan-app wiki_dump -- --nocapture`
     #[test]
     fn wiki_dump() {
-        let Ok(v) = std::env::var("WIKI_VAULT") else { return };
+        let Ok(v) = std::env::var("WIKI_VAULT") else {
+            return;
+        };
         let r = index(Path::new(&v));
         let out = std::env::var("WIKI_DUMP").unwrap_or_else(|_| "/dev/null".into());
-        let mut nodes: Vec<Value> = r["nodes"].as_array().unwrap().iter().map(|n| json!([n["id"], n["group"], n["tags"], n["deg"], n["aliases"]])).collect();
+        let mut nodes: Vec<Value> = r["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| json!([n["id"], n["group"], n["tags"], n["deg"], n["aliases"]]))
+            .collect();
         nodes.sort_by_key(|n| n[0].to_string());
-        let mut links: Vec<String> = r["links"].as_array().unwrap().iter().map(|l| format!("{}>{}", s(&l["source"]), s(&l["target"]))).collect();
+        let mut links: Vec<String> = r["links"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| format!("{}>{}", s(&l["source"]), s(&l["target"])))
+            .collect();
         links.sort();
-        std::fs::write(out, serde_json::to_vec(&json!({"nodes": nodes, "links": links})).unwrap()).unwrap();
+        std::fs::write(
+            out,
+            serde_json::to_vec(&json!({"nodes": nodes, "links": links})).unwrap(),
+        )
+        .unwrap();
     }
 
     /// AI 묶음 — `WIKI_AI_OUT=<폴더> cargo test -p jaenan-app wiki_ai_dump` (볼트는 앱 설정의 위키)
     #[test]
     fn wiki_ai_dump() {
-        let Ok(o) = std::env::var("WIKI_AI_OUT") else { return };
+        let Ok(o) = std::env::var("WIKI_AI_OUT") else {
+            return;
+        };
         let r = ai_pack(Path::new(&o)).unwrap();
-        std::fs::write(Path::new(&o).join("_r.json"), serde_json::to_vec(&r).unwrap()).unwrap();
+        std::fs::write(
+            Path::new(&o).join("_r.json"),
+            serde_json::to_vec(&r).unwrap(),
+        )
+        .unwrap();
     }
 
     #[test]
@@ -1149,8 +1475,16 @@ mod tests {
         let d = std::env::temp_dir().join(format!("wiki_t_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("대응/풍수해/기준")).unwrap();
-        std::fs::write(d.join("index.md"), "---\naliases: [목차]\n---\n[[산사태]] #공통").unwrap();
-        std::fs::write(d.join("대응/풍수해/기준/산사태.md"), "---\nsummary: 산사태 기준\n---\n[[목차|처음]]").unwrap();
+        std::fs::write(
+            d.join("index.md"),
+            "---\naliases: [목차]\n---\n[[산사태]] #공통",
+        )
+        .unwrap();
+        std::fs::write(
+            d.join("대응/풍수해/기준/산사태.md"),
+            "---\nsummary: 산사태 기준\n---\n[[목차|처음]]",
+        )
+        .unwrap();
         let r = index(&d);
         let nodes = r["nodes"].as_array().unwrap();
         assert_eq!(nodes.len(), 2);
@@ -1180,20 +1514,39 @@ mod edit_live {
             let text = format!("{}\n\n<!-- 시험 1 -->\n", s(&g["text"]));
             let v = save("index.md", &s(&g["sha"]), &text).await;
             assert_eq!(v["ok"], json!(true), "{v}");
-            assert!(std::fs::read_to_string(src.join("index.md")).unwrap().contains("시험 1"));
+            assert!(
+                std::fs::read_to_string(src.join("index.md"))
+                    .unwrap()
+                    .contains("시험 1")
+            );
             assert!(pending().is_empty());
             // 2) 옛 지문으로 저장 → 충돌
             let v = save("index.md", &s(&g["sha"]), "# 다른 글").await;
             assert_eq!(v["conflict"], json!(true), "{v}");
             // 3) 옵시디언에서 고친 셈 — 사본 파일을 바로 고치면 올라간다
             let p = copy_vault().join("log.md");
-            std::fs::write(&p, format!("{}\n<!-- 옵시디언 -->\n", std::fs::read_to_string(&p).unwrap())).unwrap();
+            std::fs::write(
+                &p,
+                format!(
+                    "{}\n<!-- 옵시디언 -->\n",
+                    std::fs::read_to_string(&p).unwrap()
+                ),
+            )
+            .unwrap();
             assert_eq!(pending(), vec!["log.md".to_string()]);
             let r = push().await;
             assert_eq!(r["pushed"], json!(["log.md"]), "{r}");
-            assert!(std::fs::read_to_string(src.join("log.md")).unwrap().contains("옵시디언"));
+            assert!(
+                std::fs::read_to_string(src.join("log.md"))
+                    .unwrap()
+                    .contains("옵시디언")
+            );
             // 4) 새 글
-            std::fs::write(copy_vault().join("공통").join("시험 새 글.md"), "# 시험 새 글\n[[index]]\n").unwrap();
+            std::fs::write(
+                copy_vault().join("공통").join("시험 새 글.md"),
+                "# 시험 새 글\n[[index]]\n",
+            )
+            .unwrap();
             let r = push().await;
             assert_eq!(r["pushed"], json!(["공통/시험 새 글.md"]), "{r}");
             // 5) 양쪽이 고침 → 충돌 폴더

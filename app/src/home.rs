@@ -14,9 +14,16 @@ pub fn root() -> PathBuf {
     if cfg!(debug_assertions) || cfg!(test) {
         // app → 저장소 뿌리(시험은 --release 로 돌아도 — CI)
         // canonicalize 는 윈도에서 \\?\ 를 붙여 화면 · 한글에 그대로 나간다 — 부모 둘만 올라간다
-        return std::path::Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(1).map(PathBuf::from).unwrap_or_default();
+        return std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(1)
+            .map(PathBuf::from)
+            .unwrap_or_default();
     }
-    std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())).unwrap_or_default()
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|p| p.to_path_buf()))
+        .unwrap_or_default()
 }
 
 pub fn out_dir() -> PathBuf {
@@ -58,7 +65,10 @@ fn key_files() -> Vec<PathBuf> {
 
 /// 실제로 읽고 쓸 api_keys.txt — 있는 것 중 첫째(공용 → 앱 폴더), 아무것도 없으면 앱 폴더에 새로(config.api_keys_path)
 pub fn key_file() -> PathBuf {
-    key_files().into_iter().find(|p| p.exists()).unwrap_or_else(|| root().join("api_keys.txt"))
+    key_files()
+        .into_iter()
+        .find(|p| p.exists())
+        .unwrap_or_else(|| root().join("api_keys.txt"))
 }
 
 /// 키 하나 — 파일에서 `이름=값` 줄. 없으면 환경변수

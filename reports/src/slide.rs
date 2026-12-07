@@ -13,7 +13,13 @@ use std::path::Path;
 
 const SITE: &str = "https://sansatai.forest.go.kr";
 const VWORLD: &str = "https://api.vworld.kr/req/wmts/1.0.0/{VWORLD_KEY}";
-pub const GRADE_RGB: [[u8; 3]; 5] = [[255, 0, 0], [255, 201, 0], [182, 255, 142], [48, 194, 255], [0, 0, 255]];
+pub const GRADE_RGB: [[u8; 3]; 5] = [
+    [255, 0, 0],
+    [255, 201, 0],
+    [182, 255, 142],
+    [48, 194, 255],
+    [0, 0, 255],
+];
 const Z: u32 = 10;
 /// 경남 둘레(경도 · 위도)
 const BOX: (f64, f64, f64, f64) = (127.55, 34.47, 129.27, 35.95);
@@ -57,8 +63,16 @@ impl Slide {
     }
     /// '7.18. 20시'
     pub fn at_short(&self) -> String {
-        let d: Vec<u32> = self.at.split(|c: char| !c.is_ascii_digit()).filter_map(|x| x.parse().ok()).collect();
-        if d.len() >= 4 { format!("{}.{}. {}시", d[1], d[2], d[3]) } else { self.at.clone() }
+        let d: Vec<u32> = self
+            .at
+            .split(|c: char| !c.is_ascii_digit())
+            .filter_map(|x| x.parse().ok())
+            .collect();
+        if d.len() >= 4 {
+            format!("{}.{}. {}시", d[1], d[2], d[3])
+        } else {
+            self.at.clone()
+        }
     }
     /// (현재위험도) 줄 — '- 도내 산사태 위험도 대부분 5등급(99.6%)으로 낮음 …'
     pub fn lines(&self) -> Vec<String> {
@@ -77,14 +91,28 @@ impl Slide {
                 let mut ss: Vec<&Sigun> = self.sigun.iter().filter(|s| s.n[g] > 0).collect();
                 ss.sort_by(|x, y| y.n[g].cmp(&x.n[g]));
                 let names: Vec<String> = ss.iter().take(6).map(|s| s.name.clone()).collect();
-                let more = if ss.len() > 6 { format!(" 등 {}개 시군", ss.len()) } else { String::new() };
+                let more = if ss.len() > 6 {
+                    format!(" 등 {}개 시군", ss.len())
+                } else {
+                    String::new()
+                };
                 format!("{}등급 {:.1}%({}{more})", g + 1, pct(a[g]), names.join("·"))
             })
             .collect();
         if hi.is_empty() {
-            out.push(format!("- 도내 산사태 위험도 대부분 {}등급({:.1}%)으로 {}, 1~3등급 없음", main + 1, pct(a[main]), word(main)));
+            out.push(format!(
+                "- 도내 산사태 위험도 대부분 {}등급({:.1}%)으로 {}, 1~3등급 없음",
+                main + 1,
+                pct(a[main]),
+                word(main)
+            ));
         } else {
-            out.push(format!("- 도내 산사태 위험도 대부분 {}등급({:.1}%), 위험 지역 {}", main + 1, pct(a[main]), hi.join(", ")));
+            out.push(format!(
+                "- 도내 산사태 위험도 대부분 {}등급({:.1}%), 위험 지역 {}",
+                main + 1,
+                pct(a[main]),
+                hi.join(", ")
+            ));
         }
         out
     }
@@ -103,14 +131,35 @@ fn json(ctx: &mut Ctx, url: &str) -> Option<serde_json::Value> {
 
 /// 시군 선(위경도 고리) — template/geo/경남시군.json
 pub fn sigun_rings(root: &Path) -> Rings {
-    let Ok(b) = std::fs::read(root.join("template/geo/경남시군.json")) else { return vec![] };
-    let Ok(j) = serde_json::from_slice::<serde_json::Value>(&b) else { return vec![] };
+    let Ok(b) = std::fs::read(root.join("template/geo/경남시군.json")) else {
+        return vec![];
+    };
+    let Ok(j) = serde_json::from_slice::<serde_json::Value>(&b) else {
+        return vec![];
+    };
     j["sigun"]
         .as_array()
         .map(|a| {
             a.iter()
                 .map(|s| {
-                    let rings = s["rings"].as_array().map(|rs| rs.iter().map(|r| r.as_array().map(|ps| ps.iter().filter_map(|p| Some((p[0].as_f64()?, p[1].as_f64()?))).collect()).unwrap_or_default()).collect()).unwrap_or_default();
+                    let rings = s["rings"]
+                        .as_array()
+                        .map(|rs| {
+                            rs.iter()
+                                .map(|r| {
+                                    r.as_array()
+                                        .map(|ps| {
+                                            ps.iter()
+                                                .filter_map(|p| {
+                                                    Some((p[0].as_f64()?, p[1].as_f64()?))
+                                                })
+                                                .collect()
+                                        })
+                                        .unwrap_or_default()
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
                     (s["name"].as_str().unwrap_or("").to_string(), rings)
                 })
                 .collect()
@@ -163,18 +212,45 @@ pub fn slide_map(ctx: &mut Ctx, root: &Path) -> Result<Slide, String> {
 
     // 위험도 — 자료 받는 곳이 서버 쪽이면 지도 서버(`/api/report-data/slide-img`, 같은 상자 · 크기, 분석 시각은 머리 x-anal).
     // 못 받으면(또는 기상청 직접만) 산림청 지금 판(getRealTimeMapView.do → serviceUrl · anlssDtm) → iServer HAZARD 그림
-    let srv = format!("{}?srs=3857&bbox={bl:.3},{bb:.3},{br:.3},{bt:.3}&w={mw}&h={mh}", jaenan_core::source::SLIDE_IMG);
-    let mut hz = ctx.fetch.get(&srv).ok().and_then(|b| image::load_from_memory(&b).ok()).map(|i| i.to_rgba8()).filter(|i| i.dimensions() == (mw, mh));
-    let mut at = hz.as_ref().and_then(|_| ctx.fetch.last_anal()).map(|a| anal_text(&a)).unwrap_or_default();
+    let srv = format!(
+        "{}?srs=3857&bbox={bl:.3},{bb:.3},{br:.3},{bt:.3}&w={mw}&h={mh}",
+        jaenan_core::source::SLIDE_IMG
+    );
+    let mut hz = ctx
+        .fetch
+        .get(&srv)
+        .ok()
+        .and_then(|b| image::load_from_memory(&b).ok())
+        .map(|i| i.to_rgba8())
+        .filter(|i| i.dimensions() == (mw, mh));
+    let mut at = hz
+        .as_ref()
+        .and_then(|_| ctx.fetch.last_anal())
+        .map(|a| anal_text(&a))
+        .unwrap_or_default();
     let mut hz_url = None;
     if hz.is_none() {
-        let v = json(ctx, &format!("{SITE}/mhms_pub/mhms/lndsInfo/getRealTimeMapView.do")).ok_or("산림청 산사태정보시스템에 닿지 않음")?;
-        let svc = v["serviceUrl"].as_str().filter(|s| !s.is_empty()).ok_or("산림청이 분석 판 주소를 주지 않음")?.replacen("/gis1/", "/gis1/ictout/", 1);
+        let v = json(
+            ctx,
+            &format!("{SITE}/mhms_pub/mhms/lndsInfo/getRealTimeMapView.do"),
+        )
+        .ok_or("산림청 산사태정보시스템에 닿지 않음")?;
+        let svc = v["serviceUrl"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or("산림청이 분석 판 주소를 주지 않음")?
+            .replacen("/gis1/", "/gis1/ictout/", 1);
         at = v["anlssDtm"].as_str().unwrap_or("").to_string();
-        let vb = format!("{{\"leftBottom\":{{\"x\":{bl:.1},\"y\":{bb:.1}}},\"rightTop\":{{\"x\":{br:.1},\"y\":{bt:.1}}}}}");
+        let vb = format!(
+            "{{\"leftBottom\":{{\"x\":{bl:.1},\"y\":{bb:.1}}},\"rightTop\":{{\"x\":{br:.1},\"y\":{bt:.1}}}}}"
+        );
         hz_url = Some(format!(
             "{SITE}{svc}/maps/HAZARD/image.png?viewBounds={}&width={mw}&height={mh}&transparent=true&prjCoordSys=%7B%22epsgCode%22%3A3857%7D",
-            vb.replace('{', "%7B").replace('}', "%7D").replace('"', "%22").replace(':', "%3A").replace(',', "%2C")
+            vb.replace('{', "%7B")
+                .replace('}', "%7D")
+                .replace('"', "%22")
+                .replace(':', "%3A")
+                .replace(',', "%2C")
         ));
     }
 
@@ -185,8 +261,18 @@ pub fn slide_map(ctx: &mut Ctx, root: &Path) -> Result<Slide, String> {
         for ty in (y0 / 256.0) as u32..=((y1 - 1.0) / 256.0) as u32 {
             for tx in (x0 / 256.0) as u32..=((x1 - 1.0) / 256.0) as u32 {
                 let url = format!("{VWORLD}/{layer}/{Z}/{ty}/{tx}.{ext}");
-                if let Some(im) = ctx.fetch.get(&url).ok().and_then(|b| image::load_from_memory(&b).ok()) {
-                    image::imageops::overlay(base, &im.to_rgba8(), (tx as f64 * 256.0 - x0) as i64, (ty as f64 * 256.0 - y0) as i64);
+                if let Some(im) = ctx
+                    .fetch
+                    .get(&url)
+                    .ok()
+                    .and_then(|b| image::load_from_memory(&b).ok())
+                {
+                    image::imageops::overlay(
+                        base,
+                        &im.to_rgba8(),
+                        (tx as f64 * 256.0 - x0) as i64,
+                        (ty as f64 * 256.0 - y0) as i64,
+                    );
                     got += 1;
                 }
             }
@@ -195,28 +281,56 @@ pub fn slide_map(ctx: &mut Ctx, root: &Path) -> Result<Slide, String> {
     };
     let sat = tiles(&mut base, ctx, "Satellite", "jpeg");
     if let Some(u) = &hz_url {
-        hz = Some(ctx.fetch.get(u).ok().and_then(|b| image::load_from_memory(&b).ok()).ok_or("산림청 위험도 그림을 받지 못함")?.to_rgba8());
+        hz = Some(
+            ctx.fetch
+                .get(u)
+                .ok()
+                .and_then(|b| image::load_from_memory(&b).ok())
+                .ok_or("산림청 위험도 그림을 받지 못함")?
+                .to_rgba8(),
+        );
     }
     let hz = hz.ok_or("산림청 위험도 그림을 받지 못함")?;
     if hz.dimensions() != (mw, mh) {
-        return Err(format!("산림청 위험도 그림 크기가 다름({}x{})", hz.width(), hz.height()));
+        return Err(format!(
+            "산림청 위험도 그림 크기가 다름({}x{})",
+            hz.width(),
+            hz.height()
+        ));
     }
 
     // 시군 칸(마스크) · 픽셀 세기
     let rings = sigun_rings(root);
     let px_rings: Rings = rings
         .iter()
-        .map(|(n, rs)| (n.clone(), rs.iter().map(|r| r.iter().map(|&(lo, la)| {
-            let (x, y) = merc_px(lo, la, wpx);
-            (x - x0, y - y0)
-        }).collect()).collect()))
+        .map(|(n, rs)| {
+            (
+                n.clone(),
+                rs.iter()
+                    .map(|r| {
+                        r.iter()
+                            .map(|&(lo, la)| {
+                                let (x, y) = merc_px(lo, la, wpx);
+                                (x - x0, y - y0)
+                            })
+                            .collect()
+                    })
+                    .collect(),
+            )
+        })
         .collect();
     let (w, h) = (mw as usize, mh as usize);
     let mut mask = vec![0u8; w * h];
     for (i, (_, rs)) in px_rings.iter().enumerate() {
         fill_mask(&mut mask, w, h, rs, i as u8 + 1);
     }
-    let mut sg: Vec<Sigun> = px_rings.iter().map(|(n, _)| Sigun { name: n.clone(), n: [0; 5] }).collect();
+    let mut sg: Vec<Sigun> = px_rings
+        .iter()
+        .map(|(n, _)| Sigun {
+            name: n.clone(),
+            n: [0; 5],
+        })
+        .collect();
     for (i, p) in hz.pixels().enumerate() {
         if p.0[3] < 128 {
             continue;
@@ -225,7 +339,10 @@ pub fn slide_map(ctx: &mut Ctx, root: &Path) -> Result<Slide, String> {
         if id == 0 {
             continue;
         }
-        if let Some(g) = GRADE_RGB.iter().position(|c| (0..3).all(|k| (c[k] as i32 - p.0[k] as i32).abs() <= 24)) {
+        if let Some(g) = GRADE_RGB
+            .iter()
+            .position(|c| (0..3).all(|k| (c[k] as i32 - p.0[k] as i32).abs() <= 24))
+        {
             sg[id as usize - 1].n[g] += 1;
         }
     }
@@ -259,8 +376,16 @@ pub fn slide_map(ctx: &mut Ctx, root: &Path) -> Result<Slide, String> {
     let base = image::imageops::resize(&base, mw, mh, image::imageops::FilterType::CatmullRom);
     let pw = 440u32;
     let mut img = image::RgbImage::from_pixel(mw + pw, mh, image::Rgb([255, 255, 255]));
-    image::imageops::overlay(&mut img, &image::DynamicImage::ImageRgba8(base).to_rgb8(), 0, 0);
-    let mut cv = Canvas { img, font: crate::climate::hangul_font() };
+    image::imageops::overlay(
+        &mut img,
+        &image::DynamicImage::ImageRgba8(base).to_rgb8(),
+        0,
+        0,
+    );
+    let mut cv = Canvas {
+        img,
+        font: crate::climate::hangul_font(),
+    };
     for (_, rs) in &px_rings {
         for r in rs {
             let mut pts: Vec<(f64, f64)> = r.iter().map(|&(x, y)| (x * k, y * k)).collect();
@@ -273,11 +398,39 @@ pub fn slide_map(ctx: &mut Ctx, root: &Path) -> Result<Slide, String> {
     let mut y = 24.0;
     cv.text("강우반영 산사태위험도", px, y, 20.0, ink, 'l', 't');
     y += 20.0 * PT + 12.0;
-    cv.text(&format!("산림청 · {} 분석", Slide { png: vec![], at: at.clone(), sigun: vec![] }.at_short()), px, y, 13.0, [90, 90, 90], 'l', 't');
+    cv.text(
+        &format!(
+            "산림청 · {} 분석",
+            Slide {
+                png: vec![],
+                at: at.clone(),
+                sigun: vec![]
+            }
+            .at_short()
+        ),
+        px,
+        y,
+        13.0,
+        [90, 90, 90],
+        'l',
+        't',
+    );
     y += 13.0 * PT + 26.0;
     for g in 0..5 {
         cv.rect(px, y, 40.0, 26.0, Some(GRADE_RGB[g]), Some([120, 120, 120]));
-        cv.text(&format!("{}등급  {}", g + 1, ["매우 높음", "높음", "보통", "낮음", "매우 낮음"][g]), px + 54.0, y + 13.0, 14.0, ink, 'l', 'c');
+        cv.text(
+            &format!(
+                "{}등급  {}",
+                g + 1,
+                ["매우 높음", "높음", "보통", "낮음", "매우 낮음"][g]
+            ),
+            px + 54.0,
+            y + 13.0,
+            14.0,
+            ink,
+            'l',
+            'c',
+        );
         y += 38.0;
     }
     y += 18.0;
@@ -285,7 +438,12 @@ pub fn slide_map(ctx: &mut Ctx, root: &Path) -> Result<Slide, String> {
     y += 14.0 * PT + 14.0;
     let order: Vec<&Sigun> = {
         let mut v: Vec<&Sigun> = sg.iter().collect();
-        v.sort_by_key(|s| jaenan_core::SIGUN.iter().position(|x| *x == s.name).unwrap_or(99));
+        v.sort_by_key(|s| {
+            jaenan_core::SIGUN
+                .iter()
+                .position(|x| *x == s.name)
+                .unwrap_or(99)
+        });
         v
     };
     let colw = (pw as f64 - 40.0) / 2.0;
@@ -298,8 +456,18 @@ pub fn slide_map(ctx: &mut Ctx, root: &Path) -> Result<Slide, String> {
         cv.rect(cx, cy, 22.0, 22.0, Some(fill), Some([120, 120, 120]));
         cv.text(&label, cx + 32.0, cy + 11.0, 13.0, ink, 'l', 'c');
     }
-    cv.text("※ 5등급 → 1등급으로 갈수록 위험도 상승", px, mh as f64 - 20.0, 11.0, [90, 90, 90], 'l', 'b');
+    cv.text(
+        "※ 5등급 → 1등급으로 갈수록 위험도 상승",
+        px,
+        mh as f64 - 20.0,
+        11.0,
+        [90, 90, 90],
+        'l',
+        'b',
+    );
     let mut png = vec![];
-    cv.img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    cv.img
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .map_err(|e| e.to_string())?;
     Ok(Slide { png, at, sigun: sg })
 }

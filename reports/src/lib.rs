@@ -6,20 +6,20 @@
 //! 3. 조각 글자 — 요일 색(토 파랑 · 일/공휴일 빨강) · [특보](윗첨자 · 굵게 · 예정 파랑) · 통보문 아래 그 날 예상 강수 줄(맑은 고딕 10pt)
 //! 4. 나머지 칸 글자 — 그림 · 조각으로 넣은 칸은 다시 덮지 않는다
 
+pub mod alert_img;
 pub mod climate;
 pub mod defaults;
-pub mod typhoon_brief;
-pub mod temp_table;
-pub mod kakao;
-pub mod alert_img;
 pub mod emergency;
+pub mod kakao;
 pub mod nature;
 pub mod put;
 pub mod quick;
 pub mod slide;
 pub mod table;
+pub mod temp_table;
 pub mod tide;
 pub mod typhoon;
+pub mod typhoon_brief;
 
 use jaenan_core::{Ctx, Full, Kind};
 use jaenan_hwp::{Doc, Fit, Run};
@@ -53,7 +53,10 @@ pub fn template_of(job: &str) -> Option<&'static str> {
 
 /// 내 서식 사본 경로 — `내 서식/<이름>.hwp`(속이 HWPX 면 .hwpx — 한글이 확장자로 고른다). 실린 서식 바이트를 보고 정한다
 pub fn my_template(root: &Path, rel: &str) -> PathBuf {
-    let stem = Path::new(rel).file_stem().and_then(|s| s.to_str()).unwrap_or("서식");
+    let stem = Path::new(rel)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("서식");
     let dir = root.join(MY_TPL_DIR);
     for ext in ["hwp", "hwpx"] {
         let p = dir.join(format!("{stem}.{ext}"));
@@ -61,7 +64,9 @@ pub fn my_template(root: &Path, rel: &str) -> PathBuf {
             return p;
         }
     }
-    let zip = std::fs::read(root.join(rel)).ok().is_some_and(|b| b.starts_with(b"PK"));
+    let zip = std::fs::read(root.join(rel))
+        .ok()
+        .is_some_and(|b| b.starts_with(b"PK"));
     dir.join(format!("{stem}.{}", if zip { "hwpx" } else { "hwp" }))
 }
 
@@ -73,7 +78,9 @@ pub fn tpl(root: &Path, rel: &str) -> PathBuf {
 
 /// 날씨 칸 — +1~+7 은 오전(1) · 오후(2), +8~+10 은 한 칸
 fn weather_cells() -> Vec<String> {
-    let mut v: Vec<String> = (1..=7).flat_map(|d| [format!("+{d}w1"), format!("+{d}w2")]).collect();
+    let mut v: Vec<String> = (1..=7)
+        .flat_map(|d| [format!("+{d}w1"), format!("+{d}w2")])
+        .collect();
     v.extend(["+8w".into(), "+9w".into(), "+10w".into()]);
     v
 }
@@ -84,7 +91,9 @@ pub mod icons {
     use std::path::{Path, PathBuf};
     use std::sync::LazyLock;
 
-    static RAIN_SNOW: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"비\s*/\s*눈|눈\s*/\s*비|비\s*또는\s*눈|눈\s*또는\s*비|비눈|눈비").unwrap());
+    static RAIN_SNOW: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"비\s*/\s*눈|눈\s*/\s*비|비\s*또는\s*눈|눈\s*또는\s*비|비눈|눈비").unwrap()
+    });
     static RAIN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(^|[\s/])비($|[\s/,])").unwrap());
     static WS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").unwrap());
     static NUM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(.*?)(\d+)$").unwrap());
@@ -106,7 +115,10 @@ pub mod icons {
 
     /// 날씨 낱말 → 아이콘 갈래(= 그림 파일 이름)
     pub fn classify(w: &str) -> Option<&'static str> {
-        let w = WS.replace_all(w.trim().trim_matches('"').replace('_', " ").as_str(), " ").trim().to_string();
+        let w = WS
+            .replace_all(w.trim().trim_matches('"').replace('_', " ").as_str(), " ")
+            .trim()
+            .to_string();
         if w.is_empty() || matches!(w.as_str(), "none" | "nan" | "-99" | "None" | "null") {
             return None;
         }
@@ -114,7 +126,11 @@ pub mod icons {
         Some(if w.contains("소나기") {
             "소나기"
         } else if RAIN_SNOW.is_match(&w) {
-            if some { "가끔 비 또는 눈" } else { "비 또는 눈" }
+            if some {
+                "가끔 비 또는 눈"
+            } else {
+                "비 또는 눈"
+            }
         } else if w.contains('눈') {
             "눈"
         } else if RAIN.is_match(&w) {
@@ -135,7 +151,10 @@ pub mod icons {
         let mut counts: Vec<(&'static str, i64)> = vec![];
         for piece in value.split(',').map(str::trim).filter(|p| !p.is_empty()) {
             let (word, n) = match NUM.captures(piece) {
-                Some(c) => (c.get(1).unwrap().as_str().to_string(), c[2].parse::<i64>().unwrap_or(1)),
+                Some(c) => (
+                    c.get(1).unwrap().as_str().to_string(),
+                    c[2].parse::<i64>().unwrap_or(1),
+                ),
                 None => (piece.to_string(), 1),
             };
             if let Some(k) = classify(&word) {
@@ -157,7 +176,11 @@ pub mod icons {
     /// 갈래 → 그림 파일. 밤 칸(이름 끝 2)이면 맑음 · 구름많음은 밤 그림(…1.png)
     pub fn picture(dir: &Path, key: &str, cell: &str) -> Option<PathBuf> {
         let night = cell.ends_with('2') && cell.contains('w') && matches!(key, "맑음" | "구름많음");
-        let p = dir.join(if night { format!("{key}1.png") } else { format!("{key}.png") });
+        let p = dir.join(if night {
+            format!("{key}1.png")
+        } else {
+            format!("{key}.png")
+        });
         p.is_file().then_some(p)
     }
 }
@@ -190,7 +213,11 @@ pub fn daw_runs(picks: &[(f64, String, String)]) -> Vec<Run> {
         if i > 0 {
             runs.push(run(", "));
         }
-        runs.push(Run { text: sg.chars().take(2).collect(), superscript: true, ..Default::default() });
+        runs.push(Run {
+            text: sg.chars().take(2).collect(),
+            superscript: true,
+            ..Default::default()
+        });
         runs.push(run(&format!("{name} {v:.1}mm")));
     }
     runs
@@ -198,11 +225,29 @@ pub fn daw_runs(picks: &[(f64, String, String)]) -> Vec<Run> {
 
 /// 일일상황보고 [다우지점] 기상청 AWS 길 — 이틀 누계 상위, 시군당 per · 모두 total(서버판 `_다우지점조각`: build_rain_table(days=2) → 다우지점고르기).
 /// 강수 표를 못 만들면 [](칸을 비운다)
-pub fn daily_daw_kma(ctx: &mut Ctx, root: &Path, per: usize, total: usize) -> Vec<(f64, String, String)> {
+pub fn daily_daw_kma(
+    ctx: &mut Ctx,
+    root: &Path,
+    per: usize,
+    total: usize,
+) -> Vec<(f64, String, String)> {
     use jaenan_core::rtable;
-    let base = chrono::NaiveDateTime::parse_from_str(&format!("{:0<12}", ctx.tm.chars().filter(|c| c.is_ascii_digit()).take(12).collect::<String>()), "%Y%m%d%H%M").ok();
+    let base = chrono::NaiveDateTime::parse_from_str(
+        &format!(
+            "{:0<12}",
+            ctx.tm
+                .chars()
+                .filter(|c| c.is_ascii_digit())
+                .take(12)
+                .collect::<String>()
+        ),
+        "%Y%m%d%H%M",
+    )
+    .ok();
     let st = rtable::load_stations(root);
-    rtable::build(ctx, &st, base, 2, None, true).map(|t| rtable::top_stations(&t, per, total)).unwrap_or_default()
+    rtable::build(ctx, &st, base, 2, None, true)
+        .map(|t| rtable::top_stations(&t, per, total))
+        .unwrap_or_default()
 }
 
 /// 무엇을 넣었나(로그 · 시험)
@@ -215,7 +260,10 @@ pub struct Made {
 }
 
 fn run(text: &str) -> Run {
-    Run { text: text.to_string(), ..Default::default() }
+    Run {
+        text: text.to_string(),
+        ..Default::default()
+    }
 }
 
 /// [상황날짜] 칸 — '11.⁠ 17.(화)' · 줄 바꿈 · 빨간 '20:00'. 월 · 일 사이는 고정폭 빈 칸(U+2007, 한 자리 월은 두 칸 — 서식 견본대로)
@@ -226,11 +274,25 @@ fn situation_date(tm: &str) -> Option<Vec<Run>> {
     let sp = "\u{2007}".repeat(if m >= 10 { 1 } else { 2 });
     let hh = tm.get(8..10)?;
     let mi = tm.get(10..12).filter(|x| !x.is_empty()).unwrap_or("00");
-    Some(vec![run(&format!("{m}.{sp}{day}.({wd})")), run("\n"), Run { text: format!("{hh}:{mi:0<2}"), color: Some("#ff0000".into()), ..Default::default() }])
+    Some(vec![
+        run(&format!("{m}.{sp}{day}.({wd})")),
+        run("\n"),
+        Run {
+            text: format!("{hh}:{mi:0<2}"),
+            color: Some("#ff0000".into()),
+            ..Default::default()
+        },
+    ])
 }
 
 /// 기상상황보고 · 일일상황보고 한 벌 — `template` 서식에 `full`(core) 을 넣어 `out` 에 .hwp 로
-pub fn situation(ctx: &Ctx, full: &Full, template: &Path, out: &Path, o: &WeatherOpts) -> Result<Made, String> {
+pub fn situation(
+    ctx: &Ctx,
+    full: &Full,
+    template: &Path,
+    out: &Path,
+    o: &WeatherOpts,
+) -> Result<Made, String> {
     let mut doc = Doc::open_path(template)?;
     let mut made = Made::default();
     if ctx.kind == Kind::Daily {
@@ -242,11 +304,19 @@ pub fn situation(ctx: &Ctx, full: &Full, template: &Path, out: &Path, o: &Weathe
     // 1. 날씨 아이콘 · 로고
     if o.icons {
         for cell in weather_cells().into_iter().filter(|c| names.contains(c)) {
-            let raw = full.weather_raw.get(&cell).map(String::as_str).unwrap_or("none");
+            let raw = full
+                .weather_raw
+                .get(&cell)
+                .map(String::as_str)
+                .unwrap_or("none");
             if raw == "none" {
                 continue;
             }
-            let Some(png) = icons::representative(raw).and_then(|k| icons::picture(&o.icon_dir, k, &cell)) else { continue };
+            let Some(png) =
+                icons::representative(raw).and_then(|k| icons::picture(&o.icon_dir, k, &cell))
+            else {
+                continue;
+            };
             let bytes = std::fs::read(&png).map_err(|e| e.to_string())?;
             match doc.picture_in_field(&cell, &bytes, Fit::Height(o.icon_mm)) {
                 Ok(()) => {
@@ -283,15 +353,30 @@ pub fn situation(ctx: &Ctx, full: &Full, template: &Path, out: &Path, o: &Weathe
     let mut rich: Vec<(String, Vec<Run>)> = vec![];
     // 현재기온 — 대표지점이 빠져 대신 채운 시군은 빨간 글씨(값이 없으면 '자료없음')
     for s in &full.temp_subs {
-        let t = if s.at.is_some() { full.v.get(s.sigun).cloned().unwrap_or_else(|| s.cell(1)) } else { s.cell(1) };
-        rich.push((s.sigun.to_string(), vec![Run { text: t, color: Some("#ff0000".into()), ..Default::default() }]));
+        let t = if s.at.is_some() {
+            full.v.get(s.sigun).cloned().unwrap_or_else(|| s.cell(1))
+        } else {
+            s.cell(1)
+        };
+        rich.push((
+            s.sigun.to_string(),
+            vec![Run {
+                text: t,
+                color: Some("#ff0000".into()),
+                ..Default::default()
+            }],
+        ));
     }
     for (cell, idx) in &full.weekday {
         let v = full.v.get(cell).cloned().unwrap_or_default();
         let cs: Vec<char> = v.chars().collect();
         if (*idx == 5 || *idx == 6) && cs.len() >= 3 && v.ends_with(')') {
             let head: String = cs[..cs.len() - 2].iter().collect();
-            let day = Run { text: cs[cs.len() - 2].to_string(), color: Some(if *idx == 5 { "#0000ff" } else { "#ff0000" }.into()), ..Default::default() };
+            let day = Run {
+                text: cs[cs.len() - 2].to_string(),
+                color: Some(if *idx == 5 { "#0000ff" } else { "#ff0000" }.into()),
+                ..Default::default()
+            };
             rich.push((cell.clone(), vec![run(&head), day, run(")")]));
         }
     }
@@ -302,8 +387,18 @@ pub fn situation(ctx: &Ctx, full: &Full, template: &Path, out: &Path, o: &Weathe
                 runs.push(run("\n"));
             }
             for r in line {
-                let t = if !r.text.is_empty() && r.text.chars().all(|c| c == '\r' || c == '\n') { "\n".to_string() } else { r.text.clone() };
-                runs.push(Run { text: t, superscript: r.sup, color: r.color.clone(), bold: r.bold.then_some(true), ..Default::default() });
+                let t = if !r.text.is_empty() && r.text.chars().all(|c| c == '\r' || c == '\n') {
+                    "\n".to_string()
+                } else {
+                    r.text.clone()
+                };
+                runs.push(Run {
+                    text: t,
+                    superscript: r.sup,
+                    color: r.color.clone(),
+                    bold: r.bold.then_some(true),
+                    ..Default::default()
+                });
             }
         }
         rich.push(("특보".into(), runs));
@@ -314,12 +409,21 @@ pub fn situation(ctx: &Ctx, full: &Full, template: &Path, out: &Path, o: &Weathe
             continue;
         }
         let body = &full.notice.days[i];
-        let mut runs = if body != "none" { vec![run(body)] } else { vec![] };
+        let mut runs = if body != "none" {
+            vec![run(body)]
+        } else {
+            vec![]
+        };
         for l in lines {
             if !runs.is_empty() {
                 runs.push(run("\n"));
             }
-            runs.push(Run { text: l.clone(), pt: Some(10.0), font: Some("맑은 고딕".into()), ..Default::default() });
+            runs.push(Run {
+                text: l.clone(),
+                pt: Some(10.0),
+                font: Some("맑은 고딕".into()),
+                ..Default::default()
+            });
         }
         rich.push((format!("동네예보 통보문{}", i + 1), runs));
     }
@@ -328,7 +432,11 @@ pub fn situation(ctx: &Ctx, full: &Full, template: &Path, out: &Path, o: &Weathe
     {
         rich.push(("상황날짜".into(), r));
     }
-    let daw = if names.contains("다우지점") { daw_runs(&o.daw) } else { vec![] };
+    let daw = if names.contains("다우지점") {
+        daw_runs(&o.daw)
+    } else {
+        vec![]
+    };
     // 조각(윗첨자) 넣기가 실패해도 [다우지점] 칸이 비지 않게 평문도 값에 둔다 — 성공하면 placed 라 다시 덮지 않는다(서버판 _조각평문)
     let daw_plain: String = daw.iter().map(|r| r.text.as_str()).collect();
     if !daw.is_empty() {
@@ -356,7 +464,11 @@ pub fn situation(ctx: &Ctx, full: &Full, template: &Path, out: &Path, o: &Weathe
         if placed.contains(k) || !names.contains(k) {
             continue;
         }
-        let v = if v.is_empty() || v.trim().eq_ignore_ascii_case("none") { " " } else { v.as_str() };
+        let v = if v.is_empty() || v.trim().eq_ignore_ascii_case("none") {
+            " "
+        } else {
+            v.as_str()
+        };
         doc.fill(k, v)?;
     }
     std::fs::write(out, doc.export_hwp()?).map_err(|e| e.to_string())?;

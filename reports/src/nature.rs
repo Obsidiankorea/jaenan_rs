@@ -18,13 +18,24 @@ use std::path::Path;
 
 const WD: [&str; 7] = ["월", "화", "수", "목", "금", "토", "일"];
 const BLANK: &str = " ";
-const WIND_STN: [u32; 18] = [155, 192, 162, 917, 253, 288, 294, 257, 263, 920, 919, 918, 295, 932, 289, 264, 284, 285];
+const WIND_STN: [u32; 18] = [
+    155, 192, 162, 917, 253, 288, 294, 257, 263, 920, 919, 918, 295, 932, 289, 264, 284, 285,
+];
 /// 풍수해보고 서식에 박힌 예시 글(담당자가 채우는 칸) → '(작성)'
 const EXAMPLES: [(&str, &str); 4] = [
     ("6건(배수불량), 2건(주택누수)", "(작성)"),
-    ("초기대응10.18. 22\u{3a}40 ~ 10.19. 02\u{3a}00 → 상시대비10.19. 02\u{3a}00", "(작성)"),
-    ("상황관리 및 대응철저(공문 2회, PS\u{2d}LTE\u{2007}5회,\u{2007}유선,\u{2007}오픈채팅방\u{2007}등) 시달, 재난문자3회 등", "(작성)"),
-    ("상황판단\u{ff65}대책회의(1회) 공문발송(2회) , 전광판(10개소), 재난문자(1회), 펌프장 가동점검(10개소), 야영장 점검(34개소), 해안저지대(1회) 등", "(작성)"),
+    (
+        "초기대응10.18. 22\u{3a}40 ~ 10.19. 02\u{3a}00 → 상시대비10.19. 02\u{3a}00",
+        "(작성)",
+    ),
+    (
+        "상황관리 및 대응철저(공문 2회, PS\u{2d}LTE\u{2007}5회,\u{2007}유선,\u{2007}오픈채팅방\u{2007}등) 시달, 재난문자3회 등",
+        "(작성)",
+    ),
+    (
+        "상황판단\u{ff65}대책회의(1회) 공문발송(2회) , 전광판(10개소), 재난문자(1회), 펌프장 가동점검(10개소), 야영장 점검(34개소), 해안저지대(1회) 등",
+        "(작성)",
+    ),
 ];
 
 fn wd(t: NaiveDateTime) -> &'static str {
@@ -38,11 +49,24 @@ fn now_min(ctx: &Ctx, t: NaiveDateTime) -> NaiveDateTime {
 }
 
 /// (시작, 끝) — 끝 = 기간 끝(없으면 기준 일시), 시작이 없으면 전일 00시(기간정하기)
-pub fn period(ctx: &Ctx, start: Option<NaiveDateTime>, end: Option<NaiveDateTime>) -> Result<(NaiveDateTime, NaiveDateTime), String> {
+pub fn period(
+    ctx: &Ctx,
+    start: Option<NaiveDateTime>,
+    end: Option<NaiveDateTime>,
+) -> Result<(NaiveDateTime, NaiveDateTime), String> {
     let end = end.unwrap_or_else(|| climate::base_time(ctx));
-    let start = start.unwrap_or_else(|| (end - Duration::days(1)).date().and_hms_opt(0, 0, 0).unwrap());
+    let start = start.unwrap_or_else(|| {
+        (end - Duration::days(1))
+            .date()
+            .and_hms_opt(0, 0, 0)
+            .unwrap()
+    });
     if start >= end {
-        return Err(format!("기간이 거꾸로입니다: {} ~ {}", natural::short_time(start), natural::short_time(end)));
+        return Err(format!(
+            "기간이 거꾸로입니다: {} ~ {}",
+            natural::short_time(start),
+            natural::short_time(end)
+        ));
     }
     Ok((start, end.with_second(0).unwrap()))
 }
@@ -63,7 +87,16 @@ pub fn meeting_title(start: NaiveDateTime, end: NaiveDateTime, kinds: &[String])
 /// '10.18~19일 호우 대처상황보고(최종)'. 달이 바뀌면 '10.31~11.1일'
 pub fn title_text(a: NaiveDateTime, b: NaiveDateTime, kind: &str, tail: &str) -> String {
     let d = if (a.year(), a.month()) == (b.year(), b.month()) {
-        format!("{}.{}{}", a.month(), a.day(), if b.day() != a.day() { format!("~{}", b.day()) } else { String::new() })
+        format!(
+            "{}.{}{}",
+            a.month(),
+            a.day(),
+            if b.day() != a.day() {
+                format!("~{}", b.day())
+            } else {
+                String::new()
+            }
+        )
     } else {
         format!("{}.{}~{}.{}", a.month(), a.day(), b.month(), b.day())
     };
@@ -71,7 +104,14 @@ pub fn title_text(a: NaiveDateTime, b: NaiveDateTime, kind: &str, tail: &str) ->
 }
 /// '2026. 10. 19.(월) 02:00'
 pub fn basis_text(t: NaiveDateTime) -> String {
-    format!("{}. {}. {}.({}) {}", t.year(), t.month(), t.day(), wd(t), t.format("%H:%M"))
+    format!(
+        "{}. {}. {}.({}) {}",
+        t.year(),
+        t.month(),
+        t.day(),
+        wd(t),
+        t.format("%H:%M")
+    )
 }
 
 // ── 특보 이력 ──────────────────────────────────────────────────────────────
@@ -112,23 +152,58 @@ pub struct Group {
 }
 
 const WRN_CODE: [(&str, &str); 13] = [
-    ("W", "강풍"), ("R", "호우"), ("C", "한파"), ("D", "건조"), ("O", "해일"), ("N", "지진해일"), ("V", "풍랑"),
-    ("T", "태풍"), ("S", "대설"), ("Y", "황사"), ("H", "폭염"), ("F", "안개"), ("K", "열대야"),
+    ("W", "강풍"),
+    ("R", "호우"),
+    ("C", "한파"),
+    ("D", "건조"),
+    ("O", "해일"),
+    ("N", "지진해일"),
+    ("V", "풍랑"),
+    ("T", "태풍"),
+    ("S", "대설"),
+    ("Y", "황사"),
+    ("H", "폭염"),
+    ("F", "안개"),
+    ("K", "열대야"),
 ];
 const LVL_CODE: [(&str, &str); 3] = [("2", "주의보"), ("3", "경보"), ("4", "중대경보")];
 
 /// 특보구역 코드 → (상위 구역명, 구역명) — wrn_reg, t 에 유효한 것만
 fn region_table(ctx: &mut Ctx, t: NaiveDateTime) -> Option<HashMap<String, (String, String)>> {
-    let txt = kma::get_text(ctx.fetch, &format!("{}/typ01/url/wrn_reg.php?tmfc=0&help=0&authKey=", natural::API))?;
+    let txt = kma::get_text(
+        ctx.fetch,
+        &format!(
+            "{}/typ01/url/wrn_reg.php?tmfc=0&help=0&authKey=",
+            natural::API
+        ),
+    )?;
     let key = t.format("%Y%m%d%H%M").to_string();
-    let rows: Vec<Vec<&str>> = txt.lines().filter(|l| !l.starts_with('#')).map(|l| l.split_whitespace().collect::<Vec<_>>()).filter(|v| v.len() >= 7 && v[1] <= key.as_str() && key.as_str() <= v[2]).collect();
+    let rows: Vec<Vec<&str>> = txt
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .map(|l| l.split_whitespace().collect::<Vec<_>>())
+        .filter(|v| v.len() >= 7 && v[1] <= key.as_str() && key.as_str() <= v[2])
+        .collect();
     let names: HashMap<&str, &str> = rows.iter().map(|v| (v[0], v[6])).collect();
-    let out: HashMap<String, (String, String)> = rows.iter().map(|v| (v[0].to_string(), (names.get(v[4]).unwrap_or(&"").to_string(), v[6].to_string()))).collect();
+    let out: HashMap<String, (String, String)> = rows
+        .iter()
+        .map(|v| {
+            (
+                v[0].to_string(),
+                (names.get(v[4]).unwrap_or(&"").to_string(), v[6].to_string()),
+            )
+        })
+        .collect();
     (!out.is_empty()).then_some(out)
 }
 
 /// 시작 현황 + 기간 동안 발표 · 변경 · 해제 명령(특보이력_발표)
-fn history_cmds(ctx: &mut Ctx, start: NaiveDateTime, end: NaiveDateTime, kinds: &[String]) -> Option<History> {
+fn history_cmds(
+    ctx: &mut Ctx,
+    start: NaiveDateTime,
+    end: NaiveDateTime,
+    kinds: &[String],
+) -> Option<History> {
     let endv = end.min(ctx.now);
     let regs = region_table(ctx, endv)?;
     let first = natural::status(ctx, &start.format("%Y%m%d%H%M").to_string())?;
@@ -139,18 +214,45 @@ fn history_cmds(ctx: &mut Ctx, start: NaiveDateTime, end: NaiveDateTime, kinds: 
         endv.format("%Y%m%d%H%M")
     );
     let txt = kma::get_text(ctx.fetch, &url)?;
-    let mut cmds: Vec<(String, String, String, String, String, String, String, String)> = vec![];
+    let mut cmds: Vec<(
+        String,
+        String,
+        String,
+        String,
+        String,
+        String,
+        String,
+        String,
+    )> = vec![];
     for l in txt.lines() {
         let v: Vec<&str> = l.trim_end_matches('=').split(',').map(str::trim).collect();
-        if l.starts_with('#') || v.len() < 8 || v[0].is_empty() || !v[0].chars().all(|c| c.is_ascii_digit()) {
+        if l.starts_with('#')
+            || v.len() < 8
+            || v[0].is_empty()
+            || !v[0].chars().all(|c| c.is_ascii_digit())
+        {
             continue;
         }
-        let (Some(w), Some(lv)) = (WRN_CODE.iter().find(|x| x.0 == v[5]).map(|x| x.1), LVL_CODE.iter().find(|x| x.0 == v[6]).map(|x| x.1)) else { continue };
+        let (Some(w), Some(lv)) = (
+            WRN_CODE.iter().find(|x| x.0 == v[5]).map(|x| x.1),
+            LVL_CODE.iter().find(|x| x.0 == v[6]).map(|x| x.1),
+        ) else {
+            continue;
+        };
         let (up, nm) = regs.get(v[4]).cloned().unwrap_or_default();
         if !kinds.iter().any(|k| k == w) || nm.is_empty() || !alerts::is_gn(&up, &nm) {
             continue;
         }
-        cmds.push((v[1].into(), v[2].into(), v[0].into(), v[4].into(), w.into(), lv.into(), v[7].into(), natural::detail_name(&up, &nm)));
+        cmds.push((
+            v[1].into(),
+            v[2].into(),
+            v[0].into(),
+            v[4].into(),
+            w.into(),
+            lv.into(),
+            v[7].into(),
+            natural::detail_name(&up, &nm),
+        ));
     }
     cmds.sort();
     type Key = (String, String, String);
@@ -160,21 +262,38 @@ fn history_cmds(ctx: &mut Ctx, start: NaiveDateTime, end: NaiveDateTime, kinds: 
         if kinds.contains(&r.wrn) {
             let k = (r.wrn.clone(), r.lvl.clone(), r.reg_id.clone());
             if !live.iter().any(|x| x.0 == k) {
-                live.push((k, Hist { wrn: r.wrn.clone(), lvl: r.lvl.clone(), reg_id: r.reg_id.clone(), name: r.name.clone(), tm_fc: r.tm_fc.clone(), tm_ef: r.tm_ef.clone(), off: None, change: String::new() }));
+                live.push((
+                    k,
+                    Hist {
+                        wrn: r.wrn.clone(),
+                        lvl: r.lvl.clone(),
+                        reg_id: r.reg_id.clone(),
+                        name: r.name.clone(),
+                        tm_fc: r.tm_fc.clone(),
+                        tm_ef: r.tm_ef.clone(),
+                        off: None,
+                        change: String::new(),
+                    },
+                ));
             }
         }
     }
-    let close = |live: &mut Vec<(Key, Hist)>, lines: &mut Vec<Hist>, k: &Key, when: &str, change: &str| {
-        if let Some(i) = live.iter().position(|x| &x.0 == k) {
-            let (_, mut h) = live.remove(i);
-            h.off = natural::parse_time(when);
-            h.change = change.to_string();
-            lines.push(h);
-        }
-    };
+    let close =
+        |live: &mut Vec<(Key, Hist)>, lines: &mut Vec<Hist>, k: &Key, when: &str, change: &str| {
+            if let Some(i) = live.iter().position(|x| &x.0 == k) {
+                let (_, mut h) = live.remove(i);
+                h.off = natural::parse_time(when);
+                h.change = change.to_string();
+                lines.push(h);
+            }
+        };
     for (tm_ef, _, tm_fc, reg_id, wrn, lvl, cmd, name) in &cmds {
         let k = (wrn.clone(), lvl.clone(), reg_id.clone());
-        let others: Vec<Key> = live.iter().map(|x| x.0.clone()).filter(|x| &x.0 == wrn && &x.2 == reg_id && &x.1 != lvl).collect();
+        let others: Vec<Key> = live
+            .iter()
+            .map(|x| x.0.clone())
+            .filter(|x| &x.0 == wrn && &x.2 == reg_id && &x.1 != lvl)
+            .collect();
         if ["3", "4", "7"].contains(&cmd.as_str()) {
             close(&mut live, &mut lines, &k, tm_ef, "");
             continue;
@@ -185,22 +304,47 @@ fn history_cmds(ctx: &mut Ctx, start: NaiveDateTime, end: NaiveDateTime, kinds: 
             }
         }
         if !live.iter().any(|x| x.0 == k) && ["1", "2", "5", "6"].contains(&cmd.as_str()) {
-            live.push((k, Hist { wrn: wrn.clone(), lvl: lvl.clone(), reg_id: reg_id.clone(), name: name.clone(), tm_fc: tm_fc.clone(), tm_ef: tm_ef.clone(), off: None, change: String::new() }));
+            live.push((
+                k,
+                Hist {
+                    wrn: wrn.clone(),
+                    lvl: lvl.clone(),
+                    reg_id: reg_id.clone(),
+                    name: name.clone(),
+                    tm_fc: tm_fc.clone(),
+                    tm_ef: tm_ef.clone(),
+                    off: None,
+                    change: String::new(),
+                },
+            ));
         }
     }
     lines.extend(live.into_iter().map(|x| x.1));
     let now = natural::status(ctx, &endv.format("%Y%m%d%H%M").to_string());
-    Some(History { lines, now, fail: 0 })
+    Some(History {
+        lines,
+        now,
+        fail: 0,
+    })
 }
 
 /// 기간 동안 발표 · 발효 · 해제된 특보(특보이력) — 특보자료로 두 번까지
-pub fn history(ctx: &mut Ctx, start: NaiveDateTime, end: NaiveDateTime, kinds: &[String]) -> History {
+pub fn history(
+    ctx: &mut Ctx,
+    start: NaiveDateTime,
+    end: NaiveDateTime,
+    kinds: &[String],
+) -> History {
     for _ in 0..2 {
         if let Some(h) = history_cmds(ctx, start, end, kinds) {
             return h;
         }
     }
-    History { lines: vec![], now: None, fail: -1 }
+    History {
+        lines: vec![],
+        now: None,
+        fail: -1,
+    }
 }
 
 /// 이력묶기 — 특보 · 수준(주의보 먼저) · 발표 · 발효 순
@@ -208,40 +352,85 @@ pub fn group_history(lines: &[Hist]) -> Vec<Group> {
     let mut g: Vec<Group> = vec![];
     for h in lines {
         let (fc, ef) = (natural::parse_time(&h.tm_fc), natural::parse_time(&h.tm_ef));
-        match g.iter_mut().find(|x| x.wrn == h.wrn && x.lvl == h.lvl && x.fc == fc && x.ef == ef && x.off == h.off && x.change == h.change) {
+        match g.iter_mut().find(|x| {
+            x.wrn == h.wrn
+                && x.lvl == h.lvl
+                && x.fc == fc
+                && x.ef == ef
+                && x.off == h.off
+                && x.change == h.change
+        }) {
             Some(x) => x.regions.push(h.name.clone()),
-            None => g.push(Group { wrn: h.wrn.clone(), lvl: h.lvl.clone(), fc, ef, off: h.off, change: h.change.clone(), regions: vec![h.name.clone()] }),
+            None => g.push(Group {
+                wrn: h.wrn.clone(),
+                lvl: h.lvl.clone(),
+                fc,
+                ef,
+                off: h.off,
+                change: h.change.clone(),
+                regions: vec![h.name.clone()],
+            }),
         }
     }
-    g.sort_by_key(|x| (order_idx(&x.wrn), x.lvl != "주의보", x.fc.unwrap_or(NaiveDateTime::MIN), x.ef.unwrap_or(NaiveDateTime::MIN)));
+    g.sort_by_key(|x| {
+        (
+            order_idx(&x.wrn),
+            x.lvl != "주의보",
+            x.fc.unwrap_or(NaiveDateTime::MIN),
+            x.ef.unwrap_or(NaiveDateTime::MIN),
+        )
+    });
     g
 }
 
 /// 끝 시각 '(기상특보)' 자리 — '호우특보 없음' / '호우주의보(사천, 고성)' / 조회 실패(현재특보글)
 pub fn now_alert_text(now: &Option<Vec<Row>>, kinds: &[String], end: NaiveDateTime) -> String {
-    let Some(rows) = now else { return "조회 실패 — 기상청(날씨누리 특보)에서 직접 확인".into() };
+    let Some(rows) = now else {
+        return "조회 실패 — 기상청(날씨누리 특보)에서 직접 확인".into();
+    };
     let mut g: Vec<((String, String, bool, Option<NaiveDateTime>), Vec<String>)> = vec![];
     for r in rows.iter().filter(|r| kinds.contains(&r.wrn)) {
         let ef = natural::parse_time(&r.tm_ef);
         let soon = ef.is_some_and(|e| e > end);
-        let k = (r.wrn.clone(), r.lvl.clone(), soon, if soon { ef } else { None });
+        let k = (
+            r.wrn.clone(),
+            r.lvl.clone(),
+            soon,
+            if soon { ef } else { None },
+        );
         match g.iter_mut().find(|x| x.0 == k) {
             Some(x) => x.1.push(r.name.clone()),
             None => g.push((k, vec![r.name.clone()])),
         }
     }
     if g.is_empty() {
-        let mut other: Vec<String> = rows.iter().filter(|r| !kinds.contains(&r.wrn)).map(|r| format!("{}{}", r.wrn, r.lvl)).collect();
+        let mut other: Vec<String> = rows
+            .iter()
+            .filter(|r| !kinds.contains(&r.wrn))
+            .map(|r| format!("{}{}", r.wrn, r.lvl))
+            .collect();
         other.sort();
         other.dedup();
         other.sort_by_key(|x| order_idx(&x.chars().take(2).collect::<String>()));
-        return format!("{}특보 없음", kinds.join("·")) + &if other.is_empty() { String::new() } else { format!(" · 그 밖에 {} 발효 중", other.join(", ")) };
+        return format!("{}특보 없음", kinds.join("·"))
+            + &if other.is_empty() {
+                String::new()
+            } else {
+                format!(" · 그 밖에 {} 발효 중", other.join(", "))
+            };
     }
     g.sort_by_key(|x| (order_idx(&x.0.0), x.0.2));
     g.iter()
         .map(|((w, l, soon, ef), names)| {
             let reg = natural::runs_plain(&natural::region_runs(names, ", "));
-            if *soon { format!("{w}{l} {} 발효 예정({reg})", natural::short_time(ef.unwrap())) } else { format!("{w}{l}({reg})") }
+            if *soon {
+                format!(
+                    "{w}{l} {} 발효 예정({reg})",
+                    natural::short_time(ef.unwrap())
+                )
+            } else {
+                format!("{w}{l}({reg})")
+            }
         })
         .collect::<Vec<_>>()
         .join(", ")
@@ -250,20 +439,37 @@ pub fn now_alert_text(now: &Option<Vec<Row>>, kinds: &[String], end: NaiveDateTi
 fn fail_text(h: &History) -> String {
     match h.fail {
         -1 => " ※ 특보 이력을 받지 못했다 — 기상청에서 직접 확인".into(),
-        n if n > 0 => format!(" ※ 특보 조회 {n}번 실패 — 빠진 발표·해제가 있을 수 있어 기상청에서 직접 확인"),
+        n if n > 0 => {
+            format!(" ※ 특보 조회 {n}번 실패 — 빠진 발표·해제가 있을 수 있어 기상청에서 직접 확인")
+        }
         _ => String::new(),
     }
 }
 
 /// 특보 이력 표 — 특보 | 수준 | 발표 | 발효 | 해제 | 해당 지역 | 비상단계(server/jobs._이력표)
 pub fn history_grid(g: &[Group], stage: &str) -> Grid {
-    let mut grid = vec![["특보", "수준", "발표시각", "발효시각", "해제시각", "해당 지역", "비상단계"].map(String::from).to_vec()];
+    let mut grid = vec![
+        [
+            "특보",
+            "수준",
+            "발표시각",
+            "발효시각",
+            "해제시각",
+            "해당 지역",
+            "비상단계",
+        ]
+        .map(String::from)
+        .to_vec(),
+    ];
     let mut sups = vec![];
     let mut prev: (Option<&str>, Option<&str>) = (None, None);
     let st = |t: Option<NaiveDateTime>| t.map(natural::short_time).unwrap_or_else(|| "-".into());
     for (i, h) in g.iter().enumerate() {
         let i = i + 1;
-        let mut off = h.off.map(natural::short_time).unwrap_or_else(|| "발효 중".into());
+        let mut off = h
+            .off
+            .map(natural::short_time)
+            .unwrap_or_else(|| "발효 중".into());
         if h.off.is_some() && !h.change.is_empty() {
             off += &format!("({})", h.change);
         }
@@ -277,13 +483,25 @@ pub fn history_grid(g: &[Group], stage: &str) -> Grid {
             at += n;
         }
         grid.push(vec![
-            if prev.0 != Some(h.wrn.as_str()) { h.wrn.clone() } else { String::new() },
-            if prev != (Some(h.wrn.as_str()), Some(h.lvl.as_str())) { h.lvl.clone() } else { String::new() },
+            if prev.0 != Some(h.wrn.as_str()) {
+                h.wrn.clone()
+            } else {
+                String::new()
+            },
+            if prev != (Some(h.wrn.as_str()), Some(h.lvl.as_str())) {
+                h.lvl.clone()
+            } else {
+                String::new()
+            },
             st(h.fc),
             st(h.ef),
             off,
             txt,
-            if i == 1 { stage.trim().to_string() } else { String::new() },
+            if i == 1 {
+                stage.trim().to_string()
+            } else {
+                String::new()
+            },
         ]);
         prev = (Some(h.wrn.as_str()), Some(h.lvl.as_str()));
     }
@@ -304,15 +522,36 @@ pub fn history_grid(g: &[Group], stage: &str) -> Grid {
     if n > 1 {
         merges.push((1, 6, n as u16, 6));
     }
-    merges.extend(runs(&|r| (g[r - 1].wrn.clone(), g[r - 1].lvl.clone())).into_iter().rev().map(|(a, b)| (a as u16, 1, b as u16, 1)));
-    merges.extend(runs(&|r| (g[r - 1].wrn.clone(), String::new())).into_iter().rev().map(|(a, b)| (a as u16, 0, b as u16, 0)));
-    Grid { grid, widths: vec![0.8, 0.8, 1.35, 1.35, 1.35, 1.6, 1.75], header_rows: 1, sups, merges, ..Default::default() }
+    merges.extend(
+        runs(&|r| (g[r - 1].wrn.clone(), g[r - 1].lvl.clone()))
+            .into_iter()
+            .rev()
+            .map(|(a, b)| (a as u16, 1, b as u16, 1)),
+    );
+    merges.extend(
+        runs(&|r| (g[r - 1].wrn.clone(), String::new()))
+            .into_iter()
+            .rev()
+            .map(|(a, b)| (a as u16, 0, b as u16, 0)),
+    );
+    Grid {
+        grid,
+        widths: vec![0.8, 0.8, 1.35, 1.35, 1.35, 1.6, 1.75],
+        header_rows: 1,
+        sups,
+        merges,
+        ..Default::default()
+    }
 }
 
 // ── 순간최대 풍속 ──────────────────────────────────────────────────────────
 
 /// 기상청 AWS 대표지점 일 최대순간풍속(sfc_aws_day ws_ins_max), 기간 날짜 중 가장 큰 값 — 시군 차례. 모두 못 받으면 None
-pub fn wind_max(ctx: &mut Ctx, start: NaiveDateTime, end: NaiveDateTime) -> Option<Vec<Option<f64>>> {
+pub fn wind_max(
+    ctx: &mut Ctx,
+    start: NaiveDateTime,
+    end: NaiveDateTime,
+) -> Option<Vec<Option<f64>>> {
     let url = format!(
         "https://apihub-pub.kma.go.kr/api/typ01/url/sfc_aws_day.php?tm1={}&tm2={}&obs=ws_ins_max&stn=0&disp=0&help=0&authKey=",
         start.format("%Y%m%d"),
@@ -325,7 +564,9 @@ pub fn wind_max(ctx: &mut Ctx, start: NaiveDateTime, end: NaiveDateTime) -> Opti
         if p.len() < 6 || l.starts_with('#') {
             continue;
         }
-        let (Ok(stn), Ok(v)) = (p[1].parse::<u32>(), p[5].parse::<f64>()) else { continue };
+        let (Ok(stn), Ok(v)) = (p[1].parse::<u32>(), p[5].parse::<f64>()) else {
+            continue;
+        };
         if v >= 0.0 {
             let e = mx.entry(stn).or_insert(0.0);
             *e = e.max(v);
@@ -338,18 +579,45 @@ pub fn wind_max(ctx: &mut Ctx, start: NaiveDateTime, end: NaiveDateTime) -> Opti
 pub fn wind_fields(w: &Option<Vec<Option<f64>>>, g: &mut BTreeMap<String, String>) {
     for (i, _) in SIGUN.iter().enumerate() {
         let v = w.as_ref().and_then(|x| x[i]);
-        g.insert(format!("{}풍", i + 1), v.map(|v| format!("{v:.1}")).unwrap_or_else(|| "-".into()));
+        g.insert(
+            format!("{}풍", i + 1),
+            v.map(|v| format!("{v:.1}")).unwrap_or_else(|| "-".into()),
+        );
     }
     let Some(w) = w else {
-        g.insert("풍속순위".into(), "※ 순간최대풍속을 받지 못했다(기상청 조회 실패) — 기상청에서 직접 확인".into());
+        g.insert(
+            "풍속순위".into(),
+            "※ 순간최대풍속을 받지 못했다(기상청 조회 실패) — 기상청에서 직접 확인".into(),
+        );
         return;
     };
-    let mut top: Vec<(String, f64)> = SIGUN.iter().zip(w).filter_map(|(s, v)| v.map(|v| (climate::sigun_full(s), v))).collect();
+    let mut top: Vec<(String, f64)> = SIGUN
+        .iter()
+        .zip(w)
+        .filter_map(|(s, v)| v.map(|v| (climate::sigun_full(s), v)))
+        .collect();
     top.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
     top.truncate(3);
     let missing = w.iter().filter(|v| v.is_none()).count();
-    let head = if top.is_empty() { "※ 풍속순위 : -".to_string() } else { format!("※ 풍속순위 : {}", top.iter().map(|(s, v)| format!("{s} {v:.1}m/s")).collect::<Vec<_>>().join(", ")) };
-    g.insert("풍속순위".into(), head + &if missing > 0 { format!(" (※ {missing}개 시군 못 받음 — 직접 확인)") } else { String::new() });
+    let head = if top.is_empty() {
+        "※ 풍속순위 : -".to_string()
+    } else {
+        format!(
+            "※ 풍속순위 : {}",
+            top.iter()
+                .map(|(s, v)| format!("{s} {v:.1}m/s"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
+    g.insert(
+        "풍속순위".into(),
+        head + &if missing > 0 {
+            format!(" (※ {missing}개 시군 못 받음 — 직접 확인)")
+        } else {
+            String::new()
+        },
+    );
 }
 
 // ── 채우기 ────────────────────────────────────────────────────────────────
@@ -359,7 +627,11 @@ fn fill_text(doc: &mut Doc, text: &BTreeMap<String, String>) -> Result<(), Strin
     let names = doc.field_names();
     for (k, v) in text {
         if names.contains(k) {
-            let v = if v.is_empty() || v.trim().eq_ignore_ascii_case("none") { BLANK } else { v.as_str() };
+            let v = if v.is_empty() || v.trim().eq_ignore_ascii_case("none") {
+                BLANK
+            } else {
+                v.as_str()
+            };
             doc.fill(k, &v.replace("\r\n", "\n"))?;
         }
     }
@@ -367,7 +639,10 @@ fn fill_text(doc: &mut Doc, text: &BTreeMap<String, String>) -> Result<(), Strin
 }
 
 fn plain(t: &str) -> Run {
-    Run { text: t.into(), ..Default::default() }
+    Run {
+        text: t.into(),
+        ..Default::default()
+    }
 }
 
 /// 3시간 강수량 분포도(사흘, 칸 폭 꽉) — 분포도그림
@@ -377,9 +652,16 @@ fn dist_map(ctx: &mut Ctx, end: NaiveDateTime, days: i64) -> Option<Vec<u8>> {
 }
 
 /// 통보문 줄(기상전망줄)
-fn outlook_lines(ctx: &mut Ctx, end: NaiveDateTime) -> (Vec<String>, String, Option<NaiveDateTime>) {
+fn outlook_lines(
+    ctx: &mut Ctx,
+    end: NaiveDateTime,
+) -> (Vec<String>, String, Option<NaiveDateTime>) {
     let o = jaenan_core::notice::outlook(ctx, end.date());
-    (o.lines, jaenan_core::notice::precip_sentence(&o.precip), natural::parse_time(&o.issue))
+    (
+        o.lines,
+        jaenan_core::notice::precip_sentence(&o.precip),
+        natural::parse_time(&o.issue),
+    )
 }
 
 // ── 호우 대처상황 보고 ─────────────────────────────────────────────────────
@@ -403,19 +685,49 @@ pub struct NatureArgs {
 }
 impl Default for NatureArgs {
     fn default() -> Self {
-        Self { start: None, end: None, kind: "호우".into(), tail: String::new(), wrn: vec!["호우".into()], stage: String::new(), daw_mode: "point".into(), dist_days: 3, view: ViewArgs::default() }
+        Self {
+            start: None,
+            end: None,
+            kind: "호우".into(),
+            tail: String::new(),
+            wrn: vec!["호우".into()],
+            stage: String::new(),
+            daw_mode: "point".into(),
+            dist_days: 3,
+            view: ViewArgs::default(),
+        }
     }
 }
 
 /// [다우지점] 셋 — [(값, 시군, 지점|None)](다우뽑기, 스방 없이)
-fn daw_pick(mode: &str, tb: &Option<rtable::Table>, vals: &[String]) -> Vec<(f64, String, Option<String>)> {
+fn daw_pick(
+    mode: &str,
+    tb: &Option<rtable::Table>,
+    vals: &[String],
+) -> Vec<(f64, String, Option<String>)> {
     if mode == "sigun" {
-        let mut v: Vec<(f64, String, Option<String>)> = SIGUN.iter().zip(vals).filter_map(|(s, x)| x.parse::<f64>().ok().filter(|x| *x > 0.0).map(|x| (x, s.to_string(), None))).collect();
+        let mut v: Vec<(f64, String, Option<String>)> = SIGUN
+            .iter()
+            .zip(vals)
+            .filter_map(|(s, x)| {
+                x.parse::<f64>()
+                    .ok()
+                    .filter(|x| *x > 0.0)
+                    .map(|x| (x, s.to_string(), None))
+            })
+            .collect();
         v.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
         v.truncate(3);
         return v;
     }
-    tb.as_ref().map(|t| rtable::top_stations(t, 3, 3).into_iter().map(|(v, s, n)| (v, s, Some(n))).collect()).unwrap_or_default()
+    tb.as_ref()
+        .map(|t| {
+            rtable::top_stations(t, 3, 3)
+                .into_iter()
+                .map(|(v, s, n)| (v, s, Some(n)))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// [다우지점] 조각 — 시군 두 글자 윗첨자 + 지점 + ' 12.5mm'(_다우런)
@@ -429,7 +741,11 @@ fn daw_runs(p: &[(f64, String, Option<String>)]) -> Vec<Run> {
         match at {
             None => runs.push(plain(&format!("{} {v:.1}mm", climate::sigun_full(&s2)))),
             Some(n) => {
-                runs.push(Run { text: s2, superscript: true, ..Default::default() });
+                runs.push(Run {
+                    text: s2,
+                    superscript: true,
+                    ..Default::default()
+                });
                 runs.push(plain(&format!("{n} {v:.1}mm")));
             }
         }
@@ -446,14 +762,23 @@ pub fn nature(ctx: &mut Ctx, env: &Env, a: &NatureArgs, out: &Path) -> Result<()
     let (start, end) = period(ctx, a.start, a.end)?;
     let hist = history(ctx, start, end, &a.wrn);
     let wind_on = wind_wanted(&a.wrn);
-    let wind = if wind_on { wind_max(ctx, start, end) } else { None };
+    let wind = if wind_on {
+        wind_max(ctx, start, end)
+    } else {
+        None
+    };
     let dist = dist_map(ctx, end, a.dist_days.clamp(1, 3));
     let (vals, avg) = climate::sigun_rain(ctx, start, end);
     let tb = climate::rain_table(ctx, &env.root, start, end);
     let basis = now_min(ctx, end);
     let pic_alert = climate::alert_map_at(ctx, basis, "128.25", "35.4", 95, 1);
     let pic_acc = climate::acc_rain_map(ctx, start, end, &a.view.acc_view);
-    let pic_radar = climate::radar(ctx, end, "cmp=HSR&qcd=HSLP&obs=ECHD&acc=", &climate::radar_zoom(&a.view.radar_view));
+    let pic_radar = climate::radar(
+        ctx,
+        end,
+        "cmp=HSR&qcd=HSLP&obs=ECHD&acc=",
+        &climate::radar_zoom(&a.view.radar_view),
+    );
     let (lines, precip, _) = outlook_lines(ctx, end);
 
     let mut g: BTreeMap<String, String> = BTreeMap::new();
@@ -461,10 +786,19 @@ pub fn nature(ctx: &mut Ctx, env: &Env, a: &NatureArgs, out: &Path) -> Result<()
     g.insert("기준시각".into(), basis_text(end));
     g.insert("연도".into(), end.year().to_string());
     g.insert("분포기준".into(), natural::short_time(basis));
-    g.insert("현재특보".into(), now_alert_text(&hist.now, &a.wrn, end) + &fail_text(&hist));
+    g.insert(
+        "현재특보".into(),
+        now_alert_text(&hist.now, &a.wrn, end) + &fail_text(&hist),
+    );
     g.insert("누적평균강우량".into(), climate::avg_text(avg, start, end));
-    g.insert("기상전망1".into(), lines.first().cloned().unwrap_or_else(|| "-".into()));
-    g.insert("기상전망2".into(), lines.get(1).cloned().unwrap_or_else(|| "-".into()));
+    g.insert(
+        "기상전망1".into(),
+        lines.first().cloned().unwrap_or_else(|| "-".into()),
+    );
+    g.insert(
+        "기상전망2".into(),
+        lines.get(1).cloned().unwrap_or_else(|| "-".into()),
+    );
     g.insert("예상강수량".into(), precip);
     for (i, v) in vals.iter().enumerate() {
         g.insert(format!("{}강", i + 1), v.clone());
@@ -473,24 +807,46 @@ pub fn nature(ctx: &mut Ctx, env: &Env, a: &NatureArgs, out: &Path) -> Result<()
         wind_fields(&wind, &mut g);
     }
     let mut pics = vec![];
-    for (f, p) in [("특보", pic_alert), ("누적강수", pic_acc), ("레이더", pic_radar)] {
+    for (f, p) in [
+        ("특보", pic_alert),
+        ("누적강수", pic_acc),
+        ("레이더", pic_radar),
+    ] {
         if let Some(p) = p {
-            pics.push(Pic { field: f.into(), png: p, fit: PicFit::Cover(None) });
+            pics.push(Pic {
+                field: f.into(),
+                png: p,
+                fit: PicFit::Cover(None),
+            });
         }
     }
-    let mut doc = Doc::open_path(crate::tpl(&env.root, "template/서버/풍수해/01_자연재난과호우.template"))?;
+    let mut doc = Doc::open_path(crate::tpl(
+        &env.root,
+        "template/서버/풍수해/01_자연재난과호우.template",
+    ))?;
     let names = doc.field_names();
     match dist {
-        Some(p) => pics.push(Pic { field: "분포도".into(), png: p, fit: PicFit::Width(None) }),
+        Some(p) => pics.push(Pic {
+            field: "분포도".into(),
+            png: p,
+            fit: PicFit::Width(None),
+        }),
         None if names.contains("분포도") => {
-            g.insert("분포도".into(), "3시간 강수량 분포도를 받지 못했다 — 방재기상플랫폼에서 직접 확인".into());
+            g.insert(
+                "분포도".into(),
+                "3시간 강수량 분포도를 받지 못했다 — 방재기상플랫폼에서 직접 확인".into(),
+            );
         }
         None => {}
     }
     if names.contains("로고")
         && let Some(l) = &env.logo
     {
-        pics.push(Pic { field: "로고".into(), png: std::fs::read(l).map_err(|e| e.to_string())?, fit: PicFit::Width(Some(11.0)) });
+        pics.push(Pic {
+            field: "로고".into(),
+            png: std::fs::read(l).map_err(|e| e.to_string())?,
+            fit: PicFit::Width(Some(11.0)),
+        });
     }
     let mut rich: Vec<(String, Vec<Run>)> = vec![];
     if lines.len() > 2 {
@@ -498,9 +854,15 @@ pub fn nature(ctx: &mut Ctx, env: &Env, a: &NatureArgs, out: &Path) -> Result<()
     }
     let picked = daw_pick(&a.daw_mode, &tb, &vals);
     let dr = daw_runs(&picked);
-    rich.push(("다우지점".into(), if dr.is_empty() { vec![plain("-")] } else { dr }));
+    rich.push((
+        "다우지점".into(),
+        if dr.is_empty() { vec![plain("-")] } else { dr },
+    ));
 
-    let pics: Vec<Pic> = pics.into_iter().filter(|p| names.contains(&p.field)).collect();
+    let pics: Vec<Pic> = pics
+        .into_iter()
+        .filter(|p| names.contains(&p.field))
+        .collect();
     let (placed, _) = put::place(&mut doc, &pics);
     for p in placed {
         g.remove(&p);
@@ -523,13 +885,25 @@ pub fn nature(ctx: &mut Ctx, env: &Env, a: &NatureArgs, out: &Path) -> Result<()
             if hist.fail == -1 {
                 "특보 이력을 받지 못했다(기상청 조회 실패) — 기상청에서 직접 확인".into()
             } else {
-                format!("기간 중 발표된 {} 특보 없음", a.wrn.join("·")) + &if hist.fail > 0 { format!(" — 다만 기상청 조회 {}번 실패, 직접 확인", hist.fail) } else { String::new() }
+                format!("기간 중 발표된 {} 특보 없음", a.wrn.join("·"))
+                    + &if hist.fail > 0 {
+                        format!(" — 다만 기상청 조회 {}번 실패, 직접 확인", hist.fail)
+                    } else {
+                        String::new()
+                    }
             },
         );
     }
     match &tb {
         Some(t) => {
-            table::make(&mut doc, "표_강수량", &Grid { fill_mm: Some(247.0), ..table::rain_grid(t) })?;
+            table::make(
+                &mut doc,
+                "표_강수량",
+                &Grid {
+                    fill_mm: Some(247.0),
+                    ..table::rain_grid(t)
+                },
+            )?;
             g.insert("표_강수량".into(), String::new());
         }
         None => {
@@ -572,13 +946,37 @@ pub struct MeetingArgs {
 }
 impl Default for MeetingArgs {
     fn default() -> Self {
-        Self { title: None, start: None, end: None, kinds: vec![], focus: vec![], actions: vec![], sets: HashMap::new(), river_url: None, view: ViewArgs::default(), place: None, chair: None, attend: None }
+        Self {
+            title: None,
+            start: None,
+            end: None,
+            kinds: vec![],
+            focus: vec![],
+            actions: vec![],
+            sets: HashMap::new(),
+            river_url: None,
+            view: ViewArgs::default(),
+            place: None,
+            chair: None,
+            attend: None,
+        }
     }
 }
 
 /// 상황판단회의 개최 문단 — 사유(특보 첫 줄) · 일시 · 장소 · 회의주재 · 참석대상(2026-07-18 회의 원본 꼴)
-pub fn meeting_open_lines(a: &MeetingArgs, groups: &[Group], kinds: &[String], end: NaiveDateTime) -> Vec<Vec<ParaRun>> {
-    let run = |t: String, bold: bool, pt: f64| ParaRun { text: t, bold, pt: Some(pt), spacing: -5, font: None };
+pub fn meeting_open_lines(
+    a: &MeetingArgs,
+    groups: &[Group],
+    kinds: &[String],
+    end: NaiveDateTime,
+) -> Vec<Vec<ParaRun>> {
+    let run = |t: String, bold: bool, pt: f64| ParaRun {
+        text: t,
+        bold,
+        pt: Some(pt),
+        spacing: -5,
+        font: None,
+    };
     let st = |t: Option<NaiveDateTime>| t.map(natural::short_time).unwrap_or_else(|| "-".into());
     let kind = kinds.join("·");
     let (why, star) = match groups.first() {
@@ -586,17 +984,38 @@ pub fn meeting_open_lines(a: &MeetingArgs, groups: &[Group], kinds: &[String], e
             let regions = natural::runs_plain(&natural::region_runs(&h.regions, ","));
             (
                 format!("{} {} 발표* 및 {kind} 대비 상황판단회의 개최", h.wrn, h.lvl),
-                Some(format!("* {} {} 발표({}) {}개 시군[{regions}] {} 발효({})", h.wrn, h.lvl, st(h.fc), h.regions.len(), h.lvl, st(h.ef))),
+                Some(format!(
+                    "* {} {} 발표({}) {}개 시군[{regions}] {} 발효({})",
+                    h.wrn,
+                    h.lvl,
+                    st(h.fc),
+                    h.regions.len(),
+                    h.lvl,
+                    st(h.ef)
+                )),
             )
         }
         None => (format!("{kind} 대비 상황판단회의 개최"), None),
     };
-    let or = |v: &Option<String>, d: &str| v.as_deref().map(str::trim).filter(|x| !x.is_empty()).unwrap_or(d).to_string();
+    let or = |v: &Option<String>, d: &str| {
+        v.as_deref()
+            .map(str::trim)
+            .filter(|x| !x.is_empty())
+            .unwrap_or(d)
+            .to_string()
+    };
     let mut out = vec![vec![run(format!(" 사    유 : {why}"), false, 15.0)]];
     if let Some(s) = star {
         out.push(vec![run(format!("    {s}"), false, 12.0)]);
     }
-    let day = format!("'{:02}. {}. {}.({}) {}", end.year() % 100, end.month(), end.day(), wd(end), end.format("%H:%M"));
+    let day = format!(
+        "'{:02}. {}. {}.({}) {}",
+        end.year() % 100,
+        end.month(),
+        end.day(),
+        wd(end),
+        end.format("%H:%M")
+    );
     for (k, v) in [
         ("일    시", day),
         ("장    소", or(&a.place, "자연재난과")),
@@ -612,14 +1031,29 @@ pub fn meeting_open_lines(a: &MeetingArgs, groups: &[Group], kinds: &[String], e
 pub fn meeting_decision_grid() -> crate::table::Grid {
     let rows = [
         ["결정 항목", "결  정  사  항", "비고"],
-        ["① 대책본부 운영", "[  ] 상시대비단계 / [  ] 초기대응단계 / [  ] 비상1,2,3단계", ""],
-        ["② 근무편성", "[  ] 자연재난과, [  ] 재난상황과, [  ] 도로과,\n[  ] 그 외 부서(                    )", ""],
-        ["③ 현장상황관리관 파견", "[  ] 선제적 파견실시 / [  ] 추후 재난상황에 따라 파견 결정", ""],
+        [
+            "① 대책본부 운영",
+            "[  ] 상시대비단계 / [  ] 초기대응단계 / [  ] 비상1,2,3단계",
+            "",
+        ],
+        [
+            "② 근무편성",
+            "[  ] 자연재난과, [  ] 재난상황과, [  ] 도로과,\n[  ] 그 외 부서(                    )",
+            "",
+        ],
+        [
+            "③ 현장상황관리관 파견",
+            "[  ] 선제적 파견실시 / [  ] 추후 재난상황에 따라 파견 결정",
+            "",
+        ],
         ["④ 관계 협업기관 협력", "협업기관 상시연락체계 가동", ""],
         ["⑤ 기타사항", "", ""],
     ];
     crate::table::Grid {
-        grid: rows.iter().map(|r| r.iter().map(|x| x.to_string()).collect()).collect(),
+        grid: rows
+            .iter()
+            .map(|r| r.iter().map(|x| x.to_string()).collect())
+            .collect(),
         widths: vec![27.0, 61.0, 12.0],
         header_rows: 1,
         fills: vec![],
@@ -631,7 +1065,18 @@ pub fn meeting_decision_grid() -> crate::table::Grid {
 }
 
 const MEETING_KINDS: [&str; 5] = ["호우", "태풍", "강풍", "풍랑", "대설"];
-const RIVER_NAMES: [&str; 10] = ["성하리", "적포교", "남포동", "삼랑진교", "소랑교", "덕오리", "대사교", "황강교", "일중리", "읍내리"];
+const RIVER_NAMES: [&str; 10] = [
+    "성하리",
+    "적포교",
+    "남포동",
+    "삼랑진교",
+    "소랑교",
+    "덕오리",
+    "대사교",
+    "황강교",
+    "일중리",
+    "읍내리",
+];
 const RIVER_ROWS: [&str; 4] = ["수위관심", "수위주의", "수위경계", "수위심각"];
 const STAGE_WORD: [&str; 5] = ["정상", "관심", "주의", "경계", "심각"];
 
@@ -647,7 +1092,8 @@ pub struct RiverRow {
 }
 
 fn jf(v: &serde_json::Value) -> Option<f64> {
-    v.as_f64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
+    v.as_f64()
+        .or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
 }
 
 /// 0~4(정상~심각), 제원이 비면 -1(river.단계)
@@ -679,7 +1125,10 @@ pub fn river_rows(ctx: &mut Ctx, url: &str) -> Option<Vec<RiverRow>> {
         }
         let mut out = vec![];
         for n in RIVER_NAMES {
-            let x = wl.iter().find(|x| x["name"].as_str().unwrap_or("").contains(&format!("({n})"))).copied();
+            let x = wl
+                .iter()
+                .find(|x| x["name"].as_str().unwrap_or("").contains(&format!("({n})")))
+                .copied();
             let null = serde_json::Value::Null;
             let x = x.unwrap_or(&null);
             let t = match &x["t"] {
@@ -687,12 +1136,36 @@ pub fn river_rows(ctx: &mut Ctx, url: &str) -> Option<Vec<RiverRow>> {
                 serde_json::Value::String(s) => s.clone(),
                 v => v.to_string(),
             };
-            let thr: Vec<Option<f64>> = x["thr"].as_array().map(|a| a.iter().map(jf).collect()).unwrap_or_default();
-            let late = !t.is_empty() && NaiveDateTime::parse_from_str(&t, "%Y%m%d%H%M").is_ok_and(|tt| (ctx.now - tt).num_seconds() > 90 * 60);
+            let thr: Vec<Option<f64>> = x["thr"]
+                .as_array()
+                .map(|a| a.iter().map(jf).collect())
+                .unwrap_or_default();
+            let late = !t.is_empty()
+                && NaiveDateTime::parse_from_str(&t, "%Y%m%d%H%M")
+                    .is_ok_and(|tt| (ctx.now - tt).num_seconds() > 90 * 60);
             let v = if late { None } else { jf(&x["v"]) };
-            let st = v.map(|v| STAGE_WORD.get(stage(v, &thr) as usize).copied().unwrap_or("-").to_string()).unwrap_or_else(|| "-".into());
-            let st = if v.is_some_and(|v| stage(v, &thr) < 0) { "-".into() } else { st };
-            out.push(RiverRow { name: n.into(), v, st, t, late, thr });
+            let st = v
+                .map(|v| {
+                    STAGE_WORD
+                        .get(stage(v, &thr) as usize)
+                        .copied()
+                        .unwrap_or("-")
+                        .to_string()
+                })
+                .unwrap_or_else(|| "-".into());
+            let st = if v.is_some_and(|v| stage(v, &thr) < 0) {
+                "-".into()
+            } else {
+                st
+            };
+            out.push(RiverRow {
+                name: n.into(),
+                v,
+                st,
+                t,
+                late,
+                thr,
+            });
         }
         return Some(out);
     }
@@ -704,7 +1177,10 @@ pub fn river_rows(ctx: &mut Ctx, url: &str) -> Option<Vec<RiverRow>> {
                 st: x["st"].as_str().unwrap_or("-").into(),
                 t: x["t"].as_str().unwrap_or("").into(),
                 late: x["late"].as_bool().unwrap_or(false),
-                thr: x["thr"].as_array().map(|a| a.iter().map(jf).collect()).unwrap_or_default(),
+                thr: x["thr"]
+                    .as_array()
+                    .map(|a| a.iter().map(jf).collect())
+                    .unwrap_or_default(),
             })
             .collect(),
     )
@@ -722,27 +1198,76 @@ pub fn river_fields(rows: &Option<Vec<RiverRow>>) -> BTreeMap<String, String> {
     for i in 1..=10 {
         let x = rows.get(i - 1);
         let v = x.and_then(|x| ok(x.v));
-        g.insert(format!("현수위{i}"), v.map(|v| format!("{v:.2}")).unwrap_or_else(|| "-".into()));
-        let st: String = x.map(|x| if x.st.is_empty() { "-".to_string() } else { x.st.clone() }).unwrap_or_else(|| "-".into()).chars().take(4).collect();
-        g.insert(format!("수위상태{i}"), if v.is_some() { st } else { "-".into() });
+        g.insert(
+            format!("현수위{i}"),
+            v.map(|v| format!("{v:.2}")).unwrap_or_else(|| "-".into()),
+        );
+        let st: String = x
+            .map(|x| {
+                if x.st.is_empty() {
+                    "-".to_string()
+                } else {
+                    x.st.clone()
+                }
+            })
+            .unwrap_or_else(|| "-".into())
+            .chars()
+            .take(4)
+            .collect();
+        g.insert(
+            format!("수위상태{i}"),
+            if v.is_some() { st } else { "-".into() },
+        );
         for (k, name) in RIVER_ROWS.iter().enumerate() {
-            let w = x.and_then(|x| x.thr.get(k).copied().flatten()).and_then(|w| ok(Some(w)));
-            g.insert(format!("{name}{i}"), w.map(|w| format!("{w:.2}")).unwrap_or_else(|| "-".into()));
+            let w = x
+                .and_then(|x| x.thr.get(k).copied().flatten())
+                .and_then(|w| ok(Some(w)));
+            g.insert(
+                format!("{name}{i}"),
+                w.map(|w| format!("{w:.2}")).unwrap_or_else(|| "-".into()),
+            );
         }
         let Some(x) = x else { continue };
-        let t: String = x.t.chars().filter(|c| c.is_ascii_digit()).take(12).collect();
-        let nm: String = if x.name.is_empty() { format!("{i}번") } else { x.name.chars().take(10).collect() };
+        let t: String =
+            x.t.chars()
+                .filter(|c| c.is_ascii_digit())
+                .take(12)
+                .collect();
+        let nm: String = if x.name.is_empty() {
+            format!("{i}번")
+        } else {
+            x.name.chars().take(10).collect()
+        };
         if v.is_some() && t.len() == 12 {
             ts.push(t.clone());
             when.push((nm, t));
         } else if x.late {
-            when.push((nm, format!("늦음{}", if t.len() == 12 { format!(" {}:{}", &t[8..10], &t[10..12]) } else { String::new() })));
+            when.push((
+                nm,
+                format!(
+                    "늦음{}",
+                    if t.len() == 12 {
+                        format!(" {}:{}", &t[8..10], &t[10..12])
+                    } else {
+                        String::new()
+                    }
+                ),
+            ));
         } else {
             when.push((nm, "없음".into()));
         }
     }
     if let Some(t) = ts.iter().max() {
-        g.insert("수위기준".into(), format!("({}.{}. {}:{} 기준)", t[4..6].parse::<u32>().unwrap_or(0), t[6..8].parse::<u32>().unwrap_or(0), &t[8..10], &t[10..12]));
+        g.insert(
+            "수위기준".into(),
+            format!(
+                "({}.{}. {}:{} 기준)",
+                t[4..6].parse::<u32>().unwrap_or(0),
+                t[6..8].parse::<u32>().unwrap_or(0),
+                &t[8..10],
+                &t[10..12]
+            ),
+        );
         let other: Vec<String> = when
             .iter()
             .filter(|(_, v)| v != t)
@@ -757,7 +1282,13 @@ pub fn river_fields(rows: &Option<Vec<RiverRow>>) -> BTreeMap<String, String> {
             })
             .collect();
         if !other.is_empty() {
-            g.insert("수위각주".into(), format!("※ 홍수통제소 실시간 수위(원시값) — 기준 시각과 다른 지점: {}", other.join(" · ")));
+            g.insert(
+                "수위각주".into(),
+                format!(
+                    "※ 홍수통제소 실시간 수위(원시값) — 기준 시각과 다른 지점: {}",
+                    other.join(" · ")
+                ),
+            );
         }
     }
     g
@@ -767,7 +1298,17 @@ pub fn river_fields(rows: &Option<Vec<RiverRow>>) -> BTreeMap<String, String> {
 pub fn item_lines(items: &[Item]) -> Vec<Vec<ParaRun>> {
     let sp = -12;
     let pieces = |t: &str, pt: f64, sp: i32| -> Vec<ParaRun> {
-        t.split("**").enumerate().filter(|(_, x)| !x.is_empty()).map(|(k, x)| ParaRun { text: x.into(), bold: k % 2 == 1, pt: Some(pt), spacing: sp, font: None }).collect()
+        t.split("**")
+            .enumerate()
+            .filter(|(_, x)| !x.is_empty())
+            .map(|(k, x)| ParaRun {
+                text: x.into(),
+                bold: k % 2 == 1,
+                pt: Some(pt),
+                spacing: sp,
+                font: None,
+            })
+            .collect()
     };
     let mut out = vec![];
     for it in items {
@@ -775,12 +1316,22 @@ pub fn item_lines(items: &[Item]) -> Vec<Vec<ParaRun>> {
             out.push(pieces(&format!("  {}", it.text), 12.0, 0));
             continue;
         }
-        let mut l = vec![ParaRun { text: "\u{f06d} ".into(), bold: false, pt: Some(15.0), spacing: sp, font: None }];
+        let mut l = vec![ParaRun {
+            text: "\u{f06d} ".into(),
+            bold: false,
+            pt: Some(15.0),
+            spacing: sp,
+            font: None,
+        }];
         l.extend(pieces(&it.text, 15.0, sp));
         out.push(l);
         for s in &it.subs {
             let small = s.trim_start().starts_with('※');
-            out.push(pieces(&format!("{}{}", if small { "  " } else { " " }, s.trim()), if small { 12.0 } else { 15.0 }, if small { 0 } else { sp }));
+            out.push(pieces(
+                &format!("{}{}", if small { "  " } else { " " }, s.trim()),
+                if small { 12.0 } else { 15.0 },
+                if small { 0 } else { sp },
+            ));
         }
     }
     out
@@ -805,15 +1356,34 @@ pub fn outlook_cells(lines: &[String]) -> BTreeMap<String, String> {
     }
     if days.len() > 3 {
         let mut body = vec![days[2].1.clone()];
-        body.extend(days[3..].iter().map(|(h, b)| if h.is_empty() { b.clone() } else { format!("({h}) {b}") }));
+        body.extend(days[3..].iter().map(|(h, b)| {
+            if h.is_empty() {
+                b.clone()
+            } else {
+                format!("({h}) {b}")
+            }
+        }));
         let h = days[2].0.clone();
         days.truncate(2);
         days.push((h, body.join("\n")));
     }
     for i in 1..=3 {
-        let (h, b) = days.get(i - 1).cloned().unwrap_or((String::new(), "-".into()));
-        g.insert(format!("전망일{i}"), if h.is_empty() { BLANK.into() } else { format!("({h})") });
-        g.insert(format!("기상전망{i}"), if b.is_empty() { "-".into() } else { b });
+        let (h, b) = days
+            .get(i - 1)
+            .cloned()
+            .unwrap_or((String::new(), "-".into()));
+        g.insert(
+            format!("전망일{i}"),
+            if h.is_empty() {
+                BLANK.into()
+            } else {
+                format!("({h})")
+            },
+        );
+        g.insert(
+            format!("기상전망{i}"),
+            if b.is_empty() { "-".into() } else { b },
+        );
     }
     g
 }
@@ -822,16 +1392,41 @@ pub fn outlook_cells(lines: &[String]) -> BTreeMap<String, String> {
 pub fn sigun_grid(vals: &[String], head: &str, last: &str) -> Grid {
     let mut grid = vec![];
     for i in [0, 9] {
-        grid.push(std::iter::once("구분".to_string()).chain(SIGUN[i..i + 9].iter().map(|s| s.to_string())).collect());
-        grid.push(std::iter::once(head.to_string()).chain(vals[i..i + 9].iter().map(|v| if ["", "none", "None"].contains(&v.as_str()) { "-".to_string() } else { v.clone() })).collect());
+        grid.push(
+            std::iter::once("구분".to_string())
+                .chain(SIGUN[i..i + 9].iter().map(|s| s.to_string()))
+                .collect(),
+        );
+        grid.push(
+            std::iter::once(head.to_string())
+                .chain(vals[i..i + 9].iter().map(|v| {
+                    if ["", "none", "None"].contains(&v.as_str()) {
+                        "-".to_string()
+                    } else {
+                        v.clone()
+                    }
+                }))
+                .collect(),
+        );
     }
-    grid.push(std::iter::once(last.to_string()).chain(std::iter::repeat_n(String::new(), 9)).collect());
+    grid.push(
+        std::iter::once(last.to_string())
+            .chain(std::iter::repeat_n(String::new(), 9))
+            .collect(),
+    );
     let gray = Some([217u8, 217, 217]);
     Grid {
         grid,
-        widths: std::iter::once(2.0).chain(std::iter::repeat_n(1.0, 9)).collect(),
+        widths: std::iter::once(2.0)
+            .chain(std::iter::repeat_n(1.0, 9))
+            .collect(),
         header_rows: 1,
-        fills: vec![vec![None; 10], vec![gray; 10], vec![None; 10], vec![None; 10]],
+        fills: vec![
+            vec![None; 10],
+            vec![gray; 10],
+            vec![None; 10],
+            vec![None; 10],
+        ],
         merges: vec![(4, 0, 4, 9)],
         ..Default::default()
     }
@@ -841,16 +1436,32 @@ pub fn sigun_grid(vals: &[String], head: &str, last: &str) -> Grid {
 fn meeting_region_runs(g: &[Group]) -> Vec<Run> {
     let h0 = &g[0];
     let mut runs: Vec<Run> = vec![];
-    for h in g.iter().filter(|h| (h.wrn.as_str(), h.lvl.as_str()) == (h0.wrn.as_str(), h0.lvl.as_str())) {
+    for h in g
+        .iter()
+        .filter(|h| (h.wrn.as_str(), h.lvl.as_str()) == (h0.wrn.as_str(), h0.lvl.as_str()))
+    {
         if !runs.is_empty() {
             runs.push(plain(", "));
         }
         let off = h.off.is_some();
         for (t, sup) in natural::region_runs(&h.regions, ", ") {
-            runs.push(Run { text: t, superscript: sup, strike: off, ..Default::default() });
+            runs.push(Run {
+                text: t,
+                superscript: sup,
+                strike: off,
+                ..Default::default()
+            });
         }
         if let Some(o) = h.off {
-            runs.push(plain(&format!("({} {}", natural::short_time(o), if h.change.is_empty() { "해제)".to_string() } else { format!("{}로 변경)", h.change) })));
+            runs.push(plain(&format!(
+                "({} {}",
+                natural::short_time(o),
+                if h.change.is_empty() {
+                    "해제)".to_string()
+                } else {
+                    format!("{}로 변경)", h.change)
+                }
+            )));
         }
     }
     runs
@@ -859,24 +1470,53 @@ fn meeting_region_runs(g: &[Group]) -> Vec<Run> {
 /// 상황판단회의 — 기상전망 · 3시간 강수량 분포도 · 특보 표 첫 줄 · 강우 · 순간최대 풍속 표 · 하천 수위 · 받은 항목(중점유의사항 · 조치계획 …)
 pub fn meeting(ctx: &mut Ctx, env: &Env, a: &MeetingArgs, out: &Path) -> Result<(), String> {
     let kinds: Vec<String> = {
-        let k: Vec<String> = a.kinds.iter().filter(|k| MEETING_KINDS.contains(&k.as_str())).cloned().collect();
-        if k.is_empty() { vec!["호우".into()] } else { k }
+        let k: Vec<String> = a
+            .kinds
+            .iter()
+            .filter(|k| MEETING_KINDS.contains(&k.as_str()))
+            .cloned()
+            .collect();
+        if k.is_empty() {
+            vec!["호우".into()]
+        } else {
+            k
+        }
     };
     let (start, end) = period(ctx, a.start, a.end)?;
-    let mut doc = Doc::open_path(crate::tpl(&env.root, "template/서버/풍수해/02_상황판단회의.template"))?;
+    let mut doc = Doc::open_path(crate::tpl(
+        &env.root,
+        "template/서버/풍수해/02_상황판단회의.template",
+    ))?;
     let names = doc.field_names();
     let hist = history(ctx, start, end, &kinds);
-    let wind = if names.contains("표_풍속") || wind_wanted(&kinds) { wind_max(ctx, start, end) } else { None };
-    let dist = if names.contains("분포도") { dist_map(ctx, end, 3) } else { None };
+    let wind = if names.contains("표_풍속") || wind_wanted(&kinds) {
+        wind_max(ctx, start, end)
+    } else {
+        None
+    };
+    let dist = if names.contains("분포도") {
+        dist_map(ctx, end, 3)
+    } else {
+        None
+    };
     let (vals, avg) = climate::sigun_rain(ctx, start, end);
     let (lines, precip, issue) = outlook_lines(ctx, end);
     // 산사태(산림청 지금 판) · 조위(해양조사원 예측 — 호우 · 태풍 · 풍랑일 때)
-    let slide = (names.contains("산사태그림") || names.contains("산사태위험도")).then(|| crate::slide::slide_map(ctx, &env.root));
-    let tides = (names.contains("조위현황") && kinds.iter().any(|k| ["호우", "태풍", "풍랑"].contains(&k.as_str()))).then(|| crate::tide::peaks(ctx, end));
+    let slide = (names.contains("산사태그림") || names.contains("산사태위험도"))
+        .then(|| crate::slide::slide_map(ctx, &env.root));
+    let tides = (names.contains("조위현황")
+        && kinds
+            .iter()
+            .any(|k| ["호우", "태풍", "풍랑"].contains(&k.as_str())))
+    .then(|| crate::tide::peaks(ctx, end));
     if let Some((_, errs)) = &tides
         && !errs.is_empty()
     {
-        jaenan_core::temps::push_note(format!("조위 {}곳 못 받음 — {}", errs.len(), errs.join(" · ")));
+        jaenan_core::temps::push_note(format!(
+            "조위 {}곳 못 받음 — {}",
+            errs.len(),
+            errs.join(" · ")
+        ));
     }
     let tide_peaks: Vec<crate::tide::Peak> = tides.map(|t| t.0).unwrap_or_default();
 
@@ -887,20 +1527,54 @@ pub fn meeting(ctx: &mut Ctx, env: &Env, a: &MeetingArgs, out: &Path) -> Result<
             seen.push(k.clone());
         }
     }
-    g.insert("회의제목".into(), a.title.clone().unwrap_or_else(|| meeting_title(start, end, &seen)));
-    g.insert("날짜".into(), format!("{}. {}. {}.({})", end.year(), end.month(), end.day(), wd(end)));
+    g.insert(
+        "회의제목".into(),
+        a.title
+            .clone()
+            .unwrap_or_else(|| meeting_title(start, end, &seen)),
+    );
+    g.insert(
+        "날짜".into(),
+        format!(
+            "{}. {}. {}.({})",
+            end.year(),
+            end.month(),
+            end.day(),
+            wd(end)
+        ),
+    );
     g.insert("연도".into(), end.year().to_string());
-    g.insert("전망기준".into(), match issue {
-        Some(t) => format!("({}.{}. {}시 발표 통보문)", t.month(), t.day(), t.hour()),
-        None => format!("({}.{}. {}시 기준)", end.month(), end.day(), end.hour()),
-    });
-    g.insert("예상강수량".into(), if precip.is_empty() { BLANK.into() } else { precip });
+    g.insert(
+        "전망기준".into(),
+        match issue {
+            Some(t) => format!("({}.{}. {}시 발표 통보문)", t.month(), t.day(), t.hour()),
+            None => format!("({}.{}. {}시 기준)", end.month(), end.day(), end.hour()),
+        },
+    );
+    g.insert(
+        "예상강수량".into(),
+        if precip.is_empty() {
+            BLANK.into()
+        } else {
+            precip
+        },
+    );
     g.extend(outlook_cells(&lines));
     let groups = group_history(&hist.lines);
     let st = |t: Option<NaiveDateTime>| t.map(natural::short_time).unwrap_or_else(|| "-".into());
     match groups.first() {
         Some(h) => {
-            for (k, v) in [("특보종류", h.wrn.clone()), ("특보수준", h.lvl.clone()), ("특보발표", st(h.fc)), ("특보발효", st(h.ef)), ("특보지역", natural::runs_plain(&natural::region_runs(&h.regions, ", "))), ("특보지역상세", BLANK.into())] {
+            for (k, v) in [
+                ("특보종류", h.wrn.clone()),
+                ("특보수준", h.lvl.clone()),
+                ("특보발표", st(h.fc)),
+                ("특보발효", st(h.ef)),
+                (
+                    "특보지역",
+                    natural::runs_plain(&natural::region_runs(&h.regions, ", ")),
+                ),
+                ("특보지역상세", BLANK.into()),
+            ] {
                 g.insert(k.into(), v);
             }
         }
@@ -908,7 +1582,10 @@ pub fn meeting(ctx: &mut Ctx, env: &Env, a: &MeetingArgs, out: &Path) -> Result<
             for k in ["특보종류", "특보수준", "특보발표", "특보발효"] {
                 g.insert(k.into(), "-".into());
             }
-            g.insert("특보지역".into(), format!("기간 중 {} 특보 없음", kinds.join("·")));
+            g.insert(
+                "특보지역".into(),
+                format!("기간 중 {} 특보 없음", kinds.join("·")),
+            );
             g.insert("특보지역상세".into(), BLANK.into());
         }
     }
@@ -916,49 +1593,82 @@ pub fn meeting(ctx: &mut Ctx, env: &Env, a: &MeetingArgs, out: &Path) -> Result<
     match &slide {
         Some(Ok(sl)) => {
             let l = sl.lines().join("\n");
-            g.insert("산사태위험도".into(), format!("{}(산림청 {} 분석)", l.trim_start_matches("- "), sl.at_short()));
+            g.insert(
+                "산사태위험도".into(),
+                format!(
+                    "{}(산림청 {} 분석)",
+                    l.trim_start_matches("- "),
+                    sl.at_short()
+                ),
+            );
         }
         Some(Err(e)) => {
             jaenan_core::temps::push_note(format!("산사태 그림 못 받음 — {e}"));
-            g.insert("산사태위험도".into(), format!("산림청 산사태정보시스템에서 직접 확인({e})"));
+            g.insert(
+                "산사태위험도".into(),
+                format!("산림청 산사태정보시스템에서 직접 확인({e})"),
+            );
         }
         None => {
             g.insert("산사태위험도".into(), BLANK.into());
         }
     }
-    let river = if names.iter().any(|k| k.starts_with("현수위")) { a.river_url.as_deref().and_then(|u| river_rows(ctx, u)) } else { None };
+    let river = if names.iter().any(|k| k.starts_with("현수위")) {
+        a.river_url.as_deref().and_then(|u| river_rows(ctx, u))
+    } else {
+        None
+    };
     g.extend(river_fields(&river));
 
     let mut pics = vec![];
     if names.contains("로고")
         && let Some(l) = &env.logo
     {
-        pics.push(Pic { field: "로고".into(), png: std::fs::read(l).map_err(|e| e.to_string())?, fit: PicFit::Width(Some(11.0)) });
+        pics.push(Pic {
+            field: "로고".into(),
+            png: std::fs::read(l).map_err(|e| e.to_string())?,
+            fit: PicFit::Width(Some(11.0)),
+        });
     }
     if let Some(Ok(sl)) = &slide
         && let Ok((pw, ph)) = jaenan_hwp::png_size(&sl.png)
     {
         let h = (165.0 * ph as f64 / pw as f64).min(110.0); // 본문 폭(약 165mm) 안 · 높이 110mm 까지
-        pics.push(Pic { field: "산사태그림".into(), png: sl.png.clone(), fit: PicFit::Height(h) });
+        pics.push(Pic {
+            field: "산사태그림".into(),
+            png: sl.png.clone(),
+            fit: PicFit::Height(h),
+        });
     }
     match dist {
-        Some(p) => pics.push(Pic { field: "분포도".into(), png: p, fit: PicFit::Width(None) }),
+        Some(p) => pics.push(Pic {
+            field: "분포도".into(),
+            png: p,
+            fit: PicFit::Width(None),
+        }),
         None if names.contains("분포도") => {
-            g.insert("분포도".into(), "3시간 강수량 분포도를 받지 못했다 — 방재기상플랫폼에서 직접 확인".into());
+            g.insert(
+                "분포도".into(),
+                "3시간 강수량 분포도를 받지 못했다 — 방재기상플랫폼에서 직접 확인".into(),
+            );
         }
         None => {}
     }
-    let mut paras: Vec<(String, Vec<Vec<ParaRun>>)> = [("중점유의사항", &a.focus), ("조치계획", &a.actions)]
-        .into_iter()
-        .map(|(k, v)| (k.to_string(), item_lines(v)))
-        .filter(|(k, l)| !l.is_empty() && names.contains(k))
-        .collect();
+    let mut paras: Vec<(String, Vec<Vec<ParaRun>>)> =
+        [("중점유의사항", &a.focus), ("조치계획", &a.actions)]
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), item_lines(v)))
+            .filter(|(k, l)| !l.is_empty() && names.contains(k))
+            .collect();
     let mut drops: Vec<(String, usize)> = vec![];
     if !tide_peaks.is_empty() {
         g.insert("조위현황".into(), crate::tide::title(end)); // 표는 아래에서 이 칸 뒤에
     }
     if names.contains("회의개최") {
-        paras.push(("회의개최".into(), meeting_open_lines(a, &groups, &kinds, end)));
+        paras.push((
+            "회의개최".into(),
+            meeting_open_lines(a, &groups, &kinds, end),
+        ));
     }
     for k in ["특보지역현황", "과거사례", "조위현황", "적설현황"] {
         if !names.contains(k) || (k == "조위현황" && !tide_peaks.is_empty()) {
@@ -966,7 +1676,14 @@ pub fn meeting(ctx: &mut Ctx, env: &Env, a: &MeetingArgs, out: &Path) -> Result<
         }
         match a.sets.get(k) {
             Some(v) => {
-                let v = if v.is_empty() { vec![Item { text: "해당 없음".into(), subs: vec![] }] } else { v.clone() };
+                let v = if v.is_empty() {
+                    vec![Item {
+                        text: "해당 없음".into(),
+                        subs: vec![],
+                    }]
+                } else {
+                    v.clone()
+                };
                 paras.push((k.into(), item_lines(&v)));
             }
             None => drops.push((k.into(), 2)),
@@ -977,7 +1694,16 @@ pub fn meeting(ctx: &mut Ctx, env: &Env, a: &MeetingArgs, out: &Path) -> Result<
         if note.is_empty() {
             drops.push(("수위각주".into(), 0));
         } else {
-            paras.push(("수위각주".into(), vec![vec![ParaRun { text: note, bold: false, pt: Some(11.0), spacing: 0, font: Some("맑은 고딕".into()) }]]));
+            paras.push((
+                "수위각주".into(),
+                vec![vec![ParaRun {
+                    text: note,
+                    bold: false,
+                    pt: Some(11.0),
+                    spacing: 0,
+                    font: Some("맑은 고딕".into()),
+                }]],
+            ));
         }
     }
     let mut rich: Vec<(String, Vec<Run>)> = vec![];
@@ -990,7 +1716,10 @@ pub fn meeting(ctx: &mut Ctx, env: &Env, a: &MeetingArgs, out: &Path) -> Result<
     for k in ["중점유의사항", "조치계획", "산사태그림"] {
         g.entry(k.into()).or_insert_with(|| BLANK.into());
     }
-    let pics: Vec<Pic> = pics.into_iter().filter(|p| names.contains(&p.field)).collect();
+    let pics: Vec<Pic> = pics
+        .into_iter()
+        .filter(|p| names.contains(&p.field))
+        .collect();
     let (placed, _) = put::place(&mut doc, &pics);
     for p in placed {
         g.remove(&p);
@@ -1015,7 +1744,15 @@ pub fn meeting(ctx: &mut Ctx, env: &Env, a: &MeetingArgs, out: &Path) -> Result<
     let winds: Vec<String> = (1..=18).map(|i| wf[&format!("{i}풍")].clone()).collect();
     let avg_t = climate::avg_text(avg, start, end);
     for (f, head, v, last) in [
-        ("표_강우", "강우(㎜)", vals.clone(), format!("※ 누적 평균강우량 : {}", if avg_t.is_empty() { "-" } else { &avg_t })),
+        (
+            "표_강우",
+            "강우(㎜)",
+            vals.clone(),
+            format!(
+                "※ 누적 평균강우량 : {}",
+                if avg_t.is_empty() { "-" } else { &avg_t }
+            ),
+        ),
         ("표_풍속", "풍속(m/s)", winds, wf["풍속순위"].clone()),
     ] {
         if !names.contains(f) {

@@ -28,7 +28,10 @@ pub struct Run {
 }
 impl Run {
     pub fn plain(t: &str) -> Self {
-        Run { text: t.to_string(), ..Default::default() }
+        Run {
+            text: t.to_string(),
+            ..Default::default()
+        }
     }
 }
 fn concat(rs: &[Run]) -> String {
@@ -54,8 +57,11 @@ fn sea(s: &str) -> bool {
 /// 경남 대상 구역인가(파이썬 wrg.경남구역)
 pub fn is_gn(up: &str, reg: &str) -> bool {
     let norm = strip_sigun(up);
-    let land = up == "경상남도" || (SIGUN.contains(&norm.as_str()) && !NO_SPLIT.contains(&norm.as_str()));
-    let sea = (up == "남해동부전해상" || up == "남해동부앞바다") && !reg.contains("부산") && !reg.contains("전남");
+    let land =
+        up == "경상남도" || (SIGUN.contains(&norm.as_str()) && !NO_SPLIT.contains(&norm.as_str()));
+    let sea = (up == "남해동부전해상" || up == "남해동부앞바다")
+        && !reg.contains("부산")
+        && !reg.contains("전남");
     land || sea
 }
 
@@ -82,7 +88,11 @@ pub fn sigun_of(up: &str, reg: &str) -> String {
 
 /// 원문 → 데이터 행(주석 · 빈 줄 빼고 '=' 가 있는 줄)
 pub fn data_lines(text: &str) -> Vec<String> {
-    text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#') && l.contains('=')).map(String::from).collect()
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#') && l.contains('='))
+        .map(String::from)
+        .collect()
 }
 
 fn cols(line: &str) -> Vec<String> {
@@ -98,21 +108,33 @@ pub fn pending(lines: &[String], base: &str) -> BTreeMap<String, BTreeSet<(Strin
             continue;
         }
         if v[CMD].contains("변경") && v[TMEF].as_str() > base {
-            let Ok(t) = chrono::NaiveDateTime::parse_from_str(&v[TMFC], "%Y%m%d%H%M") else { continue };
-            let before = (t - chrono::Duration::minutes(1)).format("%Y%m%d%H%M").to_string();
-            out.entry(before).or_default().insert((v[REG].clone(), v[WRN].clone()));
+            let Ok(t) = chrono::NaiveDateTime::parse_from_str(&v[TMFC], "%Y%m%d%H%M") else {
+                continue;
+            };
+            let before = (t - chrono::Duration::minutes(1))
+                .format("%Y%m%d%H%M")
+                .to_string();
+            out.entry(before)
+                .or_default()
+                .insert((v[REG].clone(), v[WRN].clone()));
         }
     }
     out
 }
 
 /// 그때 이미 발효 중이던 그 구역 · 그 특보 행만
-pub fn restore(before_lines: &[String], keys: &BTreeSet<(String, String)>, base: &str) -> Vec<String> {
+pub fn restore(
+    before_lines: &[String],
+    keys: &BTreeSet<(String, String)>,
+    base: &str,
+) -> Vec<String> {
     before_lines
         .iter()
         .filter(|l| {
             let v = cols(l);
-            v.len() > CMD && keys.contains(&(v[REG].clone(), v[WRN].clone())) && v[TMEF].as_str() <= base
+            v.len() > CMD
+                && keys.contains(&(v[REG].clone(), v[WRN].clone()))
+                && v[TMEF].as_str() <= base
         })
         .cloned()
         .collect()
@@ -126,11 +148,18 @@ pub fn items(lines: &[String]) -> Vec<Value> {
         if v.len() < 10 || !is_gn(&v[UP], &v[REG]) {
             continue;
         }
-        by.entry(format!("{}{}", v[WRN], v[LVL])).or_default().insert(sigun_of(&v[UP], &v[REG]));
+        by.entry(format!("{}{}", v[WRN], v[LVL]))
+            .or_default()
+            .insert(sigun_of(&v[UP], &v[REG]));
     }
-    let mut out: Vec<(bool, String, Vec<String>)> = by.into_iter().map(|(k, r)| (!k.contains("경보"), k, r.into_iter().collect())).collect();
+    let mut out: Vec<(bool, String, Vec<String>)> = by
+        .into_iter()
+        .map(|(k, r)| (!k.contains("경보"), k, r.into_iter().collect()))
+        .collect();
     out.sort();
-    out.into_iter().map(|(nw, name, regions)| json!({"name": name, "regions": regions, "warn": !nw})).collect()
+    out.into_iter()
+        .map(|(nw, name, regions)| json!({"name": name, "regions": regions, "warn": !nw}))
+        .collect()
 }
 
 // ═══ [특보] 칸 글 ═══════════════════════════════════════════════════════
@@ -150,8 +179,15 @@ fn fold_subs(subs: &[String]) -> String {
     match s.len() {
         0 => String::new(),
         1 => s[0].clone(),
-        _ if s.iter().all(|x| x.ends_with('부') && x.chars().count() >= 2) => {
-            s.iter().map(|x| x.trim_end_matches('부').to_string()).collect::<Vec<_>>().join("·") + "부"
+        _ if s
+            .iter()
+            .all(|x| x.ends_with('부') && x.chars().count() >= 2) =>
+        {
+            s.iter()
+                .map(|x| x.trim_end_matches('부').to_string())
+                .collect::<Vec<_>>()
+                .join("·")
+                + "부"
         }
         _ => s.iter().map(|x| x.as_str()).collect::<Vec<_>>().join("·"),
     }
@@ -165,7 +201,11 @@ pub fn fold_subs_for_pub(sigun: &str, subs: &[String]) -> String {
 fn fold_subs_for(sigun: &str, subs: &[String]) -> String {
     let n = subzone_count(sigun);
     let uniq: BTreeSet<&String> = subs.iter().filter(|x| !x.is_empty()).collect();
-    if n > 0 && uniq.len() >= n { String::new() } else { fold_subs(subs) }
+    if n > 0 && uniq.len() >= n {
+        String::new()
+    } else {
+        fold_subs(subs)
+    }
 }
 
 /// 특보 지역 → 조각 [(글자, 윗첨자)]. 같은 시군의 세부구역은 시군명 한 번 + 세부만 윗첨자(kma_alerts._alert_region_runs)
@@ -176,7 +216,14 @@ fn region_runs(siguns: &[String], regions: &[String]) -> Vec<Run> {
         let (key, sub) = if !sg.is_empty() && rg.starts_with(sg.as_str()) && rg.len() > sg.len() {
             (sg.clone(), rg[sg.len()..].to_string())
         } else {
-            (if rg.is_empty() { sg.clone() } else { rg.clone() }, String::new())
+            (
+                if rg.is_empty() {
+                    sg.clone()
+                } else {
+                    rg.clone()
+                },
+                String::new(),
+            )
         };
         if !buckets.contains_key(&key) {
             buckets.insert(key.clone(), vec![]);
@@ -194,7 +241,11 @@ fn region_runs(siguns: &[String], regions: &[String]) -> Vec<Run> {
         out.push(Run::plain(k));
         let f = fold_subs_for(k, &buckets[k]);
         if !f.is_empty() {
-            out.push(Run { text: f, sup: true, ..Default::default() });
+            out.push(Run {
+                text: f,
+                sup: true,
+                ..Default::default()
+            });
         }
     }
     out
@@ -202,7 +253,13 @@ fn region_runs(siguns: &[String], regions: &[String]) -> Vec<Run> {
 
 /// '폭염중대경보' → ('폭염', 3) — 꼬리는 긴 것부터(kma_alerts._종류등급)
 fn kind_level(lvlwrn: &str) -> (String, u8) {
-    for (tail, n) in [("중대경보", 3), ("주의보", 1), ("경보", 2), ("주의", 1), ("예비", 0)] {
+    for (tail, n) in [
+        ("중대경보", 3),
+        ("주의보", 1),
+        ("경보", 2),
+        ("주의", 1),
+        ("예비", 0),
+    ] {
         if let Some(k) = lvlwrn.strip_suffix(tail) {
             return (k.to_string(), n);
         }
@@ -214,7 +271,13 @@ fn kind_level(lvlwrn: &str) -> (String, u8) {
 fn level_rank(a: &str) -> u8 {
     for suf in ["중대경보", "주의보", "경보", "중대", "주의", "경"] {
         if a.ends_with(suf) {
-            return if suf.contains("중대") { 0 } else if suf.contains("주의") { 2 } else { 1 };
+            return if suf.contains("중대") {
+                0
+            } else if suf.contains("주의") {
+                2
+            } else {
+                1
+            };
         }
     }
     3
@@ -229,10 +292,33 @@ fn base_name(a: &str) -> String {
 }
 /// 같은 종류끼리 묶어 — 그 종류의 가장 심각한 레벨 먼저, 같으면 기상청 관례(WRN_CODES) → 이름 → 레벨(wrg.sort_alert_types)
 fn sort_key(all: &[String], a: &str) -> (u8, usize, String, u8) {
-    const CONV: [&str; 12] = ["강풍", "호우", "한파", "건조", "해일", "지진해일", "풍랑", "태풍", "대설", "황사", "폭염", "안개"];
+    const CONV: [&str; 12] = [
+        "강풍",
+        "호우",
+        "한파",
+        "건조",
+        "해일",
+        "지진해일",
+        "풍랑",
+        "태풍",
+        "대설",
+        "황사",
+        "폭염",
+        "안개",
+    ];
     let nm = base_name(a);
-    let best = all.iter().filter(|x| base_name(x) == nm).map(|x| level_rank(x)).min().unwrap_or(9);
-    (best, CONV.iter().position(|x| *x == nm).unwrap_or(999), nm, level_rank(a))
+    let best = all
+        .iter()
+        .filter(|x| base_name(x) == nm)
+        .map(|x| level_rank(x))
+        .min()
+        .unwrap_or(9);
+    (
+        best,
+        CONV.iter().position(|x| *x == nm).unwrap_or(999),
+        nm,
+        level_rank(a),
+    )
 }
 
 /// 특보 이름들을 같은 종류끼리 묶어 차례로(wrg.sort_alert_types)
@@ -293,7 +379,12 @@ pub struct TextOpts {
 }
 impl Default for TextOpts {
     fn default() -> Self {
-        Self { valid_only: true, soon_hours: 0, show_places: true, pre: false }
+        Self {
+            valid_only: true,
+            soon_hours: 0,
+            show_places: true,
+            pre: false,
+        }
     }
 }
 
@@ -305,24 +396,59 @@ fn is_pre(lvlwrn: &str) -> bool {
 /// 예비특보 줄들 — (특보 종류, 예상 시간대)마다 한 줄, 특보 줄과 같은 꼴(머리 굵게 · 집계 윗첨자) + ' 예상 <시간대>'.
 /// 머리를 '호우예비특보'로 적어 발표된 특보와 헷갈리지 않게
 fn pre_lines(rows: &[Row], show_places: bool) -> Vec<Vec<Run>> {
-    const CONV: [&str; 12] = ["강풍", "호우", "한파", "건조", "해일", "지진해일", "풍랑", "태풍", "대설", "황사", "폭염", "안개"];
+    const CONV: [&str; 12] = [
+        "강풍",
+        "호우",
+        "한파",
+        "건조",
+        "해일",
+        "지진해일",
+        "풍랑",
+        "태풍",
+        "대설",
+        "황사",
+        "폭염",
+        "안개",
+    ];
     let mut groups: BTreeMap<(usize, String, String), Vec<&Row>> = BTreeMap::new();
     for r in rows {
         let kind = kind_level(&r.lvlwrn).0;
         let ef: String = r.tm_ef.trim().chars().take(12).collect();
-        groups.entry((CONV.iter().position(|x| *x == kind).unwrap_or(999), kind, ef)).or_default().push(r);
+        groups
+            .entry((
+                CONV.iter().position(|x| *x == kind).unwrap_or(999),
+                kind,
+                ef,
+            ))
+            .or_default()
+            .push(r);
     }
-    let bold = |t: String, sup: bool| Run { text: t, sup, color: None, bold: true };
+    let bold = |t: String, sup: bool| Run {
+        text: t,
+        sup,
+        color: None,
+        bold: true,
+    };
     groups
         .into_iter()
         .map(|((_, kind, ef), rs)| {
             let n_places = rs.len();
             let n_sigun = rs.iter().map(|r| &r.base).collect::<BTreeSet<_>>().len();
             let is_sea = rs.iter().any(|r| r.is_sea);
-            let cnt = count_label(if is_sea { 0 } else { n_sigun }, n_places, is_sea, show_places);
+            let cnt = count_label(
+                if is_sea { 0 } else { n_sigun },
+                n_places,
+                is_sea,
+                show_places,
+            );
             let sg: Vec<String> = rs.iter().map(|r| r.base.clone()).collect();
             let rg: Vec<String> = rs.iter().map(|r| r.cleaned.clone()).collect();
-            let mut line = vec![bold(format!("<{kind}예비특보"), false), bold(cnt, true), bold(">".into(), false), Run::plain(" ")];
+            let mut line = vec![
+                bold(format!("<{kind}예비특보"), false),
+                bold(cnt, true),
+                bold(">".into(), false),
+                Run::plain(" "),
+            ];
             line.extend(region_runs(&sg, &rg));
             let when = fmt_ef(&ef);
             if !when.is_empty() {
@@ -347,7 +473,14 @@ fn count_label(n_sigun: usize, n_places: usize, is_sea: bool, show_places: bool)
 /// `lines` 는 받은 원문의 데이터 행(복원한 행까지 이어 붙인 것), `base_tm` 은 보고서 기준 일시
 pub fn report_text(lines: &[String], base_tm: &str, o: TextOpts) -> String {
     let rl = report_lines(lines, base_tm, o);
-    if rl.is_empty() { NONE_TEXT.into() } else { rl.iter().map(|l| concat(l)).collect::<Vec<_>>().join("\r\n") }
+    if rl.is_empty() {
+        NONE_TEXT.into()
+    } else {
+        rl.iter()
+            .map(|l| concat(l))
+            .collect::<Vec<_>>()
+            .join("\r\n")
+    }
 }
 
 /// [특보] 칸 줄별 조각(파이썬 특보_runs_lines) — 머리 '<호우경보' 굵게 · 집계 윗첨자 굵게 · 세부구역 윗첨자 · 예정 안내 파랑.
@@ -364,7 +497,13 @@ pub fn report_lines(lines: &[String], base_tm: &str, o: TextOpts) -> Vec<Vec<Run
             continue;
         }
         let (up, reg) = (&v[UP], &v[REG]);
-        let clean = |n: &str| if sea(n) { n.to_string() } else { strip_sigun(n) };
+        let clean = |n: &str| {
+            if sea(n) {
+                n.to_string()
+            } else {
+                strip_sigun(n)
+            }
+        };
         let base = if sea(reg) || sea(up) {
             if sea(up) { up.clone() } else { reg.clone() }
         } else if up == "경상남도" || up == "남해동부전해상" {
@@ -372,23 +511,57 @@ pub fn report_lines(lines: &[String], base_tm: &str, o: TextOpts) -> Vec<Vec<Run
         } else {
             clean(up)
         };
-        let cleaned = if NO_SPLIT.contains(&base.as_str()) { base.clone() } else { clean(reg) };
-        let key = SIGUN.iter().position(|s| *s == base).map(|i| (0, i)).unwrap_or((1, 999));
-        rows.push((key.0, key.1, reg.clone(), Row { cleaned, base, is_sea: sea(reg), lvlwrn: format!("{}{}", v[WRN], v[LVL]), ed: v[ED].clone(), tm_ef: v[TMEF].clone() }));
+        let cleaned = if NO_SPLIT.contains(&base.as_str()) {
+            base.clone()
+        } else {
+            clean(reg)
+        };
+        let key = SIGUN
+            .iter()
+            .position(|s| *s == base)
+            .map(|i| (0, i))
+            .unwrap_or((1, 999));
+        rows.push((
+            key.0,
+            key.1,
+            reg.clone(),
+            Row {
+                cleaned,
+                base,
+                is_sea: sea(reg),
+                lvlwrn: format!("{}{}", v[WRN], v[LVL]),
+                ed: v[ED].clone(),
+                tm_ef: v[TMEF].clone(),
+            },
+        ));
     }
     if rows.is_empty() {
         return vec![];
     }
     rows.sort_by(|a, b| (a.0, a.1, &a.2).cmp(&(b.0, b.1, &b.2)));
     let mut seen = BTreeSet::new();
-    let rows: Vec<Row> = rows.into_iter().map(|x| x.3).filter(|r| seen.insert((r.cleaned.clone(), r.lvlwrn.clone(), r.ed.clone()))).collect();
+    let rows: Vec<Row> = rows
+        .into_iter()
+        .map(|x| x.3)
+        .filter(|r| seen.insert((r.cleaned.clone(), r.lvlwrn.clone(), r.ed.clone())))
+        .collect();
     // 예비 행은 늘 발효 중 · 예정 가르기에서 뺀다 — 예비특보 포함이면 제 줄로, 끄면 아예 넣지 않는다
     // (2026-12-08 사용자 결정. 예전엔 '<호우예비> 발효 중 없음 ※ … 예상' 줄로 섞여 들어갔다)
     let (pre, rows): (Vec<Row>, Vec<Row>) = rows.into_iter().partition(|r| is_pre(&r.lvlwrn));
-    let pre = if o.pre { pre_lines(&pre, o.show_places) } else { vec![] };
+    let pre = if o.pre {
+        pre_lines(&pre, o.show_places)
+    } else {
+        vec![]
+    };
     // 발효 중 / 발효 예정(기준 일시 + 곧 발효 시간 뒤)
     let cutoff = if o.soon_hours > 0 {
-        chrono::NaiveDateTime::parse_from_str(base_tm, "%Y%m%d%H%M").map(|t| (t + chrono::Duration::hours(o.soon_hours)).format("%Y%m%d%H%M").to_string()).unwrap_or_else(|_| base_tm.into())
+        chrono::NaiveDateTime::parse_from_str(base_tm, "%Y%m%d%H%M")
+            .map(|t| {
+                (t + chrono::Duration::hours(o.soon_hours))
+                    .format("%Y%m%d%H%M")
+                    .to_string()
+            })
+            .unwrap_or_else(|_| base_tm.into())
     } else {
         base_tm.to_string()
     };
@@ -402,13 +575,26 @@ pub fn report_lines(lines: &[String], base_tm: &str, o: TextOpts) -> Vec<Vec<Run
     };
     if active.is_empty() {
         // 발표된 특보가 없으면 '기상특보 없음' 을 먼저 적고 예비특보 줄을 — 예비만 있어도 특보가 있는 것처럼 읽히지 않게
-        return if pre.is_empty() { vec![] } else { std::iter::once(vec![Run::plain(NONE_TEXT)]).chain(pre).collect() };
+        return if pre.is_empty() {
+            vec![]
+        } else {
+            std::iter::once(vec![Run::plain(NONE_TEXT)])
+                .chain(pre)
+                .collect()
+        };
     }
     // 묶음 — (group_key, LVLWRN, ED_TM) 차례(pandas groupby 정렬) 뒤 특보 차례로
     let mut groups: BTreeMap<(String, String, String), Vec<Row>> = BTreeMap::new();
     for r in &active {
-        let gk = if r.ed.is_empty() { r.lvlwrn.clone() } else { format!("{}_{}", r.lvlwrn, r.ed) };
-        groups.entry((gk, r.lvlwrn.clone(), r.ed.clone())).or_default().push(r.clone());
+        let gk = if r.ed.is_empty() {
+            r.lvlwrn.clone()
+        } else {
+            format!("{}_{}", r.lvlwrn, r.ed)
+        };
+        groups
+            .entry((gk, r.lvlwrn.clone(), r.ed.clone()))
+            .or_default()
+            .push(r.clone());
     }
     let names: Vec<String> = groups.keys().map(|k| k.1.clone()).collect();
     let mut gs: Vec<((String, String, String), Vec<Row>)> = groups.into_iter().collect();
@@ -435,47 +621,93 @@ pub fn report_lines(lines: &[String], base_tm: &str, o: TextOpts) -> Vec<Vec<Run
         let (kind, lvl) = kind_level(&lvlwrn);
         let mut by_ef: BTreeMap<String, Vec<Row>> = BTreeMap::new();
         for r in rs {
-            by_ef.entry(r.tm_ef.chars().take(12).collect()).or_default().push(r);
+            by_ef
+                .entry(r.tm_ef.chars().take(12).collect())
+                .or_default()
+                .push(r);
         }
         let mut parts: Vec<Run> = vec![];
-        let blue = |t: String, sup: bool| Run { text: t, sup, color: Some(PENDING_RGB.into()), bold: false };
+        let blue = |t: String, sup: bool| Run {
+            text: t,
+            sup,
+            color: Some(PENDING_RGB.into()),
+            bold: false,
+        };
         for (ef, rs) in by_ef {
-            let mut branch: [(&str, Vec<Row>); 3] = [("격상", vec![]), ("완화", vec![]), ("신규", vec![])];
+            let mut branch: [(&str, Vec<Row>); 3] =
+                [("격상", vec![]), ("완화", vec![]), ("신규", vec![])];
             for r in rs {
-                let now = cur.get(&(kind.clone(), r.cleaned.trim().to_string())).copied().unwrap_or(0);
-                let i = if prelim || lvl == 0 || now == 0 || now == lvl { 2 } else if lvl > now { 0 } else { 1 };
+                let now = cur
+                    .get(&(kind.clone(), r.cleaned.trim().to_string()))
+                    .copied()
+                    .unwrap_or(0);
+                let i = if prelim || lvl == 0 || now == 0 || now == lvl {
+                    2
+                } else if lvl > now {
+                    0
+                } else {
+                    1
+                };
                 branch[i].1.push(r);
             }
             for (name, rs) in branch {
                 if rs.is_empty() {
                     continue;
                 }
-                let word = if prelim { "예상".to_string() } else if name == "신규" { "발효 예정".to_string() } else { format!("{name} 예정") };
+                let word = if prelim {
+                    "예상".to_string()
+                } else if name == "신규" {
+                    "발효 예정".to_string()
+                } else {
+                    format!("{name} 예정")
+                };
                 let sg: Vec<String> = rs.iter().map(|r| r.base.clone()).collect();
                 let rg: Vec<String> = rs.iter().map(|r| r.cleaned.clone()).collect();
                 if !parts.is_empty() {
                     parts.push(blue(" / ".into(), false));
                 }
                 parts.push(blue(format!("※ {} {word} : ", fmt_ef(&ef)), false));
-                parts.extend(region_runs(&sg, &rg).into_iter().map(|r| blue(r.text, r.sup)));
+                parts.extend(
+                    region_runs(&sg, &rg)
+                        .into_iter()
+                        .map(|r| blue(r.text, r.sup)),
+                );
             }
         }
         pend_text.insert(lvlwrn, parts);
     }
     let mut out: Vec<Vec<Run>> = vec![];
     let mut used = BTreeSet::new();
-    let bold = |t: String, sup: bool| Run { text: t, sup, color: None, bold: true };
+    let bold = |t: String, sup: bool| Run {
+        text: t,
+        sup,
+        color: None,
+        bold: true,
+    };
     for ((_, lvlwrn, ed), rs) in gs {
         let n_places = rs.len();
         let n_sigun = rs.iter().map(|r| &r.base).collect::<BTreeSet<_>>().len();
         let is_sea = rs.iter().any(|r| r.is_sea);
-        let cnt = count_label(if is_sea { 0 } else { n_sigun }, n_places, is_sea, o.show_places);
+        let cnt = count_label(
+            if is_sea { 0 } else { n_sigun },
+            n_places,
+            is_sea,
+            o.show_places,
+        );
         let sg: Vec<String> = rs.iter().map(|r| r.base.clone()).collect();
         let rg: Vec<String> = rs.iter().map(|r| r.cleaned.clone()).collect();
-        let mut line = vec![bold(format!("<{lvlwrn}"), false), bold(cnt, true), bold(">".into(), false), Run::plain(" ")];
+        let mut line = vec![
+            bold(format!("<{lvlwrn}"), false),
+            bold(cnt, true),
+            bold(">".into(), false),
+            Run::plain(" "),
+        ];
         line.extend(region_runs(&sg, &rg));
         if !ed.is_empty() {
-            line.push(Run::plain(&format!(" 해제 {}", ed.replace("시~", "~").replace("시)", ")"))));
+            line.push(Run::plain(&format!(
+                " 해제 {}",
+                ed.replace("시~", "~").replace("시)", ")")
+            )));
         }
         if let Some(p) = pend_text.get(&lvlwrn).filter(|p| !p.is_empty())
             && !used.contains(&lvlwrn)
@@ -488,7 +720,11 @@ pub fn report_lines(lines: &[String], base_tm: &str, o: TextOpts) -> Vec<Vec<Run
     }
     for (lvlwrn, p) in &pend_text {
         if !used.contains(lvlwrn) {
-            let mut line = vec![Run::plain(&format!("<{lvlwrn}> ")), Run::plain("발효 중 없음"), Run::plain("\n")];
+            let mut line = vec![
+                Run::plain(&format!("<{lvlwrn}> ")),
+                Run::plain("발효 중 없음"),
+                Run::plain("\n"),
+            ];
             line.extend(p.iter().cloned());
             out.push(line);
         }
@@ -506,18 +742,32 @@ mod tests {
     #[test]
     fn golden_matches_python() {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../golden/alerts");
-        let exp: Value = serde_json::from_slice(&std::fs::read(dir.join("expected.json")).unwrap()).unwrap();
+        let exp: Value =
+            serde_json::from_slice(&std::fs::read(dir.join("expected.json")).unwrap()).unwrap();
         let mut n = 0;
         for (name, e) in exp.as_object().unwrap() {
             let text = std::fs::read_to_string(dir.join(name)).unwrap();
             let lines = data_lines(&text);
             assert_eq!(json!(items(&lines)), e["items"], "{name} 목록");
-            assert_eq!(report_text(&lines, e["tm"].as_str().unwrap(), TextOpts::default()), e["특보"].as_str().unwrap(), "{name} 특보 칸");
-            let runs: Vec<Vec<Value>> = report_lines(&lines, e["tm"].as_str().unwrap(), TextOpts::default())
-                .iter()
-                .map(|l| l.iter().map(|r| json!([r.text, r.sup, r.color, r.bold])).collect())
-                .collect();
-            assert_eq!(json!(runs), e["특보조각"], "{name} 특보 조각(윗첨자 · 굵게 · 색)");
+            assert_eq!(
+                report_text(&lines, e["tm"].as_str().unwrap(), TextOpts::default()),
+                e["특보"].as_str().unwrap(),
+                "{name} 특보 칸"
+            );
+            let runs: Vec<Vec<Value>> =
+                report_lines(&lines, e["tm"].as_str().unwrap(), TextOpts::default())
+                    .iter()
+                    .map(|l| {
+                        l.iter()
+                            .map(|r| json!([r.text, r.sup, r.color, r.bold]))
+                            .collect()
+                    })
+                    .collect();
+            assert_eq!(
+                json!(runs),
+                e["특보조각"],
+                "{name} 특보 조각(윗첨자 · 굵게 · 색)"
+            );
             n += 1;
         }
         assert!(n >= 20, "기준 자료 {n}개");
@@ -539,7 +789,8 @@ mod tests {
     /// 상향 예고 복원 — 지금 응답엔 내일 경보 예고(변경)만 있고, 발표 1분 전 응답의 주의보(이미 발효)를 되살린다
     #[test]
     fn backfill_upgrade_notice() {
-        let now = vec!["L1,경상남도,L11,창원시,202608201600,202608211000,폭염,경보,변경,0,=".to_string()];
+        let now =
+            vec!["L1,경상남도,L11,창원시,202608201600,202608211000,폭염,경보,변경,0,=".to_string()];
         let p = pending(&now, "202608201700");
         assert_eq!(p.keys().collect::<Vec<_>>(), vec!["202608201559"]);
         let before = vec![
@@ -550,7 +801,10 @@ mod tests {
         assert_eq!(add.len(), 1);
         let mut all = now.clone();
         all.extend(add);
-        let names: Vec<String> = items(&all).iter().map(|i| i["name"].as_str().unwrap().to_string()).collect();
+        let names: Vec<String> = items(&all)
+            .iter()
+            .map(|i| i["name"].as_str().unwrap().to_string())
+            .collect();
         assert_eq!(names, vec!["폭염경보", "폭염주의"]);
     }
 
@@ -558,30 +812,60 @@ mod tests {
     /// 켜면 특보와 같은 꼴의 '<호우예비특보…>' 줄이 특보 줄 아래에, 발표 특보가 없으면 '기상특보 없음' 다음에
     #[test]
     fn prelim_option() {
-        let row = |up: &str, reg: &str, ef: &str, wrn: &str, lvl: &str| format!("L0,{up},X,{reg},202608161130,{ef},{wrn},{lvl},발표,,=");
+        let row = |up: &str, reg: &str, ef: &str, wrn: &str, lvl: &str| {
+            format!("L0,{up},X,{reg},202608161130,{ef},{wrn},{lvl},발표,,=")
+        };
         let issued = row("경상남도", "창원시", "202608161000", "호우", "주의");
         let pre = vec![
             row("경상남도", "양산시", "202608161758", "호우", "예비"),
             row("경상남도", "김해시", "202608161758", "호우", "예비"),
-            row("남해동부전해상", "남해동부바깥먼바다", "202608162358", "풍랑", "예비"),
+            row(
+                "남해동부전해상",
+                "남해동부바깥먼바다",
+                "202608162358",
+                "풍랑",
+                "예비",
+            ),
             row("부산광역시", "부산동부", "202608161758", "호우", "예비"), // 경남 밖
         ];
         let tm = "202608161249";
-        let on = TextOpts { pre: true, ..TextOpts::default() };
+        let on = TextOpts {
+            pre: true,
+            ..TextOpts::default()
+        };
         let mut all = vec![issued.clone()];
         all.extend(pre.clone());
-        assert_eq!(report_text(&all, tm, TextOpts::default()), "<호우주의1개시군> 창원");
+        assert_eq!(
+            report_text(&all, tm, TextOpts::default()),
+            "<호우주의1개시군> 창원"
+        );
         assert!(!format!("{:?}", report_lines(&all, tm, TextOpts::default())).contains("예비"));
         assert_eq!(
             report_text(&all, tm, on),
             "<호우주의1개시군> 창원\r\n<호우예비특보2개시군> 김해, 양산 예상 8/16 오후(12~18시)\r\n<풍랑예비특보1개소> 남해동부바깥먼바다 예상 8/16 밤(18~24시)"
         );
         let rl = report_lines(&all, tm, on);
-        let head: Vec<(String, bool, bool)> = rl[1][..3].iter().map(|r| (r.text.clone(), r.sup, r.bold)).collect();
-        assert_eq!(head, vec![("<호우예비특보".into(), false, true), ("2개시군".into(), true, true), (">".into(), false, true)]);
+        let head: Vec<(String, bool, bool)> = rl[1][..3]
+            .iter()
+            .map(|r| (r.text.clone(), r.sup, r.bold))
+            .collect();
+        assert_eq!(
+            head,
+            vec![
+                ("<호우예비특보".into(), false, true),
+                ("2개시군".into(), true, true),
+                (">".into(), false, true)
+            ]
+        );
         assert_eq!(report_text(&pre, tm, TextOpts::default()), NONE_TEXT);
-        assert_eq!(report_text(&pre, tm, on), "기상특보 없음\r\n<호우예비특보2개시군> 김해, 양산 예상 8/16 오후(12~18시)\r\n<풍랑예비특보1개소> 남해동부바깥먼바다 예상 8/16 밤(18~24시)");
-        assert_eq!(report_text(std::slice::from_ref(&issued), tm, on), report_text(&[issued], tm, TextOpts::default()));
+        assert_eq!(
+            report_text(&pre, tm, on),
+            "기상특보 없음\r\n<호우예비특보2개시군> 김해, 양산 예상 8/16 오후(12~18시)\r\n<풍랑예비특보1개소> 남해동부바깥먼바다 예상 8/16 밤(18~24시)"
+        );
+        assert_eq!(
+            report_text(std::slice::from_ref(&issued), tm, on),
+            report_text(&[issued], tm, TextOpts::default())
+        );
     }
 }
 
@@ -590,7 +874,12 @@ pub fn fill(ctx: &mut crate::Ctx, v: &mut crate::Values, o: TextOpts) -> Vec<Vec
     let tm: String = ctx.tm.chars().take(12).collect();
     let now = ctx.now.format("%Y%m%d%H%M").to_string();
     let q = if tm > now { String::new() } else { tm.clone() };
-    let url = |t: &str| format!("{}/api/typ01/url/wrn_now_data.php?fe=f&tm={t}&disp=0&help=0&authKey=", crate::kma::HOST);
+    let url = |t: &str| {
+        format!(
+            "{}/api/typ01/url/wrn_now_data.php?fe=f&tm={t}&disp=0&help=0&authKey=",
+            crate::kma::HOST
+        )
+    };
     let Some(text) = crate::kma::get_text(ctx.fetch, &url(&q)) else {
         v.insert("특보".into(), "none".into());
         return vec![];
@@ -603,6 +892,16 @@ pub fn fill(ctx: &mut crate::Ctx, v: &mut crate::Values, o: TextOpts) -> Vec<Vec
         }
     }
     let rl = report_lines(&lines, &tm, o);
-    v.insert("특보".into(), if rl.is_empty() { NONE_TEXT.into() } else { rl.iter().map(|l| concat(l)).collect::<Vec<_>>().join("\r\n") });
+    v.insert(
+        "특보".into(),
+        if rl.is_empty() {
+            NONE_TEXT.into()
+        } else {
+            rl.iter()
+                .map(|l| concat(l))
+                .collect::<Vec<_>>()
+                .join("\r\n")
+        },
+    );
     rl
 }

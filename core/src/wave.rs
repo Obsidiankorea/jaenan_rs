@@ -34,23 +34,41 @@ pub fn fill(ctx: &mut Ctx, v: &mut Values) {
     if ctx.kind.skip("파고") {
         return;
     }
-    let Ok(base) = NaiveDateTime::parse_from_str(&format!("{}00", ctx.tm.get(..10).unwrap_or("")), "%Y%m%d%H%M") else { return };
-    let first = if base.format("%H").to_string().parse::<u32>().unwrap_or(0) < 5 { base - Duration::days(1) } else { base };
+    let Ok(base) = NaiveDateTime::parse_from_str(
+        &format!("{}00", ctx.tm.get(..10).unwrap_or("")),
+        "%Y%m%d%H%M",
+    ) else {
+        return;
+    };
+    let first = if base.format("%H").to_string().parse::<u32>().unwrap_or(0) < 5 {
+        base - Duration::days(1)
+    } else {
+        base
+    };
     let url = format!(
         "{}/api/typ01/url/fct_afs_do.php?reg=12B20104&tmfc1={}00&tmfc2={}17&disp=0&help=0&authKey=",
         kma::HOST,
         first.format("%Y%m%d"),
         base.format("%Y%m%d")
     );
-    let Some(t) = kma::get_text(ctx.fetch, &url) else { return };
+    let Some(t) = kma::get_text(ctx.fetch, &url) else {
+        return;
+    };
     let lines: Vec<&str> = t.trim().split('\n').collect();
     if lines.len() < 3 {
         return;
     }
     let h = lines[1].trim();
-    let heads: Vec<&str> = h.strip_prefix('#').unwrap_or(h).trim().split_whitespace().collect();
+    let heads: Vec<&str> = h
+        .strip_prefix('#')
+        .unwrap_or(h)
+        .trim()
+        .split_whitespace()
+        .collect();
     let col = |n: &str| heads.iter().position(|x| *x == n);
-    let (Some(ief), Some(i1), Some(i2)) = (col("TM_EF"), col("WH1"), col("WH2")) else { return };
+    let (Some(ief), Some(i1), Some(i2)) = (col("TM_EF"), col("WH1"), col("WH2")) else {
+        return;
+    };
     let ifc = col("TM_FC");
     let mut rows: Vec<Vec<String>> = lines[2..]
         .iter()
@@ -66,7 +84,10 @@ pub fn fill(ctx: &mut Ctx, v: &mut Values) {
     }
     let today = base.date();
     let range = |rs: Vec<&Vec<String>>| -> Option<String> {
-        let ok: Vec<(f64, f64)> = rs.iter().filter_map(|r| Some((r[i1].parse::<f64>().ok()?, r[i2].parse::<f64>().ok()?))).collect();
+        let ok: Vec<(f64, f64)> = rs
+            .iter()
+            .filter_map(|r| Some((r[i1].parse::<f64>().ok()?, r[i2].parse::<f64>().ok()?)))
+            .collect();
         if ok.is_empty() {
             return None;
         }
@@ -75,7 +96,11 @@ pub fn fill(ctx: &mut Ctx, v: &mut Values) {
         Some(format!("{lo:.1} ~ {hi:.1}m"))
     };
     let ef = |r: &Vec<String>| NaiveDateTime::parse_from_str(&r[ief], "%Y%m%d%H%M").ok();
-    if let Some(x) = range(rows.iter().filter(|r| ef(r).map(|d| d.date()) == Some(today)).collect()) {
+    if let Some(x) = range(
+        rows.iter()
+            .filter(|r| ef(r).map(|d| d.date()) == Some(today))
+            .collect(),
+    ) {
         v.insert("+0파고".into(), x);
     }
     let noon = (today + Duration::days(1)).and_hms_opt(12, 0, 0);

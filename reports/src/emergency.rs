@@ -8,7 +8,7 @@
 //! - 예측 표: 초단기예측 RN1 격자(nph-dfs_vsrt_grd) — 읍면동별 시각 칸(emergency/forecast)
 
 use crate::climate::{self, Env};
-use crate::table::{hex, hr_rgb, is_dark, mm, ramp, Rgb};
+use crate::table::{Rgb, hex, hr_rgb, is_dark, mm, ramp};
 use chrono::{Datelike, Duration, NaiveDateTime, Timelike};
 use jaenan_core::rtable::{self, Col, Table};
 use jaenan_core::{Ctx, SIGUN, alerts, kma, natural};
@@ -48,7 +48,18 @@ pub struct ReportArgs {
 }
 impl Default for ReportArgs {
     fn default() -> Self {
-        Self { codes: vec!["R".into()], rain_days: 2, rain_hours: None, per_sigun: 3, daw_max: 20, forecast: true, interval: 10, fc_hours: 1.0, fc_per: 5, fc_max: 50 }
+        Self {
+            codes: vec!["R".into()],
+            rain_days: 2,
+            rain_hours: None,
+            per_sigun: 3,
+            daw_max: 20,
+            forecast: true,
+            interval: 10,
+            fc_hours: 1.0,
+            fc_per: 5,
+            fc_max: 50,
+        }
     }
 }
 
@@ -73,7 +84,12 @@ fn code_name(c: &str) -> String {
 }
 
 fn date_lbl(t: NaiveDateTime) -> String {
-    format!("{}.{}.({})", t.month(), t.day(), WD[t.weekday().num_days_from_monday() as usize])
+    format!(
+        "{}.{}.({})",
+        t.month(),
+        t.day(),
+        WD[t.weekday().num_days_from_monday() as usize]
+    )
 }
 
 // ── 특보 ──────────────────────────────────────────────────────────────────
@@ -88,7 +104,12 @@ pub struct Alert {
 
 /// 경남 발효 특보 {특보명+레벨: …}(나온 차례) — wrg.get_weather_alerts. 조회 실패면 None
 pub fn weather_alerts(ctx: &mut Ctx, tm: &str) -> Option<Vec<(String, Alert)>> {
-    let url = |t: &str| format!("{}/typ01/url/wrn_now_data.php?fe=f&tm={t}&disp=0&help=0&authKey=", natural::API);
+    let url = |t: &str| {
+        format!(
+            "{}/typ01/url/wrn_now_data.php?fe=f&tm={t}&disp=0&help=0&authKey=",
+            natural::API
+        )
+    };
     let text = kma::get_text(ctx.fetch, &url(tm))?;
     let mut lines = alerts::data_lines(&text);
     for (before, keys) in alerts::pending(&lines, tm) {
@@ -98,7 +119,11 @@ pub fn weather_alerts(ctx: &mut Ctx, tm: &str) -> Option<Vec<(String, Alert)>> {
     }
     let mut out: Vec<(String, Alert)> = vec![];
     for l in lines {
-        let v: Vec<String> = l.trim_end_matches('=').split(',').map(|x| x.trim().to_string()).collect();
+        let v: Vec<String> = l
+            .trim_end_matches('=')
+            .split(',')
+            .map(|x| x.trim().to_string())
+            .collect();
         if v.len() < 10 || !alerts::is_gn(&v[1], &v[3]) {
             continue;
         }
@@ -106,7 +131,14 @@ pub fn weather_alerts(ctx: &mut Ctx, tm: &str) -> Option<Vec<(String, Alert)>> {
         let i = match out.iter().position(|x| x.0 == k) {
             Some(i) => i,
             None => {
-                out.push((k, Alert { tm_fc: v[4].clone(), tm_ef: v[5].clone(), ..Default::default() }));
+                out.push((
+                    k,
+                    Alert {
+                        tm_fc: v[4].clone(),
+                        tm_ef: v[5].clone(),
+                        ..Default::default()
+                    },
+                ));
                 out.len() - 1
             }
         };
@@ -154,7 +186,11 @@ fn split_sigun(d: &str) -> String {
     if is_sea(d) {
         return String::new();
     }
-    SIGUN.iter().find(|c| d.starts_with(**c)).map(|c| c.to_string()).unwrap_or_else(|| d.to_string())
+    SIGUN
+        .iter()
+        .find(|c| d.starts_with(**c))
+        .map(|c| c.to_string())
+        .unwrap_or_else(|| d.to_string())
 }
 
 /// 강조 특보 표 — 줄마다 [특보(첫 줄만), 수준, 발표, 발효, 해당 지역] · 지역 조각(윗첨자) · 특보명 세로 합치기(build_alert_struct)
@@ -165,7 +201,11 @@ pub struct AlertTable {
 }
 
 pub fn alert_struct(codes: &[String], al: &[(String, Alert)]) -> Option<AlertTable> {
-    let mut t = AlertTable { rows: vec![], runs: vec![], groups: vec![] };
+    let mut t = AlertTable {
+        rows: vec![],
+        runs: vec![],
+        groups: vec![],
+    };
     for code in codes {
         let name = code_name(code);
         let mut by: BTreeMap<String, &Alert> = BTreeMap::new();
@@ -182,7 +222,11 @@ pub fn alert_struct(codes: &[String], al: &[(String, Alert)]) -> Option<AlertTab
         for (i, lvl) in levels.iter().enumerate() {
             let (runs, regions, fc, ef) = match by.get(*lvl) {
                 Some(a) => {
-                    let mut d: Vec<String> = if a.details.is_empty() { a.regions.iter().cloned().collect() } else { a.details.iter().cloned().collect() };
+                    let mut d: Vec<String> = if a.details.is_empty() {
+                        a.regions.iter().cloned().collect()
+                    } else {
+                        a.details.iter().cloned().collect()
+                    };
                     d.sort();
                     let r = natural::region_runs(&d, ", ");
                     let p = natural::runs_plain(&r);
@@ -190,7 +234,13 @@ pub fn alert_struct(codes: &[String], al: &[(String, Alert)]) -> Option<AlertTab
                 }
                 None => (None, String::new(), String::new(), String::new()),
             };
-            t.rows.push([if i == 0 { name.clone() } else { String::new() }, lvl.to_string(), fc, ef, regions]);
+            t.rows.push([
+                if i == 0 { name.clone() } else { String::new() },
+                lvl.to_string(),
+                fc,
+                ef,
+                regions,
+            ]);
             t.runs.push(runs);
         }
         t.groups.push((start, levels.len()));
@@ -207,7 +257,11 @@ pub fn alert_note(codes: &[String], al: &[(String, Alert)]) -> String {
         if lvl.is_empty() || sel.contains(&name) {
             continue;
         }
-        let regs: BTreeSet<String> = if a.details.is_empty() { a.regions.clone() } else { a.details.clone() };
+        let regs: BTreeSet<String> = if a.details.is_empty() {
+            a.regions.clone()
+        } else {
+            a.details.clone()
+        };
         if regs.is_empty() {
             continue;
         }
@@ -224,7 +278,10 @@ pub fn alert_note(codes: &[String], al: &[(String, Alert)]) -> String {
     if items.is_empty() {
         return String::new();
     }
-    let names: Vec<String> = items.iter().map(|x| format!("{}{}", x.0.0, x.0.1)).collect();
+    let names: Vec<String> = items
+        .iter()
+        .map(|x| format!("{}{}", x.0.0, x.0.1))
+        .collect();
     let order = alerts::sort_alert_types(&names);
     let mut keys: Vec<usize> = (0..items.len()).collect();
     keys.sort_by_key(|i| order.iter().position(|o| *o == names[*i]).unwrap_or(999));
@@ -235,7 +292,12 @@ pub fn alert_note(codes: &[String], al: &[(String, Alert)]) -> String {
             if land.is_empty() {
                 format!("{name}{lvl}({}개소)", all.len())
             } else {
-                let n = land.iter().map(|d| split_sigun(d)).filter(|s| !s.is_empty()).collect::<BTreeSet<_>>().len();
+                let n = land
+                    .iter()
+                    .map(|d| split_sigun(d))
+                    .filter(|s| !s.is_empty())
+                    .collect::<BTreeSet<_>>()
+                    .len();
                 format!("{name}{lvl}({n}개 시군)")
             }
         })
@@ -264,10 +326,16 @@ pub struct Forecast {
 
 /// RN1 격자(37697개) — 실패면 None(fetch_vsrt_grid, 두 번)
 fn vsrt_grid(ctx: &mut Ctx, tmfc: &str, tmef: &str) -> Option<Vec<f64>> {
-    let url = format!("https://apihub-pub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_vsrt_grd?tmfc={tmfc}&tmef={tmef}&vars=RN1&authKey=");
+    let url = format!(
+        "https://apihub-pub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_vsrt_grd?tmfc={tmfc}&tmef={tmef}&vars=RN1&authKey="
+    );
     for _ in 0..2 {
         if let Some(t) = kma::get_text(ctx.fetch, &url) {
-            let v: Vec<f64> = t.replace('\n', ",").split(',').filter_map(|x| x.trim().parse().ok()).collect();
+            let v: Vec<f64> = t
+                .replace('\n', ",")
+                .split(',')
+                .filter_map(|x| x.trim().parse().ok())
+                .collect();
             if v.len() > 1000 {
                 return Some(v);
             }
@@ -277,8 +345,16 @@ fn vsrt_grid(ctx: &mut Ctx, tmfc: &str, tmef: &str) -> Option<Vec<f64>> {
 }
 
 /// 초단기예측 읍면동 표 자료(build_forecast_table) — 발표 = 기준 -20분 10분 내림, 칸이 18 을 넘으면 간격을 넓힌다
-pub fn forecast_table(ctx: &mut Ctx, root: &Path, interval: u32, hours: f64, base: NaiveDateTime) -> Option<Forecast> {
-    let j: serde_json::Value = serde_json::from_slice(&std::fs::read(root.join("template/gyeongnam_grids.json")).ok()?).ok()?;
+pub fn forecast_table(
+    ctx: &mut Ctx,
+    root: &Path,
+    interval: u32,
+    hours: f64,
+    base: NaiveDateTime,
+) -> Option<Forecast> {
+    let j: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(root.join("template/gyeongnam_grids.json")).ok()?)
+            .ok()?;
     let gw = j["grid_width"].as_i64().unwrap_or(149);
     let mut interval = interval.max(10);
     let total = (hours * 60.0) as u32;
@@ -288,7 +364,9 @@ pub fn forecast_table(ctx: &mut Ctx, root: &Path, interval: u32, hours: f64, bas
     let steps = 1.max((total / interval).min(36));
     let t = base - Duration::minutes(20);
     let tmfc = t.with_minute(t.minute() / 10 * 10)?.with_second(0)?;
-    let times: Vec<NaiveDateTime> = (1..=steps).map(|k| tmfc + Duration::minutes((interval * k) as i64)).collect();
+    let times: Vec<NaiveDateTime> = (1..=steps)
+        .map(|k| tmfc + Duration::minutes((interval * k) as i64))
+        .collect();
     let mut by_lead: BTreeMap<i64, Option<Vec<f64>>> = BTreeMap::new();
     let mut lead_of = vec![];
     for t in &times {
@@ -296,7 +374,11 @@ pub fn forecast_table(ctx: &mut Ctx, root: &Path, interval: u32, hours: f64, bas
         let lh = 1.max((mins / 60.0).ceil() as i64);
         if !by_lead.contains_key(&lh) {
             let q = tmfc.with_minute(0)? + Duration::hours(lh);
-            let g = vsrt_grid(ctx, &tmfc.format("%Y%m%d%H%M").to_string(), &q.format("%Y%m%d%H%M").to_string());
+            let g = vsrt_grid(
+                ctx,
+                &tmfc.format("%Y%m%d%H%M").to_string(),
+                &q.format("%Y%m%d%H%M").to_string(),
+            );
             by_lead.insert(lh, g);
         }
         lead_of.push(lh);
@@ -307,18 +389,42 @@ pub fn forecast_table(ctx: &mut Ctx, root: &Path, interval: u32, hours: f64, bas
     let (mut points, mut totals, mut xy) = (vec![], vec![], vec![]);
     for sg in SIGUN {
         for cell in j["sigun_grids"][sg].as_array().into_iter().flatten() {
-            let (x, y) = (cell["xy"][0].as_i64().unwrap_or(0), cell["xy"][1].as_i64().unwrap_or(0));
+            let (x, y) = (
+                cell["xy"][0].as_i64().unwrap_or(0),
+                cell["xy"][1].as_i64().unwrap_or(0),
+            );
             let i = (y - 1) * gw + (x - 1);
-            let at = |g: &Option<Vec<f64>>| g.as_ref().and_then(|g| (i >= 0).then(|| g.get(i as usize)).flatten()).copied().filter(|v| *v > 0.0).unwrap_or(0.0);
+            let at = |g: &Option<Vec<f64>>| {
+                g.as_ref()
+                    .and_then(|g| (i >= 0).then(|| g.get(i as usize)).flatten())
+                    .copied()
+                    .filter(|v| *v > 0.0)
+                    .unwrap_or(0.0)
+            };
             let vals: Vec<f64> = lead_of.iter().map(|lh| at(&by_lead[lh])).collect();
             let peak = vals.iter().cloned().fold(0.0, f64::max);
             totals.push(by_lead.values().map(&at).sum());
             xy.push((x, y));
-            points.push((sg.to_string(), cell["emd"].as_str().unwrap_or("").to_string(), vals, peak));
+            points.push((
+                sg.to_string(),
+                cell["emd"].as_str().unwrap_or("").to_string(),
+                vals,
+                peak,
+            ));
         }
     }
     let leads = by_lead.keys().copied().collect();
-    Some(Forecast { tmfc, times, interval, points, totals, xy, leads, grids: by_lead, gw })
+    Some(Forecast {
+        tmfc,
+        times,
+        interval,
+        points,
+        totals,
+        xy,
+        leads,
+        grids: by_lead,
+        gw,
+    })
 }
 
 fn mm_int(v: f64) -> String {
@@ -341,7 +447,12 @@ fn level_fill(v: Option<f64>) -> Option<Rgb> {
 }
 fn cell_num(s: &str) -> Option<f64> {
     let s = s.trim();
-    s.parse().ok().or_else(|| regex::Regex::new(r"\(([\d.]+)\)").unwrap().captures(s).and_then(|c| c[1].parse().ok()))
+    s.parse().ok().or_else(|| {
+        regex::Regex::new(r"\(([\d.]+)\)")
+            .unwrap()
+            .captures(s)
+            .and_then(|c| c[1].parse().ok())
+    })
 }
 
 /// 예측 표 줄 — 비 오는 읍면동만, 시군 강수 순위, 시군당 per · 모두 max(forecast_to_df · _group_forecast)
@@ -356,7 +467,12 @@ fn forecast_rows(f: &Forecast, per: usize, max: usize) -> Vec<Vec<String>> {
     for x in by.iter_mut() {
         x.1.sort_by(|a, b| b.3.partial_cmp(&a.3).unwrap_or(std::cmp::Ordering::Equal));
     }
-    by.sort_by(|a, b| b.1[0].3.partial_cmp(&a.1[0].3).unwrap_or(std::cmp::Ordering::Equal));
+    by.sort_by(|a, b| {
+        b.1[0]
+            .3
+            .partial_cmp(&a.1[0].3)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     let mut out = vec![];
     'o: for (sg, ps) in &by {
         for (k, p) in ps.iter().take(per).enumerate() {
@@ -402,9 +518,30 @@ fn col_max(vs: impl Iterator<Item = f64>) -> f64 {
     vs.filter(|v| *v != 0.0).fold(0.0, f64::max)
 }
 /// 시간 칸 색칠 — 두 시간 넘게 묶은 칸은 그 칸 최댓값 대비(보라), 1시간 칸은 시우량 절대 임계(colors._hour_fill_fn)
-pub(crate) fn hour_fill<'a>(cols: &'a [Col], rows: &[&[f64]]) -> impl Fn(usize, f64) -> Option<Rgb> + 'a {
-    let mx: Vec<f64> = cols.iter().enumerate().map(|(i, c)| if c.is_group() { rows.iter().filter_map(|r| r.get(i).copied()).fold(0f64, f64::max) } else { 0.0 }).collect();
-    move |i, v| if cols[i].is_group() { ramp(v, mx[i], RAMP_HRSUM, 10.0) } else { hr_rgb(v) }
+pub(crate) fn hour_fill<'a>(
+    cols: &'a [Col],
+    rows: &[&[f64]],
+) -> impl Fn(usize, f64) -> Option<Rgb> + 'a {
+    let mx: Vec<f64> = cols
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            if c.is_group() {
+                rows.iter()
+                    .filter_map(|r| r.get(i).copied())
+                    .fold(0f64, f64::max)
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    move |i, v| {
+        if cols[i].is_group() {
+            ramp(v, mx[i], RAMP_HRSUM, 10.0)
+        } else {
+            hr_rgb(v)
+        }
+    }
 }
 
 fn rain_struct(t: &Table) -> Struct {
@@ -423,11 +560,19 @@ fn rain_struct(t: &Table) -> Struct {
     top[0] = "구분".into();
     top[ts] = date_lbl(t.base);
     if has_total {
-        top[1] = if swap { "일누계".into() } else { "총계".into() };
+        top[1] = if swap {
+            "일누계".into()
+        } else {
+            "총계".into()
+        };
     }
     if let Some(p) = prev_c {
         top[p] = t.prev_label.clone();
-        sub[p] = if t.days <= 2 { "전일".into() } else { "누적".into() };
+        sub[p] = if t.days <= 2 {
+            "전일".into()
+        } else {
+            "누적".into()
+        };
     }
     top[daw_c] = "다우지점".into();
     sub[ts] = match t.hours {
@@ -449,12 +594,28 @@ fn rain_struct(t: &Table) -> Struct {
     widths[daw_c] = 1.3;
     widths[dawv_c] = 0.8;
     let rws = &t.rows;
-    let (mx_total, mx_today, mx_prev) = (col_max(rws.iter().map(|r| r.v.total)), col_max(rws.iter().map(|r| r.v.today)), col_max(rws.iter().map(|r| r.v.prev)));
+    let (mx_total, mx_today, mx_prev) = (
+        col_max(rws.iter().map(|r| r.v.total)),
+        col_max(rws.iter().map(|r| r.v.today)),
+        col_max(rws.iter().map(|r| r.v.prev)),
+    );
     let mx_dawv = col_max(rws.iter().filter_map(|r| r.daw.as_ref().map(|d| d.1)));
     let rc: Vec<&[f64]> = rws.iter().map(|r| r.v.cols.as_slice()).collect();
     let hfill = hour_fill(&t.cols, &rc);
-    let c1 = |tot: f64, d: f64| if swap { (d, mx_today, RAMP_GREEN) } else { (tot, mx_total, RAMP_TOTAL) };
-    let c2 = |tot: f64, d: f64| if swap { (tot, mx_total, RAMP_TOTAL) } else { (d, mx_today, RAMP_GREEN) };
+    let c1 = |tot: f64, d: f64| {
+        if swap {
+            (d, mx_today, RAMP_GREEN)
+        } else {
+            (tot, mx_total, RAMP_TOTAL)
+        }
+    };
+    let c2 = |tot: f64, d: f64| {
+        if swap {
+            (tot, mx_total, RAMP_TOTAL)
+        } else {
+            (d, mx_today, RAMP_GREEN)
+        }
+    };
     let part_col = t.part_idx.map(|p| ts + 1 + p);
     let (mut data, mut fills, mut rich) = (vec![], vec![], vec![]);
     for r in rws {
@@ -479,13 +640,24 @@ fn rain_struct(t: &Table) -> Struct {
             row.push(mm(r.v.prev));
             f.push(ramp(r.v.prev, mx_prev, RAMP_GREEN, 10.0));
         }
-        row.push(if has { format!("{sg2}{}", r.daw.as_ref().unwrap().0) } else { String::new() });
+        row.push(if has {
+            format!("{sg2}{}", r.daw.as_ref().unwrap().0)
+        } else {
+            String::new()
+        });
         row.push(if has { mm(dv) } else { String::new() });
         f.push(None);
-        f.push(if has { ramp(dv, mx_dawv, RAMP_DAWV, 10.0) } else { None });
+        f.push(if has {
+            ramp(dv, mx_dawv, RAMP_DAWV, 10.0)
+        } else {
+            None
+        });
         let mut rr = vec![None; ncol];
         if has {
-            rr[daw_c] = Some(Rich::Sup(r.sigun.clone(), r.daw.as_ref().unwrap().0.clone()));
+            rr[daw_c] = Some(Rich::Sup(
+                r.sigun.clone(),
+                r.daw.as_ref().unwrap().0.clone(),
+            ));
         }
         if let (Some(pc), Some(off)) = (part_col, r.part_off)
             && off != 0
@@ -501,17 +673,37 @@ fn rain_struct(t: &Table) -> Struct {
     }
     let mut vmerge = if has_total { vec![0, 1] } else { vec![0] };
     vmerge.extend(prev_c);
-    Struct { top, sub, data, fills, rich, hmerge: (ts, te), vmerge, widths }
+    Struct {
+        top,
+        sub,
+        data,
+        fills,
+        rich,
+        hmerge: (ts, te),
+        vmerge,
+        widths,
+    }
 }
 
 /// 비 온 시군만 — 시군 강수 순위, 시군마다 강수 > 0 지점 per 개, 모두 max 줄(rain._group_daw_all)
 pub(crate) fn group_daw(t: &Table, per: usize, max: usize) -> Vec<(String, &rtable::StnRow)> {
     let mut rained: Vec<(&str, &Vec<rtable::StnRow>)> = SIGUN
         .iter()
-        .filter_map(|s| t.daw_by_sigun.iter().find(|x| x.0 == *s).map(|x| (*s, &x.1)))
+        .filter_map(|s| {
+            t.daw_by_sigun
+                .iter()
+                .find(|x| x.0 == *s)
+                .map(|x| (*s, &x.1))
+        })
         .filter(|(_, l)| l.first().is_some_and(|d| d.v.total > 0.0))
         .collect();
-    rained.sort_by(|a, b| b.1[0].v.total.partial_cmp(&a.1[0].v.total).unwrap_or(std::cmp::Ordering::Equal));
+    rained.sort_by(|a, b| {
+        b.1[0]
+            .v
+            .total
+            .partial_cmp(&a.1[0].v.total)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     let mut out = vec![];
     for (s, l) in rained {
         for d in l.iter().filter(|d| d.v.total > 0.0).take(per) {
@@ -538,11 +730,19 @@ fn daw_struct(t: &Table, per: usize, max: usize) -> Struct {
     top[0] = "다우지점".into();
     top[ts] = date_lbl(t.base);
     if has_total {
-        top[1] = if swap { "일누계".into() } else { "총계".into() };
+        top[1] = if swap {
+            "일누계".into()
+        } else {
+            "총계".into()
+        };
     }
     if let Some(p) = prev_c {
         top[p] = t.prev_label.clone();
-        sub[p] = if t.days <= 2 { "전일".into() } else { "누적".into() };
+        sub[p] = if t.days <= 2 {
+            "전일".into()
+        } else {
+            "누적".into()
+        };
     }
     sub[ts] = match t.hours {
         Some(h) => format!("{h}시간 누계"),
@@ -560,11 +760,27 @@ fn daw_struct(t: &Table, per: usize, max: usize) -> Struct {
     }
     widths[0] = 1.3;
     let g = group_daw(t, per, max);
-    let (mx_total, mx_today, mx_prev) = (col_max(g.iter().map(|x| x.1.v.total)), col_max(g.iter().map(|x| x.1.v.today)), col_max(g.iter().map(|x| x.1.v.prev)));
+    let (mx_total, mx_today, mx_prev) = (
+        col_max(g.iter().map(|x| x.1.v.total)),
+        col_max(g.iter().map(|x| x.1.v.today)),
+        col_max(g.iter().map(|x| x.1.v.prev)),
+    );
     let rc: Vec<&[f64]> = g.iter().map(|x| x.1.v.cols.as_slice()).collect();
     let hfill = hour_fill(&t.cols, &rc);
-    let c1 = |tot: f64, d: f64| if swap { (d, mx_today, RAMP_GREEN) } else { (tot, mx_total, RAMP_TOTAL) };
-    let c2 = |tot: f64, d: f64| if swap { (tot, mx_total, RAMP_TOTAL) } else { (d, mx_today, RAMP_GREEN) };
+    let c1 = |tot: f64, d: f64| {
+        if swap {
+            (d, mx_today, RAMP_GREEN)
+        } else {
+            (tot, mx_total, RAMP_TOTAL)
+        }
+    };
+    let c2 = |tot: f64, d: f64| {
+        if swap {
+            (tot, mx_total, RAMP_TOTAL)
+        } else {
+            (d, mx_today, RAMP_GREEN)
+        }
+    };
     let part_col = t.part_idx.map(|p| ts + 1 + p);
     let (mut data, mut fills, mut rich) = (vec![], vec![], vec![]);
     for (sg, d) in &g {
@@ -610,7 +826,16 @@ fn daw_struct(t: &Table, per: usize, max: usize) -> Struct {
     }
     let mut vmerge = if has_total { vec![0, 1] } else { vec![0] };
     vmerge.extend(prev_c);
-    Struct { top, sub, data, fills, rich, hmerge: (ts, te), vmerge, widths }
+    Struct {
+        top,
+        sub,
+        data,
+        fills,
+        rich,
+        hmerge: (ts, te),
+        vmerge,
+        widths,
+    }
 }
 
 // ── 서식 표 고치기 ────────────────────────────────────────────────────────
@@ -618,7 +843,10 @@ fn daw_struct(t: &Table, per: usize, max: usize) -> Struct {
 /// 열을 지운 뒤 원래 표 폭을 같은 비율로 다시 채운다(_폭맞추기)
 fn fit_widths(doc: &mut Doc, t: &TableAt, total: u32, ratio: &[f64]) {
     let s: f64 = ratio.iter().sum();
-    let mut w: Vec<u32> = ratio.iter().map(|r| (total as f64 * r / s) as u32).collect();
+    let mut w: Vec<u32> = ratio
+        .iter()
+        .map(|r| (total as f64 * r / s) as u32)
+        .collect();
     let sum: u32 = w.iter().sum();
     if let Some(l) = w.last_mut() {
         *l += total - sum;
@@ -636,7 +864,9 @@ fn grow_rows(doc: &mut Doc, t: &TableAt, head: u16, rows: usize) -> Result<(), S
 
 /// 강수 표를 구조의 칸 · 줄 수로(_구조맞추기)
 fn fit_struct(doc: &mut Doc, head: &str, s: &Struct) -> Result<TableAt, String> {
-    let t = doc.find_table(head).ok_or(format!("서식에 '{head}' 표가 없다"))?;
+    let t = doc
+        .find_table(head)
+        .ok_or(format!("서식에 '{head}' 표가 없다"))?;
     let n = s.hmerge.1 - s.hmerge.0;
     let total = s.vmerge.contains(&1);
     let prev = s.vmerge.iter().any(|c| *c > s.hmerge.1);
@@ -782,13 +1012,28 @@ fn write_forecast(doc: &mut Doc, f: &Forecast, rows: &[Vec<String>]) -> Result<(
 pub fn report(ctx: &mut Ctx, env: &Env, a: &ReportArgs, out: &Path) -> Result<(), String> {
     let base = climate::base_time(ctx);
     let st = rtable::load_stations(&env.root);
-    let table = rtable::build(ctx, &st, Some(base), a.rain_days, a.rain_hours.filter(|h| *h >= 1), true).ok_or("강수 자료를 받지 못했다")?;
+    let table = rtable::build(
+        ctx,
+        &st,
+        Some(base),
+        a.rain_days,
+        a.rain_hours.filter(|h| *h >= 1),
+        true,
+    )
+    .ok_or("강수 자료를 받지 못했다")?;
     let tm = base.format("%Y%m%d%H%M").to_string();
     let (alert, note) = match weather_alerts(ctx, &tm) {
         Some(al) => (alert_struct(&a.codes, &al), alert_note(&a.codes, &al)),
-        None => (None, "⚠ 기상특보를 조회하지 못했습니다(기상청 응답 없음)".to_string()),
+        None => (
+            None,
+            "⚠ 기상특보를 조회하지 못했습니다(기상청 응답 없음)".to_string(),
+        ),
     };
-    let ft = if a.forecast { forecast_table(ctx, &env.root, a.interval, a.fc_hours, base) } else { None };
+    let ft = if a.forecast {
+        forecast_table(ctx, &env.root, a.interval, a.fc_hours, base)
+    } else {
+        None
+    };
     let daw = daw_struct(&table, a.per_sigun, a.daw_max);
     let rain = rain_struct(&table);
     let mut doc = Doc::open_path(crate::tpl(&env.root, TEMPLATE))?;
@@ -824,12 +1069,28 @@ pub fn report(ctx: &mut Ctx, env: &Env, a: &ReportArgs, out: &Path) -> Result<()
     let _ = doc.replace_all("- 있으면 작성 (도로통제, 도로침수 등등)", "- (작성)");
     let at = table.latest;
     let mut fields: Vec<(&str, String)> = vec![
-        ("표_강수량_text", format!("'{}. {}. {}. {} 기준", at.format("%y"), at.month(), at.day(), at.format("%H:%M"))),
+        (
+            "표_강수량_text",
+            format!(
+                "'{}. {}. {}. {} 기준",
+                at.format("%y"),
+                at.month(),
+                at.day(),
+                at.format("%H:%M")
+            ),
+        ),
         ("표_특보", note),
         ("그림_QPF", " ".into()), // 서버판은 초단기예측 그림을 넣지 않는다 — 칸 이름이 제목 줄에 남지 않게
     ];
     if let Some(f) = &ft {
-        fields.push(("표_예측_text", format!("{} 발표 기준, {}분 간격", f.tmfc.format("%Y.%m.%d %H:%M"), f.interval)));
+        fields.push((
+            "표_예측_text",
+            format!(
+                "{} 발표 기준, {}분 간격",
+                f.tmfc.format("%Y.%m.%d %H:%M"),
+                f.interval
+            ),
+        ));
     }
     for (k, v) in fields {
         doc.fill(k, &v)?;

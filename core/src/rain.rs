@@ -12,7 +12,15 @@ use std::collections::HashMap;
 /// (시작, 끝) — 시작을 안 주면 전일 00시. 끝은 기준 일시의 정시
 pub fn period(tm: &str, start: Option<&str>) -> Option<(NaiveDateTime, NaiveDateTime)> {
     let end = NaiveDateTime::parse_from_str(&format!("{}00", tm.get(..10)?), "%Y%m%d%H%M").ok()?;
-    let mut st = match start.map(|s| s.chars().filter(|c| c.is_ascii_digit()).take(10).collect::<String>()).filter(|s| !s.is_empty()) {
+    let mut st = match start
+        .map(|s| {
+            s.chars()
+                .filter(|c| c.is_ascii_digit())
+                .take(10)
+                .collect::<String>()
+        })
+        .filter(|s| !s.is_empty())
+    {
         None => (end - Duration::days(1)).date().and_hms_opt(0, 0, 0)?,
         Some(s) => NaiveDateTime::parse_from_str(&format!("{:0<10}00", s), "%Y%m%d%H%M").ok()?,
     };
@@ -33,10 +41,17 @@ pub fn pieces(st: NaiveDateTime, en: NaiveDateTime) -> Vec<(String, f64)> {
         }
         return v;
     }
-    let mut v = if en.hour() > 0 { vec![(en.format("%Y%m%d%H00").to_string(), 1.0)] } else { vec![] };
+    let mut v = if en.hour() > 0 {
+        vec![(en.format("%Y%m%d%H00").to_string(), 1.0)]
+    } else {
+        vec![]
+    };
     let mut d = sd;
     while d < ed {
-        v.push(((d + Duration::days(1)).format("%Y%m%d0000").to_string(), 1.0));
+        v.push((
+            (d + Duration::days(1)).format("%Y%m%d0000").to_string(),
+            1.0,
+        ));
         d += Duration::days(1);
     }
     if st.hour() > 0 {
@@ -47,7 +62,11 @@ pub fn pieces(st: NaiveDateTime, en: NaiveDateTime) -> Vec<(String, f64)> {
 
 /// '11.16. ~ 17. 기상청 AWS 지점' — 달이 넘어가면 뒤에도 월
 pub fn basis_text(st: NaiveDateTime, en: NaiveDateTime) -> String {
-    let back = if en.month() != st.month() { format!("{}.{}.", en.month(), en.day()) } else { format!("{}.", en.day()) };
+    let back = if en.month() != st.month() {
+        format!("{}.{}.", en.month(), en.day())
+    } else {
+        format!("{}.", en.day())
+    };
     format!("{}.{}. ~ {back} 기상청 AWS 지점", st.month(), st.day())
 }
 
@@ -67,14 +86,25 @@ pub enum Given {
 
 /// '창원' 으로 '창원' · '창원시' · '창원군' 차례로 찾는다(bangjae_bridge.찾기 — 0.0 도 값이다)
 pub fn find(m: &HashMap<String, f64>, sigun: &str) -> Option<f64> {
-    [sigun.to_string(), format!("{sigun}시"), format!("{sigun}군")].iter().find_map(|k| m.get(k).copied())
+    [
+        sigun.to_string(),
+        format!("{sigun}시"),
+        format!("{sigun}군"),
+    ]
+    .iter()
+    .find_map(|k| m.get(k).copied())
 }
 
 /// awsh(전 요소) 한 시각 → {지점: RN_DAY}(6번째 열, 음수 결측 빼고)
 fn rn_day(ctx: &mut Ctx, tm: &str) -> HashMap<u32, f64> {
-    let url = format!("{}/api/typ01/url/awsh.php?tm={tm}&help=0&authKey=", kma::HOST);
+    let url = format!(
+        "{}/api/typ01/url/awsh.php?tm={tm}&help=0&authKey=",
+        kma::HOST
+    );
     let mut out = HashMap::new();
-    let Some(t) = kma::get_text(ctx.fetch, &url) else { return out };
+    let Some(t) = kma::get_text(ctx.fetch, &url) else {
+        return out;
+    };
     for ln in t.trim().split('\n') {
         if ln.starts_with('#') || ln.trim().is_empty() {
             continue;
@@ -83,7 +113,9 @@ fn rn_day(ctx: &mut Ctx, tm: &str) -> HashMap<u32, f64> {
         if p.len() < 6 {
             continue;
         }
-        let Ok(stn) = p[1].parse::<u32>() else { continue };
+        let Ok(stn) = p[1].parse::<u32>() else {
+            continue;
+        };
         if !REP_STN.contains(&stn) {
             continue;
         }
@@ -115,7 +147,9 @@ pub fn fill_with(ctx: &mut Ctx, v: &mut Values, start: Option<&str>, given: Opti
             return;
         }
         Some(Given::Avg(m)) if !m.is_empty() => {
-            let Some((st, en)) = period(&ctx.tm, start) else { return };
+            let Some((st, en)) = period(&ctx.tm, start) else {
+                return;
+            };
             for (i, sg) in crate::SIGUN.iter().enumerate() {
                 if let Some(x) = find(m, sg) {
                     v.insert(format!("{}강", i + 1), format!("{x:.1}"));
@@ -126,7 +160,9 @@ pub fn fill_with(ctx: &mut Ctx, v: &mut Values, start: Option<&str>, given: Opti
         }
         _ => {} // 빈 값(파이썬 `if 평균값:` 이 거짓) — 기상청
     }
-    let Some((st, en)) = period(&ctx.tm, start) else { return };
+    let Some((st, en)) = period(&ctx.tm, start) else {
+        return;
+    };
     v.insert("기준강수량".into(), basis_text(st, en));
     let ps = pieces(st, en);
     let got: Vec<HashMap<u32, f64>> = ps.iter().map(|(tm, _)| rn_day(ctx, tm)).collect();
@@ -149,9 +185,21 @@ mod tests {
     #[test]
     fn pieces_like_python() {
         let (s, e) = period("202611172000", None).unwrap();
-        assert_eq!(pieces(s, e), vec![("202611172000".to_string(), 1.0), ("202611170000".to_string(), 1.0)]);
+        assert_eq!(
+            pieces(s, e),
+            vec![
+                ("202611172000".to_string(), 1.0),
+                ("202611170000".to_string(), 1.0)
+            ]
+        );
         let (s, e) = period("202611170600", Some("2026111703")).unwrap();
-        assert_eq!(pieces(s, e), vec![("202611170600".to_string(), 1.0), ("202611170300".to_string(), -1.0)]);
+        assert_eq!(
+            pieces(s, e),
+            vec![
+                ("202611170600".to_string(), 1.0),
+                ("202611170300".to_string(), -1.0)
+            ]
+        );
         assert_eq!(basis_text(s, e), "11.17. ~ 17. 기상청 AWS 지점");
     }
 
@@ -166,22 +214,43 @@ mod tests {
     #[test]
     fn given_avg_fills_like_python() {
         let mut f = NoKma;
-        let mut ctx = Ctx { tm: "202612040700".into(), now: NaiveDateTime::default(), kind: crate::Kind::Daily, fetch: &mut f };
-        let m: HashMap<String, f64> = [("창원시", 0.0), ("거창", 1.26), ("함양군", 3.5)].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+        let mut ctx = Ctx {
+            tm: "202612040700".into(),
+            now: NaiveDateTime::default(),
+            kind: crate::Kind::Daily,
+            fetch: &mut f,
+        };
+        let m: HashMap<String, f64> = [("창원시", 0.0), ("거창", 1.26), ("함양군", 3.5)]
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v))
+            .collect();
         let mut v = Values::new();
-        fill_with(&mut ctx, &mut v, Some("2026-12-03 06"), Some(&Given::Avg(m)));
+        fill_with(
+            &mut ctx,
+            &mut v,
+            Some("2026-12-03 06"),
+            Some(&Given::Avg(m)),
+        );
         assert_eq!(v["1강"], "0.0");
         assert_eq!(v["16강"], "3.5");
         assert_eq!(v["17강"], "1.3");
         assert_eq!(v["2강"], "none");
-        assert_eq!(v["기준강수량"], "12.3. ~ 4. 스마트통합방재시스템 평균강수량 기준");
+        assert_eq!(
+            v["기준강수량"],
+            "12.3. ~ 4. 스마트통합방재시스템 평균강수량 기준"
+        );
     }
 
     /// 보고서 기준인데 스방을 못 받음 — 기상청으로 대신하지 않고 모두 none
     #[test]
     fn given_blank_never_calls_kma() {
         let mut f = NoKma;
-        let mut ctx = Ctx { tm: "202612040700".into(), now: NaiveDateTime::default(), kind: crate::Kind::Daily, fetch: &mut f };
+        let mut ctx = Ctx {
+            tm: "202612040700".into(),
+            now: NaiveDateTime::default(),
+            kind: crate::Kind::Daily,
+            fetch: &mut f,
+        };
         let mut v = Values::new();
         fill_with(&mut ctx, &mut v, None, Some(&Given::Blank));
         assert!((1..=18).all(|n| v[&format!("{n}강")] == "none"));

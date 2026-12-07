@@ -21,11 +21,17 @@ impl Fetch for Replay {
             self.missed.push(url.to_string());
             return Err("녹화에 없는 주소".into());
         };
-        let x = if q.len() > 1 { q.remove(0) } else { q[0].clone() };
+        let x = if q.len() > 1 {
+            q.remove(0)
+        } else {
+            q[0].clone()
+        };
         if x["status"].as_i64() != Some(200) {
             return Err(format!("HTTP {}", x["status"]));
         }
-        base64::engine::general_purpose::STANDARD.decode(x["body"].as_str().unwrap_or("")).map_err(|e| e.to_string())
+        base64::engine::general_purpose::STANDARD
+            .decode(x["body"].as_str().unwrap_or(""))
+            .map_err(|e| e.to_string())
     }
 }
 
@@ -35,13 +41,22 @@ fn root() -> PathBuf {
 
 fn load(name: &str) -> Value {
     let mut s = String::new();
-    flate2::read::GzDecoder::new(std::fs::File::open(root().join(format!("fixtures/jobs/{name}.json.gz"))).unwrap()).read_to_string(&mut s).unwrap();
+    flate2::read::GzDecoder::new(
+        std::fs::File::open(root().join(format!("fixtures/jobs/{name}.json.gz"))).unwrap(),
+    )
+    .read_to_string(&mut s)
+    .unwrap();
     serde_json::from_str(&s).unwrap()
 }
 
 fn file(rec: &Value) -> (String, Vec<u8>) {
     let (k, v) = rec["files"].as_object().unwrap().iter().next().unwrap();
-    (k.clone(), base64::engine::general_purpose::STANDARD.decode(v.as_str().unwrap()).unwrap())
+    (
+        k.clone(),
+        base64::engine::general_purpose::STANDARD
+            .decode(v.as_str().unwrap())
+            .unwrap(),
+    )
 }
 
 fn size(b: &[u8]) -> (u32, u32) {
@@ -51,9 +66,24 @@ fn size(b: &[u8]) -> (u32, u32) {
 
 fn run<T>(name: &str, make: impl FnOnce(&mut Ctx) -> T) -> (Value, T) {
     let rec = load(name);
-    let mut f = Replay { http: rec["http"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_array().unwrap().clone())).collect(), missed: vec![] };
-    let now = chrono::NaiveDateTime::parse_from_str(rec["now"].as_str().unwrap(), "%Y-%m-%dT%H:%M:%S").unwrap();
-    let mut ctx = Ctx { tm: rec["tm"].as_str().unwrap().into(), now, kind: Kind::Weather, fetch: &mut f };
+    let mut f = Replay {
+        http: rec["http"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| (k.clone(), v.as_array().unwrap().clone()))
+            .collect(),
+        missed: vec![],
+    };
+    let now =
+        chrono::NaiveDateTime::parse_from_str(rec["now"].as_str().unwrap(), "%Y-%m-%dT%H:%M:%S")
+            .unwrap();
+    let mut ctx = Ctx {
+        tm: rec["tm"].as_str().unwrap().into(),
+        now,
+        kind: Kind::Weather,
+        fetch: &mut f,
+    };
     let out = make(&mut ctx);
     println!("== {name}: 녹화에 없는 주소 {:?}", f.missed);
     (rec, out)
@@ -84,7 +114,9 @@ fn rain() {
 
 #[test]
 fn forecast() {
-    let (rec, r) = run("forecast_202611261700", |ctx| quick::forecast(ctx, &root(), 3));
+    let (rec, r) = run("forecast_202611261700", |ctx| {
+        quick::forecast(ctx, &root(), 3)
+    });
     check_png("forecast", "예측", r.unwrap(), &rec);
 }
 
@@ -114,7 +146,9 @@ fn gif() {
     std::fs::write(d.join("gif.rs.gif"), &rs).unwrap();
     fr[0].3.save(d.join("gif.rs.f0.png")).unwrap();
     fr[fr.len() - 1].3.save(d.join("gif.rs.f5.png")).unwrap();
-    let meta = |v: &Vec<(u32, u32, u32, image::RgbaImage)>| v.iter().map(|x| (x.0, x.1, x.2)).collect::<Vec<_>>();
+    let meta = |v: &Vec<(u32, u32, u32, image::RgbaImage)>| {
+        v.iter().map(|x| (x.0, x.1, x.2)).collect::<Vec<_>>()
+    };
     println!("  파이썬 {pn} {:?}\n  Rust {rn} {:?}", meta(&fp), meta(&fr));
     assert_eq!(rn, pn);
     assert_eq!(meta(&fr), meta(&fp), "움짤 장 수 · 크기 · 머무는 시간");
@@ -122,7 +156,9 @@ fn gif() {
 
 #[test]
 fn combo() {
-    let (rec, r) = run("combo_202611261700", |ctx| quick::combo(ctx, &root(), &quick::ComboArgs::default()));
+    let (rec, r) = run("combo_202611261700", |ctx| {
+        quick::combo(ctx, &root(), &quick::ComboArgs::default())
+    });
     let v = r.unwrap();
     assert_eq!(v.len(), 1, "종합 한 장");
     check_png("combo", "종합", v.into_iter().next().unwrap(), &rec);

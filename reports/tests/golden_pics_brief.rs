@@ -30,11 +30,17 @@ impl Fetch for Replay {
             self.missed.push(url.to_string());
             return Err("녹화에 없는 주소".into());
         };
-        let x = if q.len() > 1 { q.remove(0) } else { q[0].clone() };
+        let x = if q.len() > 1 {
+            q.remove(0)
+        } else {
+            q[0].clone()
+        };
         if x["status"].as_i64() != Some(200) {
             return Err(format!("HTTP {}", x["status"]));
         }
-        base64::engine::general_purpose::STANDARD.decode(x["body"].as_str().unwrap_or("")).map_err(|e| e.to_string())
+        base64::engine::general_purpose::STANDARD
+            .decode(x["body"].as_str().unwrap_or(""))
+            .map_err(|e| e.to_string())
     }
 }
 
@@ -44,7 +50,11 @@ fn root() -> PathBuf {
 
 fn load(name: &str) -> Value {
     let mut s = String::new();
-    flate2::read::GzDecoder::new(std::fs::File::open(root().join(format!("fixtures/jobs/{name}.json.gz"))).unwrap()).read_to_string(&mut s).unwrap();
+    flate2::read::GzDecoder::new(
+        std::fs::File::open(root().join(format!("fixtures/jobs/{name}.json.gz"))).unwrap(),
+    )
+    .read_to_string(&mut s)
+    .unwrap();
     serde_json::from_str(&s).unwrap()
 }
 
@@ -63,12 +73,21 @@ fn diff(a: &Value, b: &Value, path: &str, out: &mut Vec<String>) {
                 if k == "base" {
                     continue;
                 }
-                diff(x.get(k).unwrap_or(&Value::Null), y.get(k).unwrap_or(&Value::Null), &format!("{path}.{k}"), out);
+                diff(
+                    x.get(k).unwrap_or(&Value::Null),
+                    y.get(k).unwrap_or(&Value::Null),
+                    &format!("{path}.{k}"),
+                    out,
+                );
             }
         }
         (Value::Array(x), Value::Array(y)) => {
             if x.len() != y.len() {
-                out.push(format!("{path}: 길이 파이썬 {} · Rust {}", x.len(), y.len()));
+                out.push(format!(
+                    "{path}: 길이 파이썬 {} · Rust {}",
+                    x.len(),
+                    y.len()
+                ));
                 return;
             }
             for (i, (p, q)) in x.iter().zip(y).enumerate() {
@@ -89,12 +108,49 @@ fn diff(a: &Value, b: &Value, path: &str, out: &mut Vec<String>) {
 #[test]
 fn typhoon_brief() {
     let rec = load("typhoon_brief_202608011200");
-    let want_b64 = rec["files"].as_object().unwrap().values().next().unwrap().as_str().unwrap().to_string();
-    let want_html = String::from_utf8(base64::engine::general_purpose::STANDARD.decode(want_b64).unwrap()).unwrap();
-    let mut f = Replay { http: rec["http"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_array().unwrap().clone())).collect(), missed: vec![] };
-    let now = chrono::NaiveDateTime::parse_from_str(rec["now"].as_str().unwrap(), "%Y-%m-%dT%H:%M:%S").unwrap();
-    let mut ctx = Ctx { tm: rec["tm"].as_str().unwrap().into(), now, kind: Kind::Weather, fetch: &mut f };
-    let html = typhoon_brief::make(&mut ctx, &root(), &TyphoonArgs { title: None, typ: Some(13), any_state: true }).unwrap();
+    let want_b64 = rec["files"]
+        .as_object()
+        .unwrap()
+        .values()
+        .next()
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_string();
+    let want_html = String::from_utf8(
+        base64::engine::general_purpose::STANDARD
+            .decode(want_b64)
+            .unwrap(),
+    )
+    .unwrap();
+    let mut f = Replay {
+        http: rec["http"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| (k.clone(), v.as_array().unwrap().clone()))
+            .collect(),
+        missed: vec![],
+    };
+    let now =
+        chrono::NaiveDateTime::parse_from_str(rec["now"].as_str().unwrap(), "%Y-%m-%dT%H:%M:%S")
+            .unwrap();
+    let mut ctx = Ctx {
+        tm: rec["tm"].as_str().unwrap().into(),
+        now,
+        kind: Kind::Weather,
+        fetch: &mut f,
+    };
+    let html = typhoon_brief::make(
+        &mut ctx,
+        &root(),
+        &TyphoonArgs {
+            title: None,
+            typ: Some(13),
+            any_state: true,
+        },
+    )
+    .unwrap();
     drop(ctx);
     let out = root().join("target/pics/typhoon_brief.rs.html");
     std::fs::create_dir_all(out.parent().unwrap()).unwrap();
@@ -113,8 +169,16 @@ fn typhoon_brief() {
         format!("{}{}", &h[..a], &h[b..])
     };
     let same_page = strip(&want_html) == strip(&html);
-    println!("  자료 칸 {} · 다른 곳 {} · 페이지 틀 {}", w.as_object().unwrap().len(), bad.len(), if same_page { "같음" } else { "다름" });
-    assert!(bad.is_empty() && same_page, "파이썬 서버판과 다른 곳이 있다(위 ✗)");
+    println!(
+        "  자료 칸 {} · 다른 곳 {} · 페이지 틀 {}",
+        w.as_object().unwrap().len(),
+        bad.len(),
+        if same_page { "같음" } else { "다름" }
+    );
+    assert!(
+        bad.is_empty() && same_page,
+        "파이썬 서버판과 다른 곳이 있다(위 ✗)"
+    );
 }
 
 #[test]

@@ -19,25 +19,45 @@ pub fn fill(ctx: &Ctx, v: &mut Values) {
         v.insert("날짜".into(), "none".into());
         return;
     };
-    v.insert("날짜".into(), format!("{}. {}. {}.({})", b.year(), b.month(), b.day(), wd(b)));
+    v.insert(
+        "날짜".into(),
+        format!("{}. {}. {}.({})", b.year(), b.month(), b.day(), wd(b)),
+    );
     v.insert("연도".into(), b.year().to_string());
     for i in 0..11 {
         let d = b + Duration::days(i);
-        v.insert(format!("+{i}"), format!("{}. {}.({})", d.month(), d.day(), wd(d)));
+        v.insert(
+            format!("+{i}"),
+            format!("{}. {}.({})", d.month(), d.day(), wd(d)),
+        );
     }
     for i in 0..2 {
         let d = b + Duration::days(i);
-        v.insert(format!("++{i}"), format!("({}. {}.{})", d.month(), d.day(), wd(d)));
+        v.insert(
+            format!("++{i}"),
+            format!("({}. {}.{})", d.month(), d.day(), wd(d)),
+        );
     }
 }
 
 static HOLIDAYS: std::sync::LazyLock<std::collections::HashSet<String>> =
-    std::sync::LazyLock::new(|| serde_json::from_str::<Vec<String>>(include_str!("holidays.json")).unwrap_or_default().into_iter().collect());
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str::<Vec<String>>(include_str!("holidays.json"))
+            .unwrap_or_default()
+            .into_iter()
+            .collect()
+    });
 
 /// 날짜 칸 → 요일 색 번호(파이썬 get_color_idx: 공휴일 · 일 → 6, 토 → 5, 평일은 요일 번호). 공휴일은 holidays.KR(tools/rust_schema.py 가 뽑는다)
 pub fn weekday_idx(ctx: &Ctx) -> Vec<(String, u32)> {
     let Some(b) = base(ctx) else { return vec![] };
-    let idx = |d: NaiveDate| if HOLIDAYS.contains(&d.format("%Y%m%d").to_string()) { 6 } else { d.weekday().num_days_from_monday() };
+    let idx = |d: NaiveDate| {
+        if HOLIDAYS.contains(&d.format("%Y%m%d").to_string()) {
+            6
+        } else {
+            d.weekday().num_days_from_monday()
+        }
+    };
     let mut out = vec![("날짜".to_string(), idx(b))];
     for i in 0..11 {
         out.push((format!("+{i}"), idx(b + Duration::days(i))));

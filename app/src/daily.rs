@@ -29,12 +29,23 @@ impl Opts {
     /// 런처 설정 → 서버판 인자와 같은 뜻(webui/app._일일스방인자 · jobs.인자정의['daily'] — daw_per 1~5, daw_total 1~30, 밖이면 기본값)
     pub fn from_prefs(p: &Map<String, Value>) -> Self {
         let int = |k: &str, lo: i64, hi: i64, d: usize| {
-            let v = p.get(k).and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())));
-            v.filter(|n| (lo..=hi).contains(n)).map(|n| n as usize).unwrap_or(d)
+            let v = p.get(k).and_then(|v| {
+                v.as_i64()
+                    .or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
+            });
+            v.filter(|n| (lo..=hi).contains(n))
+                .map(|n| n as usize)
+                .unwrap_or(d)
         };
         Self {
-            basis: p.get("rain_report_basis").and_then(|v| v.as_bool()).unwrap_or(false),
-            avg: matches!(p.get("precip_src").and_then(|v| v.as_str()), Some("avg" | "both")), // 병기도 칸이 하나라 평균
+            basis: p
+                .get("rain_report_basis")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            avg: matches!(
+                p.get("precip_src").and_then(|v| v.as_str()),
+                Some("avg" | "both")
+            ), // 병기도 칸이 하나라 평균
             daw_bangjae: p.get("daw_src").and_then(|v| v.as_str()) == Some("bangjae"),
             per: int("daw_per_sigun", 1, 5, 2),
             total: int("daw_total", 1, 30, 10),
@@ -44,14 +55,20 @@ impl Opts {
         self.basis || self.avg || self.daw_bangjae
     }
     pub fn kma_only(self) -> Self {
-        Self { basis: false, avg: false, daw_bangjae: false, ..self }
+        Self {
+            basis: false,
+            avg: false,
+            daw_bangjae: false,
+            ..self
+        }
     }
 }
 
 /// 스방에서 받기 — 앱은 [`Live`](진짜 스방), 시험은 가짜
 pub trait Source {
     fn report(&mut self, st: NaiveDateTime, en: NaiveDateTime) -> Result<RainReport, String>;
-    fn avg(&mut self, st: NaiveDateTime, en: NaiveDateTime) -> Result<HashMap<String, f64>, String>;
+    fn avg(&mut self, st: NaiveDateTime, en: NaiveDateTime)
+    -> Result<HashMap<String, f64>, String>;
 }
 
 pub struct Live;
@@ -59,7 +76,11 @@ impl Source for Live {
     fn report(&mut self, st: NaiveDateTime, en: NaiveDateTime) -> Result<RainReport, String> {
         crate::bangjae::rain_report(st, en)
     }
-    fn avg(&mut self, st: NaiveDateTime, en: NaiveDateTime) -> Result<HashMap<String, f64>, String> {
+    fn avg(
+        &mut self,
+        st: NaiveDateTime,
+        en: NaiveDateTime,
+    ) -> Result<HashMap<String, f64>, String> {
         crate::bangjae::sigun_avg(st, en)
     }
 }
@@ -87,7 +108,10 @@ pub struct Plan {
 pub fn notice(fail: &[&str], format_changed: bool) -> String {
     let mut l: Vec<String> = vec![];
     if !fail.is_empty() {
-        l.push(format!("스방 [강우/강풍] 보고서를 받지 못해 {} 칸을 넣지 않았습니다.", fail.join("·")));
+        l.push(format!(
+            "스방 [강우/강풍] 보고서를 받지 못해 {} 칸을 넣지 않았습니다.",
+            fail.join("·")
+        ));
         l.push("(보고서 기준 옵션이라 기상청 값으로 대신하지 않았습니다)".into());
     }
     if format_changed {
@@ -95,7 +119,10 @@ pub fn notice(fail: &[&str], format_changed: bool) -> String {
             l.push(String::new());
         }
         l.push("시군 평균에는 비가 있는데 다우지점을 하나도 읽지 못해 다우지점 칸을 그대로 두었습니다.".into());
-        l.push("스방 [강우/강풍] 화면(응답) 형식이 바뀌었을 수 있습니다 — 화면을 직접 확인해 주세요.".into());
+        l.push(
+            "스방 [강우/강풍] 화면(응답) 형식이 바뀌었을 수 있습니다 — 화면을 직접 확인해 주세요."
+                .into(),
+        );
     }
     l.join("\n")
 }
@@ -123,9 +150,18 @@ impl Report<'_> {
 pub fn plan(o: &Opts, tm: &str, start: Option<&str>, src: &mut dyn Source) -> Plan {
     let mut log = vec![];
     let Some((st, en)) = jaenan_core::rain::period(tm, start) else {
-        return Plan { rain: None, daw: Daw::Kma, log };
+        return Plan {
+            rain: None,
+            daw: Daw::Kma,
+            log,
+        };
     };
-    let mut rep = Report { src, got: None, st, en };
+    let mut rep = Report {
+        src,
+        got: None,
+        st,
+        en,
+    };
     let mut fail: Vec<&str> = vec![];
     let mut format_changed = false;
 
@@ -145,11 +181,18 @@ pub fn plan(o: &Opts, tm: &str, start: Option<&str>, src: &mut dyn Source) -> Pl
     } else if o.avg {
         match rep.src.avg(st, en) {
             Ok(m) if !m.is_empty() => {
-                log.push(format!("[강수량] 스마트통합방재시스템 평균 {}~{}", st.format("%m-%d %H시"), en.format("%m-%d %H시")));
+                log.push(format!(
+                    "[강수량] 스마트통합방재시스템 평균 {}~{}",
+                    st.format("%m-%d %H시"),
+                    en.format("%m-%d %H시")
+                ));
                 Some(Given::Avg(m))
             }
             r => {
-                log.push(format!("[강수량] 스방 평균을 못 받아 기상청 AWS 로 대신한다({})", r.err().unwrap_or_else(|| "비어 옴".into())));
+                log.push(format!(
+                    "[강수량] 스방 평균을 못 받아 기상청 AWS 로 대신한다({})",
+                    r.err().unwrap_or_else(|| "비어 옴".into())
+                ));
                 log.push("📢 스방 평균강수량을 받지 못해 강수량(1강~18강)을 기상청 AWS 지점 값으로 넣었습니다(파이썬 판과 같다).".into());
                 None
             }
@@ -174,7 +217,15 @@ pub fn plan(o: &Opts, tm: &str, start: Option<&str>, src: &mut dyn Source) -> Pl
             }
             Some(r) => {
                 if !r.top.is_empty() {
-                    log.push(format!("[다우지점] 스방 강우/강풍 보고서 {}곳: {}", r.top.len(), r.top.iter().map(|(s, n, v)| format!("{s}-{n} {v:.1}mm")).collect::<Vec<_>>().join(", ")));
+                    log.push(format!(
+                        "[다우지점] 스방 강우/강풍 보고서 {}곳: {}",
+                        r.top.len(),
+                        r.top
+                            .iter()
+                            .map(|(s, n, v)| format!("{s}-{n} {v:.1}mm"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ));
                 }
                 log.push("[강우/강풍] 기상청 지점 대조(스방 값이 기상청과 다른 곳 알림)는 Rust 판에 아직 없다 — 스방 화면 값 그대로".into());
                 Daw::Picks(r.top.into_iter().map(|(s, n, v)| (v, s, n)).collect())
@@ -215,19 +266,32 @@ mod tests {
             self.calls.push(("report", st, en));
             self.report.clone().ok_or_else(|| "스방 안 닿음".into())
         }
-        fn avg(&mut self, st: NaiveDateTime, en: NaiveDateTime) -> Result<HashMap<String, f64>, String> {
+        fn avg(
+            &mut self,
+            st: NaiveDateTime,
+            en: NaiveDateTime,
+        ) -> Result<HashMap<String, f64>, String> {
             self.calls.push(("avg", st, en));
             self.avg.clone().ok_or_else(|| "스방 안 닿음".into())
         }
     }
 
     fn o(basis: bool, avg: bool, daw: bool) -> Opts {
-        Opts { basis, avg, daw_bangjae: daw, per: 2, total: 10 }
+        Opts {
+            basis,
+            avg,
+            daw_bangjae: daw,
+            per: 2,
+            total: 10,
+        }
     }
     fn screen() -> RainReport {
         let t = |s: &str, n: &str, v: f64| (s.to_string(), n.to_string(), v);
         RainReport {
-            avg: [("함양군", 5.0), ("산청군", 4.0)].into_iter().map(|(k, v)| (k.to_string(), v)).collect(),
+            avg: [("함양군", 5.0), ("산청군", 4.0)]
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v))
+                .collect(),
             top: vec![t("함양군", "평정", 5.5), t("산청군", "지리산", 4.5)],
             per_sigun: vec![t("함양군", "평정", 5.5), t("산청군", "지리산", 4.5)],
         }
@@ -242,12 +306,24 @@ mod tests {
     /// tests/test_rhwp_daily_bangjae.py test_report_basis_uses_screen_top3 — 보고서 기준이 다우지점 스방보다 먼저, 화면 한 번
     #[test]
     fn basis_uses_screen_values() {
-        let mut f = Fake { report: Some(screen()), ..Default::default() };
+        let mut f = Fake {
+            report: Some(screen()),
+            ..Default::default()
+        };
         let p = plan(&o(true, true, true), TM, None, &mut f);
         assert_eq!(p.rain, Some(Given::Avg(screen().avg)));
-        assert_eq!(p.daw, Daw::Picks(vec![(5.5, "함양군".into(), "평정".into()), (4.5, "산청군".into(), "지리산".into())]));
+        assert_eq!(
+            p.daw,
+            Daw::Picks(vec![
+                (5.5, "함양군".into(), "평정".into()),
+                (4.5, "산청군".into(), "지리산".into())
+            ])
+        );
         assert!(popups(&p).is_empty(), "{:?}", p.log);
-        assert_eq!(f.calls, vec![("report", at("202612030000"), at("202612040700"))]); // 강수량 · 다우지점이 같은 화면 한 번 · 평균은 안 부름
+        assert_eq!(
+            f.calls,
+            vec![("report", at("202612030000"), at("202612040700"))]
+        ); // 강수량 · 다우지점이 같은 화면 한 번 · 평균은 안 부름
     }
 
     /// test_report_basis_failure_leaves_blank_and_tells — 기상청으로 대신하지 않고 비우고 알린다(실패는 기억하지 않아 다우지점에서 한 번 더)
@@ -259,21 +335,42 @@ mod tests {
         assert_eq!(p.daw, Daw::Leave);
         let pop = popups(&p);
         assert_eq!(pop.len(), 1);
-        assert!(pop[0].contains("강수량·다우지점 칸을 넣지 않았습니다") && pop[0].contains("기상청 값으로 대신하지 않았습니다"), "{}", pop[0]);
+        assert!(
+            pop[0].contains("강수량·다우지점 칸을 넣지 않았습니다")
+                && pop[0].contains("기상청 값으로 대신하지 않았습니다"),
+            "{}",
+            pop[0]
+        );
         assert_eq!(f.calls.len(), 2);
-        assert_eq!((f.calls[0].1, f.calls[0].2), (at("202612030600"), at("202612040700"))); // 기간 시작 그대로(스방은 날짜만 쓴다 — bangjae.rs)
+        assert_eq!(
+            (f.calls[0].1, f.calls[0].2),
+            (at("202612030600"), at("202612040700"))
+        ); // 기간 시작 그대로(스방은 날짜만 쓴다 — bangjae.rs)
     }
 
     /// test_report_basis_format_changed_keeps_field — 평균엔 비가 있는데 다우지점이 없다
     #[test]
     fn basis_format_changed() {
-        let mut f = Fake { report: Some(RainReport { top: vec![], ..screen() }), ..Default::default() };
+        let mut f = Fake {
+            report: Some(RainReport {
+                top: vec![],
+                ..screen()
+            }),
+            ..Default::default()
+        };
         let p = plan(&o(true, false, false), TM, None, &mut f);
         assert_eq!(p.daw, Daw::Leave);
         assert!(matches!(p.rain, Some(Given::Avg(_))));
         assert!(popups(&p)[0].contains("형식이 바뀌었을 수 있습니다"));
         // 정말 비가 없으면 빈 순위가 맞다(칸은 건드리지 않음 · 알림 없음)
-        let mut f = Fake { report: Some(RainReport { top: vec![], avg: [("함양군".to_string(), 0.0)].into(), per_sigun: vec![] }), ..Default::default() };
+        let mut f = Fake {
+            report: Some(RainReport {
+                top: vec![],
+                avg: [("함양군".to_string(), 0.0)].into(),
+                per_sigun: vec![],
+            }),
+            ..Default::default()
+        };
         let p = plan(&o(true, false, false), TM, None, &mut f);
         assert_eq!(p.daw, Daw::Picks(vec![]));
         assert!(popups(&p).is_empty());
@@ -283,7 +380,10 @@ mod tests {
     #[test]
     fn avg_then_fallback() {
         let m: HashMap<String, f64> = [("창원시".to_string(), 1.5)].into();
-        let mut f = Fake { avg: Some(m.clone()), ..Default::default() };
+        let mut f = Fake {
+            avg: Some(m.clone()),
+            ..Default::default()
+        };
         let p = plan(&o(false, true, false), TM, None, &mut f);
         assert_eq!(p.rain, Some(Given::Avg(m)));
         assert_eq!(p.daw, Daw::Kma);
@@ -297,11 +397,19 @@ mod tests {
     /// 다우지점 스방 265개소 — Rust 판에 없다: 스방을 부르지 않고 기상청 AWS + 알림
     #[test]
     fn daw_265_not_ported_tells() {
-        let mut f = Fake { report: Some(screen()), avg: Some(HashMap::new()), ..Default::default() };
+        let mut f = Fake {
+            report: Some(screen()),
+            avg: Some(HashMap::new()),
+            ..Default::default()
+        };
         let p = plan(&o(false, false, true), TM, None, &mut f);
         assert_eq!(p.daw, Daw::Kma);
         assert!(f.calls.is_empty());
-        assert!(popups(&p)[0].contains("기상청 AWS 지점으로 넣었습니다"), "{:?}", p.log);
+        assert!(
+            popups(&p)[0].contains("기상청 AWS 지점으로 넣었습니다"),
+            "{:?}",
+            p.log
+        );
     }
 
     /// test_no_options_is_kma_as_before — 아무것도 안 고르면 스방을 부르지 않는다
@@ -316,7 +424,16 @@ mod tests {
     #[test]
     fn opts_from_prefs_like_server_args() {
         let p: Map<String, Value> = serde_json::from_value(serde_json::json!({"rain_report_basis": true, "precip_src": "both", "daw_src": "bangjae", "daw_per_sigun": 9, "daw_total": "7"})).unwrap();
-        assert_eq!(Opts::from_prefs(&p), Opts { basis: true, avg: true, daw_bangjae: true, per: 2, total: 7 }); // 1~5 밖이면 기본 2
+        assert_eq!(
+            Opts::from_prefs(&p),
+            Opts {
+                basis: true,
+                avg: true,
+                daw_bangjae: true,
+                per: 2,
+                total: 7
+            }
+        ); // 1~5 밖이면 기본 2
         assert!(!Opts::from_prefs(&p).kma_only().uses_bangjae());
         assert_eq!(Opts::from_prefs(&Map::new()), o(false, false, false));
     }
@@ -324,6 +441,9 @@ mod tests {
     #[test]
     fn notice_text_like_python() {
         assert_eq!(notice(&[], false), "");
-        assert_eq!(notice(&["강수량"], false), "스방 [강우/강풍] 보고서를 받지 못해 강수량 칸을 넣지 않았습니다.\n(보고서 기준 옵션이라 기상청 값으로 대신하지 않았습니다)");
+        assert_eq!(
+            notice(&["강수량"], false),
+            "스방 [강우/강풍] 보고서를 받지 못해 강수량 칸을 넣지 않았습니다.\n(보고서 기준 옵션이라 기상청 값으로 대신하지 않았습니다)"
+        );
     }
 }

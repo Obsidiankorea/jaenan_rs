@@ -18,8 +18,14 @@ struct Replay(HashMap<String, Vec<Value>>);
 impl Fetch for Replay {
     fn get(&mut self, url: &str) -> Result<Vec<u8>, String> {
         let q = self.0.get_mut(url).ok_or("녹화에 없는 주소")?;
-        let x = if q.len() > 1 { q.remove(0) } else { q[0].clone() };
-        base64::engine::general_purpose::STANDARD.decode(x["body"].as_str().unwrap_or("")).map_err(|e| e.to_string())
+        let x = if q.len() > 1 {
+            q.remove(0)
+        } else {
+            q[0].clone()
+        };
+        base64::engine::general_purpose::STANDARD
+            .decode(x["body"].as_str().unwrap_or(""))
+            .map_err(|e| e.to_string())
     }
 }
 
@@ -29,11 +35,27 @@ fn root() -> PathBuf {
 
 fn check(kind: Kind, golden: &str, template: &str) {
     let mut s = String::new();
-    flate2::read::GzDecoder::new(std::fs::File::open(root().join("fixtures/kma_rec_20261117.json.gz")).unwrap()).read_to_string(&mut s).unwrap();
+    flate2::read::GzDecoder::new(
+        std::fs::File::open(root().join("fixtures/kma_rec_20261117.json.gz")).unwrap(),
+    )
+    .read_to_string(&mut s)
+    .unwrap();
     let rec: Value = serde_json::from_str(&s).unwrap();
-    let mut f = Replay(rec["http"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_array().unwrap().clone())).collect());
+    let mut f = Replay(
+        rec["http"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| (k.clone(), v.as_array().unwrap().clone()))
+            .collect(),
+    );
     let now = chrono_now(rec["now"].as_str().unwrap());
-    let mut ctx = Ctx { tm: rec["tm"].as_str().unwrap().into(), now, kind, fetch: &mut f };
+    let mut ctx = Ctx {
+        tm: rec["tm"].as_str().unwrap().into(),
+        now,
+        kind,
+        fetch: &mut f,
+    };
     let fl = full(&mut ctx, &Opts::default());
     let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../target/{golden}.rs.hwp"));
     let o = WeatherOpts {
@@ -45,10 +67,19 @@ fn check(kind: Kind, golden: &str, template: &str) {
         daw: vec![],
     };
     let made = situation(&ctx, &fl, &root().join(template), &out, &o).unwrap();
-    println!("== {golden}: 아이콘 {} · 조각 {:?} · 못 넣음 {:?}", made.icons, made.rich, made.skipped);
+    println!(
+        "== {golden}: 아이콘 {} · 조각 {:?} · 못 넣음 {:?}",
+        made.icons, made.rich, made.skipped
+    );
     let got = Doc::open_path(&out).unwrap().snapshot();
-    let want: Value = serde_json::from_slice(&std::fs::read(root().join(format!("golden/{golden}.json"))).unwrap()).unwrap();
-    let (gf, wf) = (got["fields"].as_array().unwrap(), want["fields"].as_array().unwrap());
+    let want: Value = serde_json::from_slice(
+        &std::fs::read(root().join(format!("golden/{golden}.json"))).unwrap(),
+    )
+    .unwrap();
+    let (gf, wf) = (
+        got["fields"].as_array().unwrap(),
+        want["fields"].as_array().unwrap(),
+    );
     let mut bad = 0;
     for (i, w) in wf.iter().enumerate() {
         let g = gf.get(i).cloned().unwrap_or(Value::Null);
@@ -67,9 +98,17 @@ fn check(kind: Kind, golden: &str, template: &str) {
     }
     if got["pictures"] != want["pictures"] {
         bad += 1;
-        println!("  ✗ 그림: 파이썬 {} · Rust {}", want["pictures"], got["pictures"]);
+        println!(
+            "  ✗ 그림: 파이썬 {} · Rust {}",
+            want["pictures"], got["pictures"]
+        );
     }
-    println!("  칸 {} · 표 {} · 그림 {} — 다른 곳 {bad}", wf.len(), want["tables"].as_array().unwrap().len(), want["pictures"].as_array().unwrap().len());
+    println!(
+        "  칸 {} · 표 {} · 그림 {} — 다른 곳 {bad}",
+        wf.len(),
+        want["tables"].as_array().unwrap().len(),
+        want["pictures"].as_array().unwrap().len()
+    );
     assert_eq!(bad, 0, "{golden}: 파이썬 서버판과 다른 곳이 있다(위 ✗)");
 }
 
@@ -79,12 +118,20 @@ fn chrono_now(s: &str) -> chrono::NaiveDateTime {
 
 #[test]
 fn weather_matches_python() {
-    check(Kind::Weather, "weather_20261117", "template/서버/재난상황과/01_기상상황보고.template");
+    check(
+        Kind::Weather,
+        "weather_20261117",
+        "template/서버/재난상황과/01_기상상황보고.template",
+    );
 }
 
 #[test]
 fn daily_matches_python() {
-    check(Kind::Daily, "daily_20261117", "template/서버/재난상황과/02_일일상황보고.template");
+    check(
+        Kind::Daily,
+        "daily_20261117",
+        "template/서버/재난상황과/02_일일상황보고.template",
+    );
 }
 
 /// 일일상황보고 [다우지점] — 앱이 고른 지점(스방 [강우/강풍] 3곳 · 기상청 AWS)을 서버판 _다우런 모양으로 넣는다.
@@ -92,10 +139,26 @@ fn daily_matches_python() {
 #[test]
 fn daily_daw_field_text() {
     let mut s = String::new();
-    flate2::read::GzDecoder::new(std::fs::File::open(root().join("fixtures/kma_rec_20261117.json.gz")).unwrap()).read_to_string(&mut s).unwrap();
+    flate2::read::GzDecoder::new(
+        std::fs::File::open(root().join("fixtures/kma_rec_20261117.json.gz")).unwrap(),
+    )
+    .read_to_string(&mut s)
+    .unwrap();
     let rec: Value = serde_json::from_str(&s).unwrap();
-    let mut f = Replay(rec["http"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_array().unwrap().clone())).collect());
-    let mut ctx = Ctx { tm: rec["tm"].as_str().unwrap().into(), now: chrono_now(rec["now"].as_str().unwrap()), kind: Kind::Daily, fetch: &mut f };
+    let mut f = Replay(
+        rec["http"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| (k.clone(), v.as_array().unwrap().clone()))
+            .collect(),
+    );
+    let mut ctx = Ctx {
+        tm: rec["tm"].as_str().unwrap().into(),
+        now: chrono_now(rec["now"].as_str().unwrap()),
+        kind: Kind::Daily,
+        fetch: &mut f,
+    };
     let fl = full(&mut ctx, &Opts::default());
     let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/daily_daw_test.rs.hwp");
     let o = WeatherOpts {
@@ -104,12 +167,28 @@ fn daily_daw_field_text() {
         icon_dir: root().join("template/icons/weather"),
         logo: None,
         maps: vec![],
-        daw: vec![(5.5, "함양군".into(), "평정".into()), (4.5, "산청군".into(), "지리산".into())],
+        daw: vec![
+            (5.5, "함양군".into(), "평정".into()),
+            (4.5, "산청군".into(), "지리산".into()),
+        ],
     };
-    let made = situation(&ctx, &fl, &root().join("template/서버/재난상황과/02_일일상황보고.template"), &out, &o).unwrap();
+    let made = situation(
+        &ctx,
+        &fl,
+        &root().join("template/서버/재난상황과/02_일일상황보고.template"),
+        &out,
+        &o,
+    )
+    .unwrap();
     assert!(made.rich.contains(&"다우지점".to_string()), "{made:?}");
     let got = Doc::open_path(&out).unwrap().snapshot();
-    let daw = got["fields"].as_array().unwrap().iter().find(|x| x[0] == "다우지점").cloned().unwrap();
+    let daw = got["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x[0] == "다우지점")
+        .cloned()
+        .unwrap();
     assert_eq!(daw[1], "※다우지점 : 함양평정 5.5mm, 산청지리산 4.5mm");
     let runs = jaenan_reports::daw_runs(&o.daw);
     assert!(runs[1].superscript && runs[1].text == "함양" && !runs[2].superscript);

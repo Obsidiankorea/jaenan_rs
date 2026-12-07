@@ -28,7 +28,11 @@ pub const CODE_NAME: [(&str, &str); 13] = [
     ("K", "열대야"),
 ];
 pub fn code_name(c: &str) -> String {
-    CODE_NAME.iter().find(|x| x.0 == c).map(|x| x.1.to_string()).unwrap_or_else(|| c.to_string())
+    CODE_NAME
+        .iter()
+        .find(|x| x.0 == c)
+        .map(|x| x.1.to_string())
+        .unwrap_or_else(|| c.to_string())
 }
 
 const SEA: [&str; 5] = ["바다", "해상", "연안", "근해", "먼바다"];
@@ -65,7 +69,10 @@ pub struct AlertImgArgs {
 impl Default for AlertImgArgs {
     fn default() -> Self {
         Self {
-            wrn: "W,R,C,D,O,N,V,T,S,Y,H,F,K".split(',').map(String::from).collect(),
+            wrn: "W,R,C,D,O,N,V,T,S,Y,H,F,K"
+                .split(',')
+                .map(String::from)
+                .collect(),
             valid_only: true,
             soon_hours: 0,
             show_places: true,
@@ -98,10 +105,19 @@ pub type Alerts = Vec<(String, Alert)>;
 
 /// 경남 특보 — 상향 예고로 사라진 행 되살리기 포함. 조회 실패면 None
 pub fn gather(ctx: &mut Ctx, tm: &str) -> Option<Alerts> {
-    let url = |t: &str| format!("{}/typ01/url/wrn_now_data.php?fe=f&tm={t}&disp=0&help=0&authKey=", natural::API);
+    let url = |t: &str| {
+        format!(
+            "{}/typ01/url/wrn_now_data.php?fe=f&tm={t}&disp=0&help=0&authKey=",
+            natural::API
+        )
+    };
     let text = kma::get_text(ctx.fetch, &url(tm))?;
     let mut lines = alerts::data_lines(&text);
-    let base = if tm.is_empty() { ctx.now.format("%Y%m%d%H%M").to_string() } else { tm.to_string() };
+    let base = if tm.is_empty() {
+        ctx.now.format("%Y%m%d%H%M").to_string()
+    } else {
+        tm.to_string()
+    };
     for (before, keys) in alerts::pending(&lines, &base) {
         if let Some(t) = kma::get_text(ctx.fetch, &url(&before)) {
             lines.extend(alerts::restore(&alerts::data_lines(&t), &keys, &base));
@@ -109,7 +125,11 @@ pub fn gather(ctx: &mut Ctx, tm: &str) -> Option<Alerts> {
     }
     let mut out: Alerts = vec![];
     for l in lines {
-        let v: Vec<String> = l.trim_end_matches('=').split(',').map(|x| x.trim().to_string()).collect();
+        let v: Vec<String> = l
+            .trim_end_matches('=')
+            .split(',')
+            .map(|x| x.trim().to_string())
+            .collect();
         if v.len() < 10 || !alerts::is_gn(&v[1], &v[3]) {
             continue;
         }
@@ -125,7 +145,14 @@ pub fn gather(ctx: &mut Ctx, tm: &str) -> Option<Alerts> {
         let a = &mut out[i].1;
         a.regions.insert(alerts::sigun_of(&v[1], &v[3]));
         a.detail.insert(det.clone());
-        a.meta.insert(det, Meta { tm_fc: v[4].clone(), tm_ef: v[5].clone(), cmd: v[8].clone() });
+        a.meta.insert(
+            det,
+            Meta {
+                tm_fc: v[4].clone(),
+                tm_ef: v[5].clone(),
+                cmd: v[8].clone(),
+            },
+        );
     }
     Some(out)
 }
@@ -185,13 +212,25 @@ pub fn fmt_time(raw: &str) -> String {
         return String::new();
     }
     let n = |a: usize, b: usize| raw.get(a..b).and_then(|x| x.parse::<u32>().ok());
-    let (Some(m), Some(d)) = (n(4, 6), n(6, 8)) else { return String::new() };
+    let (Some(m), Some(d)) = (n(4, 6), n(6, 8)) else {
+        return String::new();
+    };
     if let Some(p) = prelim_period(raw) {
         return format!("{m}/{d} {p}");
     }
-    let Some(h) = n(8, 10) else { return String::new() };
-    let mi = if raw.len() >= 12 { n(10, 12).unwrap_or(0) } else { 0 };
-    if mi == 0 { format!("{m}/{d} {h}시") } else { format!("{m}/{d} {h}:{mi:02}") }
+    let Some(h) = n(8, 10) else {
+        return String::new();
+    };
+    let mi = if raw.len() >= 12 {
+        n(10, 12).unwrap_or(0)
+    } else {
+        0
+    };
+    if mi == 0 {
+        format!("{m}/{d} {h}시")
+    } else {
+        format!("{m}/{d} {h}:{mi:02}")
+    }
 }
 fn count_label(n_sigun: usize, n: usize, sea: bool, show_places: bool) -> String {
     if sea || n_sigun == 0 {
@@ -298,14 +337,24 @@ fn head_of(regs: &[String], show_places: bool) -> String {
 /// 그 종류의 경남 지역 목록 줄들(_alert_region_lines)
 pub fn region_lines(code: &str, al: &Alerts, a: &AlertImgArgs, base_tm: &str) -> Vec<Line> {
     let name = code_name(code);
-    let cutoff = NaiveDateTime::parse_from_str(base_tm, "%Y%m%d%H%M").map(|t| (t + Duration::hours(a.soon_hours)).format("%Y%m%d%H%M").to_string()).unwrap_or_else(|_| base_tm.to_string());
+    let cutoff = NaiveDateTime::parse_from_str(base_tm, "%Y%m%d%H%M")
+        .map(|t| {
+            (t + Duration::hours(a.soon_hours))
+                .format("%Y%m%d%H%M")
+                .to_string()
+        })
+        .unwrap_or_else(|_| base_tm.to_string());
     let active_at = |ef: &str| {
         let ef: String = ef.trim().chars().take(12).collect();
         ef.is_empty() || !ef.chars().all(|c| c.is_ascii_digit()) || ef <= cutoff
     };
     let universe = land_universe();
     let grouped = |regs: &[String], base: Style| {
-        if base == Style::Pending { grouped_runs(regs, base, Style::SupPending, Style::Pending) } else { grouped_runs(regs, base, Style::Sup, Style::Plain) }
+        if base == Style::Pending {
+            grouped_runs(regs, base, Style::SupPending, Style::Pending)
+        } else {
+            grouped_runs(regs, base, Style::Sup, Style::Plain)
+        }
     };
     let time_text = |fc: &str, ef: &str| {
         let mut bits = vec![];
@@ -316,7 +365,11 @@ pub fn region_lines(code: &str, al: &Alerts, a: &AlertImgArgs, base_tm: &str) ->
         if !y.is_empty() {
             bits.push(format!("발효 {y}"));
         }
-        if bits.is_empty() { String::new() } else { format!("({})", bits.join(" / ")) }
+        if bits.is_empty() {
+            String::new()
+        } else {
+            format!("({})", bits.join(" / "))
+        }
     };
     let mut keys: Vec<&(String, Alert)> = al.iter().collect();
     keys.sort_by_key(|x| level_rank(&x.0)); // 안정 정렬 — 같은 순위는 나온 차례
@@ -326,12 +379,24 @@ pub fn region_lines(code: &str, al: &Alerts, a: &AlertImgArgs, base_tm: &str) ->
         if base != name {
             continue;
         }
-        let detail: Vec<String> = if data.detail.is_empty() { data.regions.iter().cloned().collect() } else { data.detail.iter().cloned().collect() };
-        let level = if level.is_empty() { "주의보".to_string() } else { level };
+        let detail: Vec<String> = if data.detail.is_empty() {
+            data.regions.iter().cloned().collect()
+        } else {
+            data.detail.iter().cloned().collect()
+        };
+        let level = if level.is_empty() {
+            "주의보".to_string()
+        } else {
+            level
+        };
         let meta = |r: &str| data.meta.get(r).cloned().unwrap_or_default();
         let (mut active, mut pending): (Vec<String>, Vec<String>) = (vec![], vec![]);
         for r in &detail {
-            if active_at(&meta(r).tm_ef) { active.push(r.clone()) } else { pending.push(r.clone()) }
+            if active_at(&meta(r).tm_ef) {
+                active.push(r.clone())
+            } else {
+                pending.push(r.clone())
+            }
         }
         if !a.show_pending {
             pending.clear();
@@ -348,17 +413,32 @@ pub fn region_lines(code: &str, al: &Alerts, a: &AlertImgArgs, base_tm: &str) ->
                 .map(|(ef, rs)| {
                     let t = fmt_time(&ef);
                     let mut runs: Line = vec![("*발효예정".into(), Style::PendMark)];
-                    if t.is_empty() { runs.push((" ".into(), Style::Pending)) } else { runs.push((format!(" {t}~ "), Style::PendMark)) }
+                    if t.is_empty() {
+                        runs.push((" ".into(), Style::Pending))
+                    } else {
+                        runs.push((format!(" {t}~ "), Style::PendMark))
+                    }
                     runs.extend(grouped(&rs, Style::Pending));
                     runs
                 })
                 .collect()
         };
         if a.compact && !sea && !active.is_empty() {
-            let excluded: Vec<String> = universe.iter().filter(|u| !active.contains(u)).cloned().collect();
+            let excluded: Vec<String> = universe
+                .iter()
+                .filter(|u| !active.contains(u))
+                .cloned()
+                .collect();
             if excluded.len() <= a.compact_threshold {
                 lines.push(vec![(format!("[{level}]"), Style::Label)]);
-                let mut runs: Line = vec![(format!("<{}>", head_of(&active, a.show_places)), Style::Count), (" ".into(), Style::Plain), ("전 시군".into(), Style::Plain)];
+                let mut runs: Line = vec![
+                    (
+                        format!("<{}>", head_of(&active, a.show_places)),
+                        Style::Count,
+                    ),
+                    (" ".into(), Style::Plain),
+                    ("전 시군".into(), Style::Plain),
+                ];
                 if !excluded.is_empty() {
                     runs.push((" (제외 : ".into(), Style::Plain));
                     runs.extend(grouped(&excluded, Style::Region));
@@ -377,14 +457,27 @@ pub fn region_lines(code: &str, al: &Alerts, a: &AlertImgArgs, base_tm: &str) ->
             p
         };
         // 시각 — 발표시각이 가장 늦은 구역(같으면 앞 것)
-        let m = src.iter().map(|r| meta(r)).fold(None::<Meta>, |best, x| match best {
-            Some(b) if x.tm_fc <= b.tm_fc => Some(b),
-            _ => Some(x),
-        });
+        let m = src
+            .iter()
+            .map(|r| meta(r))
+            .fold(None::<Meta>, |best, x| match best {
+                Some(b) if x.tm_fc <= b.tm_fc => Some(b),
+                _ => Some(x),
+            });
         let m = m.unwrap_or_default();
-        lines.push(vec![(format!("[{level}]"), Style::Label), (" ".into(), Style::Plain), (time_text(&m.tm_fc, &m.tm_ef), Style::Time)]);
+        lines.push(vec![
+            (format!("[{level}]"), Style::Label),
+            (" ".into(), Style::Plain),
+            (time_text(&m.tm_fc, &m.tm_ef), Style::Time),
+        ]);
         if !sorted.is_empty() {
-            let mut runs: Line = vec![(format!("<{}>", head_of(&sorted, a.show_places)), Style::Count), (" ".into(), Style::Plain)];
+            let mut runs: Line = vec![
+                (
+                    format!("<{}>", head_of(&sorted, a.show_places)),
+                    Style::Count,
+                ),
+                (" ".into(), Style::Plain),
+            ];
             runs.extend(grouped(&sorted, Style::Region));
             lines.push(runs);
         } else {
@@ -405,9 +498,17 @@ pub fn prelim_lines(al: &Alerts, header: bool, show_places: bool) -> Vec<Line> {
         return vec![];
     }
     pre.sort_by_key(|x| sort_key(&x.0));
-    let mut lines: Vec<Line> = if header { vec![vec![("■ 예비특보".into(), Style::PreHead)]] } else { vec![] };
+    let mut lines: Vec<Line> = if header {
+        vec![vec![("■ 예비특보".into(), Style::PreHead)]]
+    } else {
+        vec![]
+    };
     for (atype, data) in pre {
-        let regs: Vec<String> = if data.detail.is_empty() { data.regions.iter().cloned().collect() } else { data.detail.iter().cloned().collect() };
+        let regs: Vec<String> = if data.detail.is_empty() {
+            data.regions.iter().cloned().collect()
+        } else {
+            data.detail.iter().cloned().collect()
+        };
         if regs.is_empty() {
             continue;
         }
@@ -438,8 +539,16 @@ pub fn prelim_lines(al: &Alerts, header: bool, show_places: bool) -> Vec<Line> {
             }
             let sea = rs.iter().all(|r| sigun_of(r).is_none());
             let siguns: BTreeSet<&str> = rs.iter().filter_map(|r| sigun_of(r)).collect();
-            runs.push((count_label(siguns.len(), rs.len(), sea, show_places) + " ", Style::PreCount));
-            runs.extend(grouped_runs(&rs, Style::PreRegion, Style::PreSup, Style::PreRegion));
+            runs.push((
+                count_label(siguns.len(), rs.len(), sea, show_places) + " ",
+                Style::PreCount,
+            ));
+            runs.extend(grouped_runs(
+                &rs,
+                Style::PreRegion,
+                Style::PreSup,
+                Style::PreRegion,
+            ));
             lines.push(runs);
         }
     }
@@ -451,7 +560,11 @@ pub fn prelim_lines(al: &Alerts, header: bool, show_places: bool) -> Vec<Line> {
 /// 한글 글꼴 한 벌(보통 · 굵게) — fonts.경로
 pub fn font_pair() -> Option<(FontVec, FontVec)> {
     let load = |cands: &[(&str, u32)]| {
-        cands.iter().find_map(|(p, i)| std::fs::read(p).ok().and_then(|b| FontVec::try_from_vec_and_index(b, *i).ok()))
+        cands.iter().find_map(|(p, i)| {
+            std::fs::read(p)
+                .ok()
+                .and_then(|b| FontVec::try_from_vec_and_index(b, *i).ok())
+        })
     };
     let reg = load(&[
         (r"C:\Windows\Fonts\malgun.ttf", 0),
@@ -465,7 +578,13 @@ pub fn font_pair() -> Option<(FontVec, FontVec)> {
         ("/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf", 0),
         ("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc", 0),
     ])
-    .or_else(|| load(&[(r"C:\Windows\Fonts\malgun.ttf", 0), ("/System/Library/Fonts/AppleSDGothicNeo.ttc", 0), ("/usr/share/fonts/truetype/nanum/NanumGothic.ttf", 0)]))?;
+    .or_else(|| {
+        load(&[
+            (r"C:\Windows\Fonts\malgun.ttf", 0),
+            ("/System/Library/Fonts/AppleSDGothicNeo.ttc", 0),
+            ("/usr/share/fonts/truetype/nanum/NanumGothic.ttf", 0),
+        ])
+    })?;
     Some((reg, bold))
 }
 
@@ -492,15 +611,20 @@ impl Pen<'_> {
         for c in t.chars() {
             let g = sf.scaled_glyph(c);
             let adv = sf.h_advance(g.id);
-            let g = ab_glyph::Glyph { position: ab_glyph::point(cx, base), ..g };
+            let g = ab_glyph::Glyph {
+                position: ab_glyph::point(cx, base),
+                ..g
+            };
             if let Some(o) = self.font.outline_glyph(g) {
                 let b = o.px_bounds();
                 o.draw(|gx, gy, cov| {
                     let (px, py) = (b.min.x as i32 + gx as i32, b.min.y as i32 + gy as i32);
-                    if px >= 0 && py >= 0 && (px as u32) < img.width() && (py as u32) < img.height() {
+                    if px >= 0 && py >= 0 && (px as u32) < img.width() && (py as u32) < img.height()
+                    {
                         let p = img.get_pixel_mut(px as u32, py as u32);
                         for k in 0..3 {
-                            p.0[k] = (p.0[k] as f32 * (1.0 - cov) + rgb[k] as f32 * cov).round() as u8;
+                            p.0[k] =
+                                (p.0[k] as f32 * (1.0 - cov) + rgb[k] as f32 * cov).round() as u8;
                         }
                     }
                 });
@@ -539,7 +663,14 @@ struct Fonts {
 impl Fonts {
     fn pen(&self, s: Style) -> (Pen<'_>, [u8; 3], f32) {
         let (b, em, c, dy) = style(s);
-        (Pen { font: if b { &self.bold } else { &self.reg }, em }, c, dy)
+        (
+            Pen {
+                font: if b { &self.bold } else { &self.reg },
+                em,
+            },
+            c,
+            dy,
+        )
     }
     fn width(&self, t: &str, s: Style) -> f32 {
         self.pen(s).0.width(t)
@@ -589,23 +720,49 @@ pub fn layout(n: usize) -> (usize, usize) {
 
 /// 날씨누리 예비특보 지도(지금 것) — nuri_images.download('예비특보')
 pub fn nuri_prelim(ctx: &mut Ctx) -> Option<Vec<u8>> {
-    let html = kma::get_text(ctx.fetch, "https://www.weather.go.kr/w/wnuri-fct2021/weather/warning.do")?;
+    let html = kma::get_text(
+        ctx.fetch,
+        "https://www.weather.go.kr/w/wnuri-fct2021/weather/warning.do",
+    )?;
     let img = regex::Regex::new(r#"<img[^>]+>"#).unwrap();
     let src = regex::Regex::new(r#"src="([^"]*wrn/img/[^"]+\.png)"#).unwrap();
     let pat = regex::Regex::new(r"wrn/img/KTKO50_\d+_\d+_\d+b\.png$").unwrap();
     let path = img.find_iter(&html).find_map(|t| {
         let m = src.captures(t.as_str())?;
-        let p = m[1].split(';').next().unwrap_or("").rsplit("/w/repositary/image/").next().unwrap_or("").trim_start_matches('/').to_string();
+        let p = m[1]
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .rsplit("/w/repositary/image/")
+            .next()
+            .unwrap_or("")
+            .trim_start_matches('/')
+            .to_string();
         pat.is_match(&p).then_some(p)
     })?;
-    ctx.fetch.get(&format!("https://www.weather.go.kr/w/repositary/image/{path}")).ok().filter(|b| natural::is_image(b))
+    ctx.fetch
+        .get(&format!(
+            "https://www.weather.go.kr/w/repositary/image/{path}"
+        ))
+        .ok()
+        .filter(|b| natural::is_image(b))
 }
 
 /// 종류 하나의 지도(nph-wrn7) — 풍랑은 전국 뷰, 나머지는 경남(128.3, 35.3, 90km), 400px
 fn map_of(ctx: &mut Ctx, tm: &str, code: &str, tmef: u8) -> Option<Vec<u8>> {
-    let loc = if code == "V" { "lon=127.7&lat=36.1&range=300&size=400" } else { "lon=128.3&lat=35.3&range=90&size=400" };
-    let url = format!("{}/typ03/cgi/wrn/nph-wrn7?out=0&tmef={tmef}&city=1&name=0&tm={tm}&{loc}&wrn={code}&authKey=", natural::API);
-    ctx.fetch.get(&url).ok().filter(|b| natural::is_image(b) || b.len() >= 1000)
+    let loc = if code == "V" {
+        "lon=127.7&lat=36.1&range=300&size=400"
+    } else {
+        "lon=128.3&lat=35.3&range=90&size=400"
+    };
+    let url = format!(
+        "{}/typ03/cgi/wrn/nph-wrn7?out=0&tmef={tmef}&city=1&name=0&tm={tm}&{loc}&wrn={code}&authKey=",
+        natural::API
+    );
+    ctx.fetch
+        .get(&url)
+        .ok()
+        .filter(|b| natural::is_image(b) || b.len() >= 1000)
 }
 
 /// 특보 지도 모자이크 PNG. 발효 중인 것만(only_active)인데 하나도 없으면 Ok(None). 로그 줄은 log 에
@@ -615,25 +772,51 @@ pub struct Mosaic {
     pub name: String,
 }
 
-pub fn make(ctx: &mut Ctx, a: &AlertImgArgs, log: &mut Vec<String>) -> Result<Option<Mosaic>, String> {
-    let mut codes: Vec<String> = if a.wrn.is_empty() { AlertImgArgs::default().wrn } else { a.wrn.iter().filter(|c| !c.is_empty()).cloned().collect() };
+pub fn make(
+    ctx: &mut Ctx,
+    a: &AlertImgArgs,
+    log: &mut Vec<String>,
+) -> Result<Option<Mosaic>, String> {
+    let mut codes: Vec<String> = if a.wrn.is_empty() {
+        AlertImgArgs::default().wrn
+    } else {
+        a.wrn.iter().filter(|c| !c.is_empty()).cloned().collect()
+    };
     let (now_tm, soon) = match a.base {
         Some(b) => {
-            log.push(format!("[특보이미지] 재현 — {} 기준 특보로 그린다", b.format("%Y%m%d%H%M")));
+            log.push(format!(
+                "[특보이미지] 재현 — {} 기준 특보로 그린다",
+                b.format("%Y%m%d%H%M")
+            ));
             (b.format("%Y%m%d%H%M").to_string(), 0)
         }
-        None => ((ctx.now + Duration::hours(a.soon_hours)).format("%Y%m%d%H%M").to_string(), a.soon_hours),
+        None => (
+            (ctx.now + Duration::hours(a.soon_hours))
+                .format("%Y%m%d%H%M")
+                .to_string(),
+            a.soon_hours,
+        ),
     };
-    let args = AlertImgArgs { soon_hours: soon, ..a.clone() };
+    let args = AlertImgArgs {
+        soon_hours: soon,
+        ..a.clone()
+    };
     if a.only_active {
         match gather(ctx, if a.base.is_some() { &now_tm } else { "" }) {
             Some(al) => {
                 let act: BTreeSet<String> = al.iter().map(|x| parse_type(&x.0).0).collect();
                 let before = codes.clone();
                 codes.retain(|c| act.contains(&code_name(c)));
-                let skipped: Vec<String> = before.iter().filter(|c| !codes.contains(c)).map(|c| code_name(c)).collect();
+                let skipped: Vec<String> = before
+                    .iter()
+                    .filter(|c| !codes.contains(c))
+                    .map(|c| code_name(c))
+                    .collect();
                 if !skipped.is_empty() {
-                    log.push(format!("[특보이미지] 발효 없음 → 제외: {}", skipped.join(", ")));
+                    log.push(format!(
+                        "[특보이미지] 발효 없음 → 제외: {}",
+                        skipped.join(", ")
+                    ));
                 }
                 if codes.is_empty() {
                     log.push("[특보이미지] 현재 발효 중인 특보가 없습니다. (옵션 '현재 발효 특보만'을 끄면 전체를 그립니다)".into());
@@ -676,7 +859,11 @@ pub fn make(ctx: &mut Ctx, a: &AlertImgArgs, log: &mut Vec<String>) -> Result<Op
     let tile_lines: Vec<Vec<Line>> = tiles
         .iter()
         .map(|(code, _)| {
-            let src = if code == "PRE" { prelim_lines(&al, false, a.show_places) } else { region_lines(code, &al, &args, &now_tm) };
+            let src = if code == "PRE" {
+                prelim_lines(&al, false, a.show_places)
+            } else {
+                region_lines(code, &al, &args, &now_tm)
+            };
             src.iter().flat_map(|r| wrap(&fonts, r, text_w)).collect()
         })
         .collect();
@@ -688,17 +875,37 @@ pub fn make(ctx: &mut Ctx, a: &AlertImgArgs, log: &mut Vec<String>) -> Result<Op
     let pre: Vec<Line> = if tiles.iter().any(|t| t.0 == "PRE") {
         vec![]
     } else {
-        prelim_lines(&al, true, a.show_places).iter().flat_map(|r| wrap(&fonts, r, (canvas_w - 2 * pad) as f32)).collect()
+        prelim_lines(&al, true, a.show_places)
+            .iter()
+            .flat_map(|r| wrap(&fonts, r, (canvas_w - 2 * pad) as f32))
+            .collect()
     };
-    let pre_h = if pre.is_empty() { 0 } else { pre.len() as u32 * line_h + 2 * pad };
-    let mut img = RgbImage::from_pixel(canvas_w, rows as u32 * cell_h + pre_h, Rgb([255, 255, 255]));
-    let title = Pen { font: &fonts.reg, em: 20.0 };
+    let pre_h = if pre.is_empty() {
+        0
+    } else {
+        pre.len() as u32 * line_h + 2 * pad
+    };
+    let mut img =
+        RgbImage::from_pixel(canvas_w, rows as u32 * cell_h + pre_h, Rgb([255, 255, 255]));
+    let title = Pen {
+        font: &fonts.reg,
+        em: 20.0,
+    };
     for (i, (code, im)) in tiles.iter().enumerate() {
         let (r, c) = (i / cols, i % cols);
         let (x, y) = (c as u32 * cell_w, r as u32 * cell_h);
-        let (t, col) = if code == "PRE" { ("예비특보".to_string(), BLUE) } else { (format!("{}특보", code_name(code)), [0, 0, 0]) };
+        let (t, col) = if code == "PRE" {
+            ("예비특보".to_string(), BLUE)
+        } else {
+            (format!("{}특보", code_name(code)), [0, 0, 0])
+        };
         title.draw(&mut img, (x + pad) as f32, (y + 5) as f32, &t, col);
-        image::imageops::replace(&mut img, im, (x + (cell_w - im.width()) / 2) as i64, (y + cap_h) as i64);
+        image::imageops::replace(
+            &mut img,
+            im,
+            (x + (cell_w - im.width()) / 2) as i64,
+            (y + cap_h) as i64,
+        );
         let mut ty = y + cap_h + th + 2;
         for l in &tile_lines[i] {
             draw_line(&mut img, &fonts, (x + pad) as f32, ty as f32, l);
@@ -718,6 +925,10 @@ pub fn make(ctx: &mut Ctx, a: &AlertImgArgs, log: &mut Vec<String>) -> Result<Op
     }
     log.push(format!("특보 모자이크 이미지 저장 완료 ({cols}x{rows})"));
     let mut out = vec![];
-    img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).map_err(|e| e.to_string())?;
-    Ok(Some(Mosaic { png: out, name: format!("weather_mosaic_{now_tm}_{}.png", codes.concat()) }))
+    img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+        .map_err(|e| e.to_string())?;
+    Ok(Some(Mosaic {
+        png: out,
+        name: format!("weather_mosaic_{now_tm}_{}.png", codes.concat()),
+    }))
 }

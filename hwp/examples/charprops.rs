@@ -5,5 +5,10 @@ fn main() {
     let p: usize = a[2].parse().unwrap();
     let o: usize = a.get(3).and_then(|x| x.parse().ok()).unwrap_or(0);
     println!("{}", d.core.get_char_properties_at_native(0, p, o).unwrap());
-    println!("{}", d.core.get_para_properties_at_native(0, p).unwrap_or_default());
+    println!(
+        "{}",
+        d.core
+            .get_para_properties_at_native(0, p)
+            .unwrap_or_default()
+    );
 }

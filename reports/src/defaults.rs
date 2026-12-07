@@ -13,7 +13,14 @@ pub struct Defaults {
 
 /// job 의 제목 · 기간 기본값. 기준은 ctx.tm. 특보 · 예보 · 태풍이 걸린 제목만 기상청을 부른다(한 번)
 /// start · end 를 주면(옵션 창에서 고른 기간) 그 기간으로 제목을 짓는다
-pub fn defaults(ctx: &mut Ctx, job: &str, kinds: &[String], typ: Option<u32>, start: Option<NaiveDateTime>, end: Option<NaiveDateTime>) -> Defaults {
+pub fn defaults(
+    ctx: &mut Ctx,
+    job: &str,
+    kinds: &[String],
+    typ: Option<u32>,
+    start: Option<NaiveDateTime>,
+    end: Option<NaiveDateTime>,
+) -> Defaults {
     let t = end.unwrap_or_else(|| climate::base_time(ctx));
     let mut d = Defaults::default();
     match job {
@@ -27,13 +34,29 @@ pub fn defaults(ctx: &mut Ctx, job: &str, kinds: &[String], typ: Option<u32>, st
             d.title = Some(climate::title_rainfc(t));
         }
         "meeting" => {
-            let (s, e) = (start.unwrap_or_else(|| (t - Duration::days(1)).date().and_hms_opt(0, 0, 0).unwrap_or(t)), t);
-            let k: Vec<String> = if kinds.is_empty() { vec!["호우".into()] } else { kinds.to_vec() };
+            let (s, e) = (
+                start.unwrap_or_else(|| {
+                    (t - Duration::days(1))
+                        .date()
+                        .and_hms_opt(0, 0, 0)
+                        .unwrap_or(t)
+                }),
+                t,
+            );
+            let k: Vec<String> = if kinds.is_empty() {
+                vec!["호우".into()]
+            } else {
+                kinds.to_vec()
+            };
             (d.start, d.end, d.title) = (Some(s), Some(e), Some(nature::meeting_title(s, e, &k)));
         }
         "typhoon" | "typhoon_meeting" => {
             if let Ok(ty) = typhoon::pick(ctx, t, typ, false) {
-                d.title = Some(if job == "typhoon" { typhoon::route_title(&ty) } else { typhoon::meeting_title(&ty) });
+                d.title = Some(if job == "typhoon" {
+                    typhoon::route_title(&ty)
+                } else {
+                    typhoon::meeting_title(&ty)
+                });
             }
         }
         _ => {}
@@ -53,12 +76,32 @@ mod tests {
     #[test]
     fn 기간과_제목() {
         let mut f = No;
-        let mut ctx = Ctx { tm: "202611271000".into(), now: chrono::NaiveDate::from_ymd_opt(2026, 11, 27).unwrap().and_hms_opt(10, 0, 0).unwrap(), kind: jaenan_core::Kind::Weather, fetch: &mut f };
-        let m = defaults(&mut ctx, "meeting", &["호우".into(), "강풍".into()], None, None, None);
+        let mut ctx = Ctx {
+            tm: "202611271000".into(),
+            now: chrono::NaiveDate::from_ymd_opt(2026, 11, 27)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
+            kind: jaenan_core::Kind::Weather,
+            fetch: &mut f,
+        };
+        let m = defaults(
+            &mut ctx,
+            "meeting",
+            &["호우".into(), "강풍".into()],
+            None,
+            None,
+            None,
+        );
         assert_eq!(m.title.as_deref(), Some("「11. 26.~27. 호우·강풍 대비」"));
         assert_eq!(m.start.unwrap().to_string(), "2026-11-26 00:00:00");
         let r = defaults(&mut ctx, "rainfc", &[], None, None, None);
         assert_eq!(r.title.as_deref(), Some("11.27. 기상상황 및 강우예상 보고"));
-        assert!(defaults(&mut ctx, "winter", &[], None, None, None).title.unwrap().ends_with("기상 전망 보고"));
+        assert!(
+            defaults(&mut ctx, "winter", &[], None, None, None)
+                .title
+                .unwrap()
+                .ends_with("기상 전망 보고")
+        );
     }
 }

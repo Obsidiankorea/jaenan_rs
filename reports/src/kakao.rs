@@ -13,29 +13,82 @@ const API: &str = "https://apihub-pub.kma.go.kr/api";
 const WD: [&str; 7] = ["월", "화", "수", "목", "금", "토", "일"];
 const SEA: [&str; 5] = ["바다", "해상", "연안", "근해", "먼바다"];
 const ALERT_FAIL: &str = "특보 조회 실패 — 날씨누리에서 확인 필요";
-const WRN_ORDER: [&str; 12] = ["강풍", "호우", "한파", "건조", "해일", "지진해일", "풍랑", "태풍", "대설", "황사", "폭염", "안개"];
+const WRN_ORDER: [&str; 12] = [
+    "강풍",
+    "호우",
+    "한파",
+    "건조",
+    "해일",
+    "지진해일",
+    "풍랑",
+    "태풍",
+    "대설",
+    "황사",
+    "폭염",
+    "안개",
+];
 const SEA_ONLY: [&str; 3] = ["풍랑", "해일", "지진해일"];
 const SUBZONES: [(&str, &[(&str, &str)]); 5] = [
-    ("합천", &[("합천서북부", "서북"), ("합천중부", "중"), ("합천남부", "남")]),
-    ("산청", &[("산청북부", "북"), ("산청서남부", "서남"), ("산청동남부", "동남")]),
+    (
+        "합천",
+        &[
+            ("합천서북부", "서북"),
+            ("합천중부", "중"),
+            ("합천남부", "남"),
+        ],
+    ),
+    (
+        "산청",
+        &[
+            ("산청북부", "북"),
+            ("산청서남부", "서남"),
+            ("산청동남부", "동남"),
+        ],
+    ),
     ("함양", &[("함양중부", "중"), ("함양서북부", "서북")]),
     ("거창", &[("거창북부", "북"), ("거창남부", "남")]),
     ("하동", &[("하동북부", "북"), ("하동남부", "남")]),
 ];
 const BROAD: [(&str, &[&str]); 8] = [
-    ("경남내륙", &["창원", "진주", "김해", "밀양", "양산", "의령", "함안", "창녕", "하동", "산청", "함양", "거창", "합천"]),
+    (
+        "경남내륙",
+        &[
+            "창원", "진주", "김해", "밀양", "양산", "의령", "함안", "창녕", "하동", "산청", "함양",
+            "거창", "합천",
+        ],
+    ),
     ("경남해안", &["통영", "사천", "거제", "고성", "남해"]),
     ("경남산지", &["산청", "함양", "거창"]),
-    ("경남서부내륙", &["진주", "의령", "하동", "산청", "함양", "거창", "합천"]),
-    ("경남동부내륙", &["창원", "김해", "밀양", "양산", "함안", "창녕"]),
+    (
+        "경남서부내륙",
+        &["진주", "의령", "하동", "산청", "함양", "거창", "합천"],
+    ),
+    (
+        "경남동부내륙",
+        &["창원", "김해", "밀양", "양산", "함안", "창녕"],
+    ),
     ("경남서부산지", &["산청", "함양"]),
-    ("경남북부내륙", &["의령", "함안", "창녕", "함양", "거창", "합천"]),
-    ("경남남부내륙", &["창원", "진주", "김해", "밀양", "양산", "하동", "산청"]),
+    (
+        "경남북부내륙",
+        &["의령", "함안", "창녕", "함양", "거창", "합천"],
+    ),
+    (
+        "경남남부내륙",
+        &["창원", "진주", "김해", "밀양", "양산", "하동", "산청"],
+    ),
 ];
 const ALERT_COLORS: [(&str, [u8; 3]); 11] = [
-    ("호우", [0x1E, 0x90, 0xFF]), ("강풍", [0x32, 0xCD, 0x32]), ("건조", [0xFF, 0x8C, 0x00]), ("한파", [0x41, 0x69, 0xE1]),
-    ("대설", [0x87, 0xCE, 0xEB]), ("폭염", [0xFF, 0x45, 0x00]), ("황사", [0xDA, 0xA5, 0x20]), ("태풍", [0x8B, 0x00, 0x00]),
-    ("안개", [0x80, 0x80, 0x80]), ("풍랑", [0x00, 0x64, 0x00]), ("해일", [0x4B, 0x00, 0x82]),
+    ("호우", [0x1E, 0x90, 0xFF]),
+    ("강풍", [0x32, 0xCD, 0x32]),
+    ("건조", [0xFF, 0x8C, 0x00]),
+    ("한파", [0x41, 0x69, 0xE1]),
+    ("대설", [0x87, 0xCE, 0xEB]),
+    ("폭염", [0xFF, 0x45, 0x00]),
+    ("황사", [0xDA, 0xA5, 0x20]),
+    ("태풍", [0x8B, 0x00, 0x00]),
+    ("안개", [0x80, 0x80, 0x80]),
+    ("풍랑", [0x00, 0x64, 0x00]),
+    ("해일", [0x4B, 0x00, 0x82]),
 ];
 
 pub struct KakaoArgs {
@@ -48,7 +101,11 @@ pub struct KakaoArgs {
 }
 impl Default for KakaoArgs {
     fn default() -> Self {
-        Self { do_precip: true, precip_start: None, show_places: true }
+        Self {
+            do_precip: true,
+            precip_start: None,
+            show_places: true,
+        }
     }
 }
 
@@ -97,7 +154,11 @@ pub fn fetch_alerts(ctx: &mut Ctx) -> Option<Alerts> {
     }
     let mut out: Alerts = vec![];
     for l in lines {
-        let v: Vec<String> = l.trim_end_matches('=').split(',').map(|x| x.trim().to_string()).collect();
+        let v: Vec<String> = l
+            .trim_end_matches('=')
+            .split(',')
+            .map(|x| x.trim().to_string())
+            .collect();
         if v.len() < 10 || !alerts::is_gn(&v[1], &v[3]) {
             continue;
         }
@@ -105,7 +166,15 @@ pub fn fetch_alerts(ctx: &mut Ctx) -> Option<Alerts> {
         let i = match out.iter().position(|x| x.0 == key) {
             Some(i) => i,
             None => {
-                out.push((key, Alert { tm_fc: v[4].clone(), tm_ef: v[5].clone(), ed_tm: v[9].clone(), ..Default::default() }));
+                out.push((
+                    key,
+                    Alert {
+                        tm_fc: v[4].clone(),
+                        tm_ef: v[5].clone(),
+                        ed_tm: v[9].clone(),
+                        ..Default::default()
+                    },
+                ));
                 out.len() - 1
             }
         };
@@ -122,21 +191,43 @@ pub fn alert_time(raw: &str) -> String {
         return String::new();
     }
     let n = |a: usize, b: usize| r.get(a..b).and_then(|x| x.parse::<u32>().ok());
-    let (Some(m), Some(d)) = (n(4, 6), n(6, 8)) else { return String::new() };
+    let (Some(m), Some(d)) = (n(4, 6), n(6, 8)) else {
+        return String::new();
+    };
     if r.len() >= 12 {
         let code = &r[8..12];
         let p = [
-            ("0259", "새벽(00~03시)"), ("0559", "새벽(03~06시)"), ("0859", "아침(06~09시)"), ("1159", "오전(09~12시)"),
-            ("1459", "낮(12~15시)"), ("1759", "늦은 오후(15~18시)"), ("2059", "저녁(18~21시)"), ("2359", "밤(21~24시)"),
-            ("1158", "오전(06~12시)"), ("1758", "오후(12~18시)"), ("0558", "새벽(00~06시)"), ("2358", "밤(18~24시)"), ("1458", "오후(12~18시)"),
+            ("0259", "새벽(00~03시)"),
+            ("0559", "새벽(03~06시)"),
+            ("0859", "아침(06~09시)"),
+            ("1159", "오전(09~12시)"),
+            ("1459", "낮(12~15시)"),
+            ("1759", "늦은 오후(15~18시)"),
+            ("2059", "저녁(18~21시)"),
+            ("2359", "밤(21~24시)"),
+            ("1158", "오전(06~12시)"),
+            ("1758", "오후(12~18시)"),
+            ("0558", "새벽(00~06시)"),
+            ("2358", "밤(18~24시)"),
+            ("1458", "오후(12~18시)"),
         ];
         if let Some((_, t)) = p.iter().find(|x| x.0 == code) {
             return format!("{m}/{d} {t}");
         }
     }
-    let Some(h) = n(8, 10) else { return String::new() };
-    let mi = if r.len() >= 12 { n(10, 12).unwrap_or(0) } else { 0 };
-    if mi == 0 { format!("{m}/{d} {h}시") } else { format!("{m}/{d} {h}:{mi:02}") }
+    let Some(h) = n(8, 10) else {
+        return String::new();
+    };
+    let mi = if r.len() >= 12 {
+        n(10, 12).unwrap_or(0)
+    } else {
+        0
+    };
+    if mi == 0 {
+        format!("{m}/{d} {h}시")
+    } else {
+        format!("{m}/{d} {h}:{mi:02}")
+    }
 }
 
 fn count_label(n_sigun: usize, n_places: usize, sea: bool, show_places: bool) -> String {
@@ -150,7 +241,9 @@ fn count_label(n_sigun: usize, n_places: usize, sea: bool, show_places: bool) ->
 }
 
 pub fn alert_text(al: &Option<Alerts>, show_places: bool) -> String {
-    let Some(al) = al else { return format!(" - ({ALERT_FAIL})") };
+    let Some(al) = al else {
+        return format!(" - ({ALERT_FAIL})");
+    };
     let key = |name: &str| -> (u8, usize, String) {
         if SEA.iter().any(|k| name.contains(k)) {
             return (2, 999, name.into());
@@ -167,8 +260,19 @@ pub fn alert_text(al: &Option<Alerts>, show_places: bool) -> String {
         if regs.is_empty() {
             continue;
         }
-        let ns = a.regions.iter().filter(|r| SIGUN.contains(&r.as_str())).count();
-        let mut line = format!(" - <{t}/{}> {}", count_label(ns, regs.len(), ns == 0, show_places), regs.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "));
+        let ns = a
+            .regions
+            .iter()
+            .filter(|r| SIGUN.contains(&r.as_str()))
+            .count();
+        let mut line = format!(
+            " - <{t}/{}> {}",
+            count_label(ns, regs.len(), ns == 0, show_places),
+            regs.iter()
+                .map(|s| s.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
         let (fc, ef) = (alert_time(&a.tm_fc), alert_time(&a.tm_ef));
         let mut parts = vec![];
         match (fc.is_empty(), ef.is_empty()) {
@@ -181,14 +285,21 @@ pub fn alert_text(al: &Option<Alerts>, show_places: bool) -> String {
         let ed = a.ed_tm.trim();
         if !ed.is_empty() {
             let f = alert_time(ed);
-            parts.push(format!("해제: {}", if f.is_empty() { ed.to_string() } else { f }));
+            parts.push(format!(
+                "해제: {}",
+                if f.is_empty() { ed.to_string() } else { f }
+            ));
         }
         if !parts.is_empty() {
             line += &format!(" ({})", parts.join(", "));
         }
         lines.push(line);
     }
-    if lines.is_empty() { " - 발효중인 특보 없음".into() } else { lines.join("\n") }
+    if lines.is_empty() {
+        " - 발효중인 특보 없음".into()
+    } else {
+        lines.join("\n")
+    }
 }
 
 /// '폭염중대경보' → ('폭염', '중대경보'), '호우주의' → ('호우', '주의보')
@@ -227,7 +338,12 @@ pub fn sort_alert_types(types: &[String]) -> Vec<String> {
     let mut v = types.to_vec();
     v.sort_by_key(|a| {
         let nm = parse_alert_type(a).0;
-        (best[&nm], WRN_ORDER.iter().position(|x| *x == nm).unwrap_or(999), nm, level_rank(a))
+        (
+            best[&nm],
+            WRN_ORDER.iter().position(|x| *x == nm).unwrap_or(999),
+            nm,
+            level_rank(a),
+        )
     });
     v
 }
@@ -239,16 +355,33 @@ fn xml_tag(xml: &str, tag: &str) -> Option<String> {
     let s = xml.find(&open)? + open.len();
     let e = xml[s..].find(&format!("</{tag}>"))? + s;
     let raw = &xml[s..e];
-    let raw = raw.strip_prefix("<![CDATA[").and_then(|r| r.strip_suffix("]]>")).unwrap_or(raw);
-    Some(raw.replace("\r\n", "\n").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&"))
+    let raw = raw
+        .strip_prefix("<![CDATA[")
+        .and_then(|r| r.strip_suffix("]]>"))
+        .unwrap_or(raw);
+    Some(
+        raw.replace("\r\n", "\n")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
+            .replace("&amp;", "&"),
+    )
 }
 
 /// (종합, 전망, 예상 강수/적설, 발표 tmFc) — get_weather_situation. 받기 실패면 None
 pub fn situation(ctx: &mut Ctx) -> Option<(String, String, String, String)> {
-    let url = format!("{API}/typ02/openApi/VilageFcstMsgService/getWthrSituation?pageNo=1&numOfRows=10&dataType=XML&stnId=159&authKey=");
+    let url = format!(
+        "{API}/typ02/openApi/VilageFcstMsgService/getWthrSituation?pageNo=1&numOfRows=10&dataType=XML&stnId=159&authKey="
+    );
     let xml = kma::get_text(ctx.fetch, &url)?;
-    let tmfc = xml_tag(&xml, "tmFc").map(|s| s.trim().to_string()).unwrap_or_default();
-    let Some(text) = xml_tag(&xml, "wfSv1").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) else {
+    let tmfc = xml_tag(&xml, "tmFc")
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
+    let Some(text) = xml_tag(&xml, "wfSv1")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+    else {
         return Some((String::new(), String::new(), String::new(), tmfc));
     };
     let (mut sum, mut fc, mut pr) = (String::new(), String::new(), String::new());
@@ -273,7 +406,14 @@ pub fn situation(ctx: &mut Ctx) -> Option<(String, String, String, String)> {
 
 /// 시군 기온(awsh TA, 모자라면 매분자료로 메움) — get_current_temperatures
 pub fn current_temps(ctx: &mut Ctx, tm: &str) -> HashMap<&'static str, f64> {
-    let of = |stn: &str| -> Vec<&'static str> { SIGUN.iter().zip(REP_STN).filter(|(_, s)| s.to_string() == stn).map(|(c, _)| *c).collect() };
+    let of = |stn: &str| -> Vec<&'static str> {
+        SIGUN
+            .iter()
+            .zip(REP_STN)
+            .filter(|(_, s)| s.to_string() == stn)
+            .map(|(c, _)| *c)
+            .collect()
+    };
     let mut out: HashMap<&'static str, f64> = HashMap::new();
     let url = format!("{API}/typ01/url/awsh.php?var=TA&tm={tm}&help=0&authKey=");
     let ok = match kma::get_text(ctx.fetch, &url) {
@@ -297,7 +437,8 @@ pub fn current_temps(ctx: &mut Ctx, tm: &str) -> HashMap<&'static str, f64> {
         None => false,
     };
     if !ok || out.len() < 18 {
-        let url = format!("{API}/typ01/cgi-bin/url/nph-aws2_min?tm2={tm}&stn=0&disp=0&help=0&authKey=");
+        let url =
+            format!("{API}/typ01/cgi-bin/url/nph-aws2_min?tm2={tm}&stn=0&disp=0&help=0&authKey=");
         if let Some(t) = kma::get_text(ctx.fetch, &url) {
             for l in t.lines() {
                 if l.trim().is_empty() || l.starts_with('#') {
@@ -317,7 +458,12 @@ pub fn current_temps(ctx: &mut Ctx, tm: &str) -> HashMap<&'static str, f64> {
     }
     // 그래도 빠진 대표지점 — 직전 정시 값으로(팝업 메모는 temps::backfill 이 남긴다). 통째로 못 받았으면 그대로
     if !out.is_empty() && out.len() < SIGUN.len() {
-        let missing: Vec<(&'static str, u32)> = SIGUN.iter().zip(REP_STN).filter(|(c, _)| !out.contains_key(**c)).map(|(c, s)| (*c, s)).collect();
+        let missing: Vec<(&'static str, u32)> = SIGUN
+            .iter()
+            .zip(REP_STN)
+            .filter(|(c, _)| !out.contains_key(**c))
+            .map(|(c, s)| (*c, s))
+            .collect();
         for s in jaenan_core::temps::backfill(ctx, tm, &missing) {
             if let Some((_, v)) = s.at {
                 out.insert(s.sigun, jaenan_core::rtable::round1(v));
@@ -329,7 +475,9 @@ pub fn current_temps(ctx: &mut Ctx, tm: &str) -> HashMap<&'static str, f64> {
 
 /// 시군 누적강수(기상청 AWS 대표지점) → 그 한 줄(get_precipitation + format_precipitation_text)
 pub fn precip_line(ctx: &mut Ctx, tm: &str, start: Option<&str>) -> String {
-    let Some((st, en)) = rain::period(tm, start) else { return "▶ 시군별 누적강수량(mm) — 기상청 AWS 대표지점 : 데이터 없음".into() };
+    let Some((st, en)) = rain::period(tm, start) else {
+        return "▶ 시군별 누적강수량(mm) — 기상청 AWS 대표지점 : 데이터 없음".into();
+    };
     let ps = rain::pieces(st, en);
     let mut got: HashMap<String, HashMap<String, Option<f64>>> = HashMap::new();
     for (t, _) in &ps {
@@ -337,21 +485,36 @@ pub fn precip_line(ctx: &mut Ctx, tm: &str, start: Option<&str>) -> String {
             continue;
         }
         let mut m = HashMap::new();
-        if let Some(txt) = kma::get_text(ctx.fetch, &format!("{API}/typ01/url/awsh.php?tm={t}&help=0&authKey=")) {
+        if let Some(txt) = kma::get_text(
+            ctx.fetch,
+            &format!("{API}/typ01/url/awsh.php?tm={t}&help=0&authKey="),
+        ) {
             for l in txt.trim().split('\n') {
                 if l.starts_with('#') || l.trim().is_empty() {
                     continue;
                 }
                 let p: Vec<&str> = l.split_whitespace().collect();
                 if p.len() >= 6 {
-                    m.insert(p[1].to_string(), p[5].parse::<f64>().ok().filter(|x| *x >= 0.0));
+                    m.insert(
+                        p[1].to_string(),
+                        p[5].parse::<f64>().ok().filter(|x| *x >= 0.0),
+                    );
                 }
             }
         }
         got.insert(t.clone(), m);
     }
-    let back = if en.month() != st.month() { format!("{}.{}.", en.month(), en.day()) } else { format!("{}.", en.day()) };
-    let tail = format!(" {}.{}. ~ {back} {:02}시", st.month(), st.day(), chrono::Timelike::hour(&en));
+    let back = if en.month() != st.month() {
+        format!("{}.{}.", en.month(), en.day())
+    } else {
+        format!("{}.", en.day())
+    };
+    let tail = format!(
+        " {}.{}. ~ {back} {:02}시",
+        st.month(),
+        st.day(),
+        chrono::Timelike::hour(&en)
+    );
     let parts: Vec<String> = SIGUN
         .iter()
         .zip(REP_STN)
@@ -363,21 +526,40 @@ pub fn precip_line(ctx: &mut Ctx, tm: &str, start: Option<&str>) -> String {
                     any = true;
                 }
             }
-            format!("{c} {}", if any { format!("{:.1}", f64::max(0.0, sum)) } else { "-".into() })
+            format!(
+                "{c} {}",
+                if any {
+                    format!("{:.1}", f64::max(0.0, sum))
+                } else {
+                    "-".into()
+                }
+            )
         })
         .collect();
-    format!("▶ 시군별 누적강수량(mm) — 기상청 AWS 대표지점{tail} : {}", parts.join(", "))
+    format!(
+        "▶ 시군별 누적강수량(mm) — 기상청 AWS 대표지점{tail} : {}",
+        parts.join(", ")
+    )
 }
 
 /// 단기예보(fct_afs_dl2) 오늘 → (예상최고, 강수확률 오전, 오후) — get_city_forecast_data
 pub fn city_forecast(ctx: &mut Ctx) -> [HashMap<&'static str, f64>; 3] {
     let mut out: [HashMap<&'static str, f64>; 3] = Default::default();
-    let Some(t) = kma::get_text(ctx.fetch, &format!("{API}/typ01/url/fct_afs_dl2.php?reg=&disp=0&help=0&authKey=")) else { return out };
+    let Some(t) = kma::get_text(
+        ctx.fetch,
+        &format!("{API}/typ01/url/fct_afs_dl2.php?reg=&disp=0&help=0&authKey="),
+    ) else {
+        return out;
+    };
     let lines: Vec<&str> = t.trim().split('\n').collect();
     if lines.len() < 3 {
         return out;
     }
-    let heads: Vec<&str> = lines[1].trim().trim_start_matches('#').split_whitespace().collect();
+    let heads: Vec<&str> = lines[1]
+        .trim()
+        .trim_start_matches('#')
+        .split_whitespace()
+        .collect();
     let today = ctx.now.format("%Y%m%d").to_string();
     let re = regex::Regex::new(r#""[^"]*"|\S+"#).unwrap();
     for l in &lines[2..] {
@@ -390,18 +572,31 @@ pub fn city_forecast(ctx: &mut Ctx) -> [HashMap<&'static str, f64>; 3] {
             continue;
         }
         let row: HashMap<&str, &str> = heads.iter().copied().zip(parts.iter().copied()).collect();
-        let Some(city) = jaenan_core::short::REGS.iter().find(|r| Some(&r.0) == row.get("REG_ID")).map(|r| r.1) else { continue };
+        let Some(city) = jaenan_core::short::REGS
+            .iter()
+            .find(|r| Some(&r.0) == row.get("REG_ID"))
+            .map(|r| r.1)
+        else {
+            continue;
+        };
         let ef = row.get("TM_EF").copied().unwrap_or("");
         if ef.len() < 10 || ef[..8] != today {
             continue;
         }
         let h = &ef[8..10];
         if h == "12"
-            && let Some(ta) = row.get("TA").and_then(|x| x.parse::<f64>().ok()).filter(|x| (-50.0..=50.0).contains(x))
+            && let Some(ta) = row
+                .get("TA")
+                .and_then(|x| x.parse::<f64>().ok())
+                .filter(|x| (-50.0..=50.0).contains(x))
         {
             out[0].insert(city, ta);
         }
-        if let Some(st) = row.get("ST").and_then(|x| x.parse::<f64>().ok()).filter(|x| (0.0..=100.0).contains(x)) {
+        if let Some(st) = row
+            .get("ST")
+            .and_then(|x| x.parse::<f64>().ok())
+            .filter(|x| (0.0..=100.0).contains(x))
+        {
             if h == "00" {
                 out[1].insert(city, st);
             } else if h == "12" {
@@ -413,17 +608,37 @@ pub fn city_forecast(ctx: &mut Ctx) -> [HashMap<&'static str, f64>; 3] {
 }
 
 /// 카톡 글(BOM · CRLF 없이 — [`file_text`] 가 붙인다) · 그림
-pub fn make(ctx: &mut Ctx, _root: &std::path::Path, a: &KakaoArgs) -> Result<(String, Vec<u8>), String> {
+pub fn make(
+    ctx: &mut Ctx,
+    _root: &std::path::Path,
+    a: &KakaoArgs,
+) -> Result<(String, Vec<u8>), String> {
     let tm: String = ctx.tm.chars().take(12).collect();
-    let t = NaiveDateTime::parse_from_str(&format!("{:0<12}", tm), "%Y%m%d%H%M").map_err(|e| e.to_string())?;
+    let t = NaiveDateTime::parse_from_str(&format!("{:0<12}", tm), "%Y%m%d%H%M")
+        .map_err(|e| e.to_string())?;
     let temps = current_temps(ctx, &tm);
     let sit = situation(ctx);
     let al = fetch_alerts(ctx);
     let wd = WD[t.weekday().num_days_from_monday() as usize];
-    let mut lines = vec![format!("<{}. {}.({wd}) 기상상황 보고> ({:02}시00분 기준)", t.month(), t.day(), chrono::Timelike::hour(&t)), String::new(), "▶ 특보상황".into(), alert_text(&al, a.show_places), String::new()];
+    let mut lines = vec![
+        format!(
+            "<{}. {}.({wd}) 기상상황 보고> ({:02}시00분 기준)",
+            t.month(),
+            t.day(),
+            chrono::Timelike::hour(&t)
+        ),
+        String::new(),
+        "▶ 특보상황".into(),
+        alert_text(&al, a.show_places),
+        String::new(),
+    ];
     let (sum, fc, pr, tmfc) = sit.unwrap_or_default();
     let shown = alert_time(&tmfc);
-    lines.push(if shown.is_empty() { "▶ 기상 현황 및 전망".into() } else { format!("▶ 기상 현황 및 전망 ({shown} 발표)") });
+    lines.push(if shown.is_empty() {
+        "▶ 기상 현황 및 전망".into()
+    } else {
+        format!("▶ 기상 현황 및 전망 ({shown} 발표)")
+    });
     if !sum.is_empty() {
         lines.push(format!(" - 종합: 도내 {sum}"));
     } else {
@@ -431,11 +646,19 @@ pub fn make(ctx: &mut Ctx, _root: &std::path::Path, a: &KakaoArgs) -> Result<(St
         let r = if v.is_empty() {
             "(--~--)".to_string()
         } else {
-            format!("({:.1}~{:.1})", v.iter().cloned().fold(f64::INFINITY, f64::min), v.iter().cloned().fold(f64::NEG_INFINITY, f64::max))
+            format!(
+                "({:.1}~{:.1})",
+                v.iter().cloned().fold(f64::INFINITY, f64::min),
+                v.iter().cloned().fold(f64::NEG_INFINITY, f64::max)
+            )
         };
         lines.push(format!(" - 종합: 도내 대체로 맑음, 오늘 아침 기온{r}"));
     }
-    lines.push(if fc.is_empty() { " - 전망: 데이터 없음".into() } else { format!(" - 전망: {fc}") });
+    lines.push(if fc.is_empty() {
+        " - 전망: 데이터 없음".into()
+    } else {
+        format!(" - 전망: {fc}")
+    });
     if !pr.is_empty() {
         lines.push(pr);
     }
@@ -443,10 +666,14 @@ pub fn make(ctx: &mut Ctx, _root: &std::path::Path, a: &KakaoArgs) -> Result<(St
     let tt = if temps.is_empty() {
         "데이터 없음".to_string()
     } else {
-        SIGUN.iter().map(|c| match temps.get(c) {
-            Some(v) => format!("{c} {v:.1}"),
-            None => format!("{c} --"),
-        }).collect::<Vec<_>>().join(", ")
+        SIGUN
+            .iter()
+            .map(|c| match temps.get(c) {
+                Some(v) => format!("{c} {v:.1}"),
+                None => format!("{c} --"),
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
     };
     lines.push(format!("▶ 시군별 아침기온(°C) : {tt}"));
     if a.do_precip {
@@ -455,7 +682,14 @@ pub fn make(ctx: &mut Ctx, _root: &std::path::Path, a: &KakaoArgs) -> Result<(St
     }
     let report = lines.join("\n");
     let [maxt, am, pm] = city_forecast(ctx);
-    let png = figure(&Fig { temps: &temps, max_temps: &maxt, am: &am, pm: &pm, alerts: &al, t })?;
+    let png = figure(&Fig {
+        temps: &temps,
+        max_temps: &maxt,
+        am: &am,
+        pm: &pm,
+        alerts: &al,
+        t,
+    })?;
     Ok((report, png))
 }
 
@@ -475,7 +709,13 @@ pub struct Fonts {
 }
 impl Fonts {
     pub fn load() -> Option<Self> {
-        let try_load = |c: &[(&str, u32)]| c.iter().find_map(|(p, i)| std::fs::read(p).ok().and_then(|b| ab_glyph::FontVec::try_from_vec_and_index(b, *i).ok()));
+        let try_load = |c: &[(&str, u32)]| {
+            c.iter().find_map(|(p, i)| {
+                std::fs::read(p)
+                    .ok()
+                    .and_then(|b| ab_glyph::FontVec::try_from_vec_and_index(b, *i).ok())
+            })
+        };
         let regular = try_load(&[
             (r"C:\Windows\Fonts\malgun.ttf", 0),
             ("/System/Library/Fonts/AppleSDGothicNeo.ttc", 0),
@@ -488,7 +728,13 @@ impl Fonts {
             ("/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf", 0),
             ("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc", 0),
         ])
-        .or_else(|| try_load(&[(r"C:\Windows\Fonts\malgun.ttf", 0), ("/System/Library/Fonts/AppleSDGothicNeo.ttc", 0), ("/usr/share/fonts/truetype/nanum/NanumGothic.ttf", 0)]))?;
+        .or_else(|| {
+            try_load(&[
+                (r"C:\Windows\Fonts\malgun.ttf", 0),
+                ("/System/Library/Fonts/AppleSDGothicNeo.ttc", 0),
+                ("/usr/share/fonts/truetype/nanum/NanumGothic.ttf", 0),
+            ])
+        })?;
         Some(Self { regular, bold })
     }
 }
@@ -515,10 +761,15 @@ pub struct Canvas {
 }
 impl Canvas {
     pub fn new(w: u32, h: u32) -> Self {
-        Self { img: image::RgbImage::from_pixel(w, h, image::Rgb([255, 255, 255])), fonts: Fonts::load() }
+        Self {
+            img: image::RgbImage::from_pixel(w, h, image::Rgb([255, 255, 255])),
+            fonts: Fonts::load(),
+        }
     }
     fn font(&self, bold: bool) -> Option<&ab_glyph::FontVec> {
-        self.fonts.as_ref().map(|f| if bold { &f.bold } else { &f.regular })
+        self.fonts
+            .as_ref()
+            .map(|f| if bold { &f.bold } else { &f.regular })
     }
     fn scale(f: &ab_glyph::FontVec, ppem: f32) -> ab_glyph::PxScale {
         use ab_glyph::Font;
@@ -528,7 +779,9 @@ impl Canvas {
     /// 글 폭(px) — ppem = 글꼴 크기(px)
     pub fn width(&self, s: &str, ppem: f32, bold: bool) -> f32 {
         use ab_glyph::{Font, ScaleFont};
-        let Some(f) = self.font(bold) else { return s.chars().count() as f32 * ppem * 0.6 };
+        let Some(f) = self.font(bold) else {
+            return s.chars().count() as f32 * ppem * 0.6;
+        };
         let sf = f.as_scaled(Self::scale(f, ppem));
         let mut w = 0.0;
         let mut prev = None;
@@ -543,7 +796,12 @@ impl Canvas {
         w
     }
     pub fn blend(&mut self, x: i32, y: i32, c: [u8; 3], a: f32) {
-        if x < 0 || y < 0 || x as u32 >= self.img.width() || y as u32 >= self.img.height() || a <= 0.0 {
+        if x < 0
+            || y < 0
+            || x as u32 >= self.img.width()
+            || y as u32 >= self.img.height()
+            || a <= 0.0
+        {
             return;
         }
         let p = self.img.get_pixel_mut(x as u32, y as u32);
@@ -568,10 +826,22 @@ impl Canvas {
         }
     }
     #[allow(clippy::too_many_arguments)]
-    fn line_text(&mut self, s: &str, x: f32, y: f32, ppem: f32, bold: bool, c: [u8; 3], h: H, v: V) {
+    fn line_text(
+        &mut self,
+        s: &str,
+        x: f32,
+        y: f32,
+        ppem: f32,
+        bold: bool,
+        c: [u8; 3],
+        h: H,
+        v: V,
+    ) {
         use ab_glyph::{Font, ScaleFont};
         let w = self.width(s, ppem, bold);
-        let Some(fonts) = self.fonts.take() else { return };
+        let Some(fonts) = self.fonts.take() else {
+            return;
+        };
         {
             let f = if bold { &fonts.bold } else { &fonts.regular };
             let sc = Self::scale(f, ppem);
@@ -597,7 +867,9 @@ impl Canvas {
                 if let Some(o) = f.outline_glyph(g) {
                     let b = o.px_bounds();
                     let mut pts = vec![];
-                    o.draw(|gx, gy, a| pts.push((b.min.x as i32 + gx as i32, b.min.y as i32 + gy as i32, a)));
+                    o.draw(|gx, gy, a| {
+                        pts.push((b.min.x as i32 + gx as i32, b.min.y as i32 + gy as i32, a))
+                    });
                     for (gx, gy, a) in pts {
                         self.blend(gx, gy, c, a);
                     }
@@ -610,7 +882,12 @@ impl Canvas {
     }
     /// 칸 채우기(경계 포함, 소수는 반올림) · 알파
     pub fn fill(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, c: [u8; 3], a: f32) {
-        let (xa, xb, ya, yb) = (x0.min(x1).round() as i32, x0.max(x1).round() as i32, y0.min(y1).round() as i32, y0.max(y1).round() as i32);
+        let (xa, xb, ya, yb) = (
+            x0.min(x1).round() as i32,
+            x0.max(x1).round() as i32,
+            y0.min(y1).round() as i32,
+            y0.max(y1).round() as i32,
+        );
         for y in ya..yb {
             for x in xa..xb {
                 self.blend(x, y, c, a);
@@ -635,7 +912,9 @@ impl Canvas {
     }
     pub fn png(&self) -> Result<Vec<u8>, String> {
         let mut out = vec![];
-        self.img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).map_err(|e| e.to_string())?;
+        self.img
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .map_err(|e| e.to_string())?;
         Ok(out)
     }
 }
@@ -659,7 +938,11 @@ struct Fig<'a> {
 fn ticks(lo: f64, hi: f64) -> Vec<f64> {
     let r = (hi - lo).max(1e-9);
     let mag = 10f64.powf((r / 8.0).log10().floor());
-    let step = [1.0, 2.0, 2.5, 5.0, 10.0].iter().map(|m| m * mag).find(|s| r / s <= 8.0).unwrap_or(10.0 * mag);
+    let step = [1.0, 2.0, 2.5, 5.0, 10.0]
+        .iter()
+        .map(|m| m * mag)
+        .find(|s| r / s <= 8.0)
+        .unwrap_or(10.0 * mag);
     let mut v = vec![];
     let mut x = (lo / step).ceil() * step;
     while x <= hi + 1e-9 {
@@ -693,26 +976,49 @@ fn figure(f: &Fig) -> Result<Vec<u8>, String> {
                 } else if let Some((_, cs)) = BROAD.iter().find(|b| b.0 == r) {
                     cs.iter().for_each(|c| add(c, &mut by_city));
                 } else {
-                    for (k, b) in [("내륙", "경남내륙"), ("해안", "경남해안"), ("산지", "경남산지")] {
+                    for (k, b) in [
+                        ("내륙", "경남내륙"),
+                        ("해안", "경남해안"),
+                        ("산지", "경남산지"),
+                    ] {
                         if r.contains(k) {
-                            BROAD.iter().find(|x| x.0 == b).unwrap().1.iter().for_each(|c| add(c, &mut by_city));
+                            BROAD
+                                .iter()
+                                .find(|x| x.0 == b)
+                                .unwrap()
+                                .1
+                                .iter()
+                                .for_each(|c| add(c, &mut by_city));
                         }
                     }
                 }
             }
         }
     }
-    let all: Vec<String> = by_city.values().flatten().cloned().collect::<BTreeSet<_>>().into_iter().collect();
+    let all: Vec<String> = by_city
+        .values()
+        .flatten()
+        .cloned()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
     let types = sort_alert_types(&all);
     let na = types.len();
-    let alert_h = if na > 0 { f64::max(0.7, 0.4 * na as f64) } else { 0.5 };
+    let alert_h = if na > 0 {
+        f64::max(0.7, 0.4 * na as f64)
+    } else {
+        0.5
+    };
     let hr = [3.5, 0.7, alert_h, 1.2];
     let hp = (hr.iter().sum::<f64>() * 1.1 + 0.5) * DPI;
     // gridspec(top .94 · bottom .02 · hspace .05) → 축 높이 · 사이
     let total = 0.92 * hp;
     let cell = total / (4.0 + 0.05 * 3.0);
     let sep = 0.05 * cell;
-    let hs: Vec<f64> = hr.iter().map(|r| 4.0 * cell * r / hr.iter().sum::<f64>()).collect();
+    let hs: Vec<f64> = hr
+        .iter()
+        .map(|r| 4.0 * cell * r / hr.iter().sum::<f64>())
+        .collect();
     // 그림 위치: 기온 축 위 = 99px(제목 · 시군 이름 몫), 왼쪽은 가장 긴 왼쪽 이름표에 맞춰 잘린다
     let mut cv = Canvas::new(8, 8);
     let lab_w = |cv: &Canvas, s: &str| cv.width(s, pt(11.0), true) as f64;
@@ -731,7 +1037,10 @@ fn figure(f: &Fig) -> Result<Vec<u8>, String> {
     let bottom = tops[3] + hs[3];
     let w = (2241.0 - crop_left).round() as u32;
     let h = (bottom + 16.4).round() as u32;
-    cv = Canvas { img: image::RgbImage::from_pixel(w, h, image::Rgb([255, 255, 255])), fonts: cv.fonts.take() };
+    cv = Canvas {
+        img: image::RgbImage::from_pixel(w, h, image::Rgb([255, 255, 255])),
+        fonts: cv.fonts.take(),
+    };
     let (xl0, xl1) = (-0.425 - 0.1785, 17.425 + 0.1785);
     let xp = |x: f64| (ax_l + (x - xl0) * (ax_r - ax_l) / (xl1 - xl0)) as f32;
     let label_x = (ax_l - 0.01 * (ax_r - ax_l)) as f32;
@@ -746,7 +1055,10 @@ fn figure(f: &Fig) -> Result<Vec<u8>, String> {
         hi = hi.max(*v);
     }
     let r = hi - lo;
-    let (ylo, yhi) = (if lo < 0.0 { lo - 0.05 * r } else { 0.0 }, if hi > 0.0 { hi + 0.05 * r } else { 1.0 });
+    let (ylo, yhi) = (
+        if lo < 0.0 { lo - 0.05 * r } else { 0.0 },
+        if hi > 0.0 { hi + 0.05 * r } else { 1.0 },
+    );
     let yp = |y: f64| (t0 + h0 - (y - ylo) / (yhi - ylo) * h0) as f32;
     for tk in ticks(ylo, yhi) {
         let y = yp(tk);
@@ -754,8 +1066,21 @@ fn figure(f: &Fig) -> Result<Vec<u8>, String> {
             cv.hdash(ax_l as f32, ax_r as f32, y, [176, 176, 176], 0.3, 7.7, 3.3);
         }
         cv.fill(ax_l as f32 - 7.3, y - 0.8, ax_l as f32, y + 0.8, black, 1.0);
-        let s = if tk.fract() == 0.0 { format!("{}", tk as i64) } else { format!("{tk}") };
-        cv.text(&s, ax_l as f32 - 14.6, y, pt(10.0), false, black, H::Right, V::Center);
+        let s = if tk.fract() == 0.0 {
+            format!("{}", tk as i64)
+        } else {
+            format!("{tk}")
+        };
+        cv.text(
+            &s,
+            ax_l as f32 - 14.6,
+            y,
+            pt(10.0),
+            false,
+            black,
+            H::Right,
+            V::Center,
+        );
     }
     for (i, (c, v)) in SIGUN.iter().zip(&vals).enumerate() {
         let col = match v {
@@ -769,22 +1094,75 @@ fn figure(f: &Fig) -> Result<Vec<u8>, String> {
         };
         let x = i as f64;
         let (ya, yb) = (yp(0.0), yp(v.unwrap_or(0.0)));
-        cv.fill(xp(x - 0.425), ya.min(yb), xp(x + 0.425), ya.max(yb), hex(col), 1.0);
-        cv.frame(xp(x - 0.425), ya.min(yb), xp(x + 0.425), ya.max(yb), black, 1.0);
+        cv.fill(
+            xp(x - 0.425),
+            ya.min(yb),
+            xp(x + 0.425),
+            ya.max(yb),
+            hex(col),
+            1.0,
+        );
+        cv.frame(
+            xp(x - 0.425),
+            ya.min(yb),
+            xp(x + 0.425),
+            ya.max(yb),
+            black,
+            1.0,
+        );
         if let Some(t) = v {
-            let (y, va) = if *t >= 0.0 { (yp(t + 0.2), V::Bottom) } else { (yp(t - 0.2), V::Top) };
-            cv.text(&format!("{t:.1}°"), xp(x), y, pt(13.0), true, black, H::Center, va);
+            let (y, va) = if *t >= 0.0 {
+                (yp(t + 0.2), V::Bottom)
+            } else {
+                (yp(t - 0.2), V::Top)
+            };
+            cv.text(
+                &format!("{t:.1}°"),
+                xp(x),
+                y,
+                pt(13.0),
+                true,
+                black,
+                H::Center,
+                va,
+            );
         }
         // 위쪽 눈금 · 시군 이름
-        cv.fill(xp(x) - 0.8, t0 as f32 - 7.3, xp(x) + 0.8, t0 as f32, black, 1.0);
-        cv.text(c, xp(x), t0 as f32 - 14.6, pt(12.0), true, black, H::Center, V::Bottom);
+        cv.fill(
+            xp(x) - 0.8,
+            t0 as f32 - 7.3,
+            xp(x) + 0.8,
+            t0 as f32,
+            black,
+            1.0,
+        );
+        cv.text(
+            c,
+            xp(x),
+            t0 as f32 - 14.6,
+            pt(12.0),
+            true,
+            black,
+            H::Center,
+            V::Bottom,
+        );
     }
-    cv.frame(ax_l as f32, t0 as f32, ax_r as f32, (t0 + h0) as f32, black, 1.67);
+    cv.frame(
+        ax_l as f32,
+        t0 as f32,
+        ax_r as f32,
+        (t0 + h0) as f32,
+        black,
+        1.67,
+    );
     // '°C' 세로 이름표
     {
         let s = "°C";
         let sz = pt(12.0);
-        let mut tmp = Canvas { img: image::RgbImage::from_pixel(60, 40, image::Rgb([255, 255, 255])), fonts: cv.fonts.take() };
+        let mut tmp = Canvas {
+            img: image::RgbImage::from_pixel(60, 40, image::Rgb([255, 255, 255])),
+            fonts: cv.fonts.take(),
+        };
         tmp.text(s, 30.0, 20.0, sz, false, black, H::Center, V::Center);
         cv.fonts = tmp.fonts.take();
         let rot = image::imageops::rotate270(&tmp.img);
@@ -792,21 +1170,55 @@ fn figure(f: &Fig) -> Result<Vec<u8>, String> {
         image::imageops::replace(&mut cv.img, &rot, cx - 20, (t0 + h0 / 2.0) as i64 - 30);
     }
     let wd = WD[f.t.weekday().num_days_from_monday() as usize];
-    let title = format!("경남 기상현황  {}.{}.({wd}) {:02}시", f.t.month(), f.t.day(), chrono::Timelike::hour(&f.t));
-    cv.text(&title, ((ax_l + ax_r) / 2.0) as f32, 33.0, pt(18.0), true, black, H::Center, V::Center);
+    let title = format!(
+        "경남 기상현황  {}.{}.({wd}) {:02}시",
+        f.t.month(),
+        f.t.day(),
+        chrono::Timelike::hour(&f.t)
+    );
+    cv.text(
+        &title,
+        ((ax_l + ax_r) / 2.0) as f32,
+        33.0,
+        pt(18.0),
+        true,
+        black,
+        H::Center,
+        V::Center,
+    );
 
     // 2. 예상최고
     let (t1, h1) = (tops[1] as f32, hs[1] as f32);
-    cv.text("예상\n최고", label_x, t1 + h1 / 2.0, pt(11.0), true, black, H::Right, V::Center);
+    cv.text(
+        "예상\n최고",
+        label_x,
+        t1 + h1 / 2.0,
+        pt(11.0),
+        true,
+        black,
+        H::Right,
+        V::Center,
+    );
     let mv: Vec<f64> = f.max_temps.values().copied().collect();
-    let (mmin, mmax) = if mv.is_empty() { (0.0, 30.0) } else { (mv.iter().cloned().fold(f64::INFINITY, f64::min), mv.iter().cloned().fold(f64::NEG_INFINITY, f64::max)) };
+    let (mmin, mmax) = if mv.is_empty() {
+        (0.0, 30.0)
+    } else {
+        (
+            mv.iter().cloned().fold(f64::INFINITY, f64::min),
+            mv.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
+        )
+    };
     for (i, c) in SIGUN.iter().enumerate() {
         let x = i as f64;
         let mt = f.max_temps.get(c).copied();
         let bg = match mt {
             None => hex("#EEEEEE"),
             Some(t) => {
-                let ratio = if mmax == mmin { 0.5 } else { ((t - mmin) / (mmax - mmin)).clamp(0.0, 1.0) };
+                let ratio = if mmax == mmin {
+                    0.5
+                } else {
+                    ((t - mmin) / (mmax - mmin)).clamp(0.0, 1.0)
+                };
                 let g = ((1.0 - ratio * 0.85) * 255.0).round() as u8;
                 [255, g, g]
             }
@@ -814,8 +1226,26 @@ fn figure(f: &Fig) -> Result<Vec<u8>, String> {
         cv.fill(xp(x - 0.5), t1, xp(x + 0.5), t1 + h1, bg, 1.0);
         cv.frame(xp(x - 0.5), t1, xp(x + 0.5), t1 + h1, hex("#DDDDDD"), 0.6);
         match mt {
-            Some(t) => cv.text(&format!("{}°", t.trunc() as i64), xp(x), t1 + h1 / 2.0, pt(13.0), true, hex("#333333"), H::Center, V::Center),
-            None => cv.text("-", xp(x), t1 + h1 / 2.0, pt(13.0), false, hex("#808080"), H::Center, V::Center),
+            Some(t) => cv.text(
+                &format!("{}°", t.trunc() as i64),
+                xp(x),
+                t1 + h1 / 2.0,
+                pt(13.0),
+                true,
+                hex("#333333"),
+                H::Center,
+                V::Center,
+            ),
+            None => cv.text(
+                "-",
+                xp(x),
+                t1 + h1 / 2.0,
+                pt(13.0),
+                false,
+                hex("#808080"),
+                H::Center,
+                V::Center,
+            ),
         }
     }
 
@@ -827,12 +1257,42 @@ fn figure(f: &Fig) -> Result<Vec<u8>, String> {
             let (b, l) = parse_alert_type(at);
             let warn = l == "경보" || l == "중대경보";
             let severe = l == "중대경보";
-            let col = ALERT_COLORS.iter().find(|x| x.0 == b).map(|x| x.1).unwrap_or(hex("#888888"));
+            let col = ALERT_COLORS
+                .iter()
+                .find(|x| x.0 == b)
+                .map(|x| x.1)
+                .unwrap_or(hex("#888888"));
             let y = (na - 1 - k) as f64;
-            cv.text(&format!("{b}{l}"), label_x, row_y(y), pt(11.0), true, col, H::Right, V::Center);
-            let (edge, ew, alpha) = if severe { ([0, 0, 0], 5.2, 1.0) } else if warn { (hex("#333333"), 3.1, 0.95) } else { ([255, 255, 255], 0.6, 0.75) };
-            let mark = if severe { "!!!" } else if warn { "!!" } else { "!" };
-            let detail = f.alerts.as_ref().and_then(|al| al.iter().find(|x| &x.0 == at)).map(|x| x.1.detail.clone()).unwrap_or_default();
+            cv.text(
+                &format!("{b}{l}"),
+                label_x,
+                row_y(y),
+                pt(11.0),
+                true,
+                col,
+                H::Right,
+                V::Center,
+            );
+            let (edge, ew, alpha) = if severe {
+                ([0, 0, 0], 5.2, 1.0)
+            } else if warn {
+                (hex("#333333"), 3.1, 0.95)
+            } else {
+                ([255, 255, 255], 0.6, 0.75)
+            };
+            let mark = if severe {
+                "!!!"
+            } else if warn {
+                "!!"
+            } else {
+                "!"
+            };
+            let detail = f
+                .alerts
+                .as_ref()
+                .and_then(|al| al.iter().find(|x| &x.0 == at))
+                .map(|x| x.1.detail.clone())
+                .unwrap_or_default();
             for (i, c) in SIGUN.iter().enumerate() {
                 let xi = i as f64;
                 let (ya, yb) = (row_y(y + 0.4), row_y(y - 0.4));
@@ -843,38 +1303,129 @@ fn figure(f: &Fig) -> Result<Vec<u8>, String> {
                             let x0 = xi - 0.45 + k2 as f64 * seg;
                             cv.fill(xp(x0), ya, xp(x0 + seg * 0.94), yb, col, alpha as f32);
                             cv.frame(xp(x0), ya, xp(x0 + seg * 0.94), yb, edge, ew as f32);
-                            cv.text(lab, xp(x0 + seg / 2.0), row_y(y), pt(8.0), true, [255, 255, 255], H::Center, V::Center);
+                            cv.text(
+                                lab,
+                                xp(x0 + seg / 2.0),
+                                row_y(y),
+                                pt(8.0),
+                                true,
+                                [255, 255, 255],
+                                H::Center,
+                                V::Center,
+                            );
                         }
                     }
                 } else if by_city.get(c).is_some_and(|v| v.contains(at)) {
                     cv.fill(xp(xi - 0.45), ya, xp(xi + 0.45), yb, col, alpha as f32);
                     cv.frame(xp(xi - 0.45), ya, xp(xi + 0.45), yb, edge, ew as f32);
-                    cv.text(mark, xp(xi), row_y(y), pt(11.0), true, [255, 255, 255], H::Center, V::Center);
+                    cv.text(
+                        mark,
+                        xp(xi),
+                        row_y(y),
+                        pt(11.0),
+                        true,
+                        [255, 255, 255],
+                        H::Center,
+                        V::Center,
+                    );
                 }
             }
         }
     } else if f.alerts.is_none() {
-        cv.text(ALERT_FAIL, ((ax_l + ax_r) / 2.0) as f32, t2 + h2 / 2.0, pt(13.0), true, hex("#CC0000"), H::Center, V::Center);
+        cv.text(
+            ALERT_FAIL,
+            ((ax_l + ax_r) / 2.0) as f32,
+            t2 + h2 / 2.0,
+            pt(13.0),
+            true,
+            hex("#CC0000"),
+            H::Center,
+            V::Center,
+        );
     } else {
-        cv.text("발효중인 특보 없음", ((ax_l + ax_r) / 2.0) as f32, t2 + h2 / 2.0, pt(13.0), false, hex("#808080"), H::Center, V::Center);
+        cv.text(
+            "발효중인 특보 없음",
+            ((ax_l + ax_r) / 2.0) as f32,
+            t2 + h2 / 2.0,
+            pt(13.0),
+            false,
+            hex("#808080"),
+            H::Center,
+            V::Center,
+        );
     }
 
     // 4. 강수확률
     let (t3, h3) = (tops[3] as f32, hs[3] as f32);
-    cv.text("강수%", label_x, t3 + h3 * 0.25, pt(11.0), true, black, H::Right, V::Center);
-    cv.text("오전", label_x, t3 + h3 * 0.25, pt(9.0), true, hex("#555555"), H::Right, V::Center);
-    cv.text("오후", label_x, t3 + h3 * 0.75, pt(9.0), true, hex("#555555"), H::Right, V::Center);
+    cv.text(
+        "강수%",
+        label_x,
+        t3 + h3 * 0.25,
+        pt(11.0),
+        true,
+        black,
+        H::Right,
+        V::Center,
+    );
+    cv.text(
+        "오전",
+        label_x,
+        t3 + h3 * 0.25,
+        pt(9.0),
+        true,
+        hex("#555555"),
+        H::Right,
+        V::Center,
+    );
+    cv.text(
+        "오후",
+        label_x,
+        t3 + h3 * 0.75,
+        pt(9.0),
+        true,
+        hex("#555555"),
+        H::Right,
+        V::Center,
+    );
     for (row, data) in [(0usize, f.am), (1, f.pm)] {
-        let (ya, yb) = (t3 + h3 * row as f32 / 2.0, t3 + h3 * (row as f32 + 1.0) / 2.0);
+        let (ya, yb) = (
+            t3 + h3 * row as f32 / 2.0,
+            t3 + h3 * (row as f32 + 1.0) / 2.0,
+        );
         for (i, c) in SIGUN.iter().enumerate() {
             let x = i as f64;
             let p = data.get(c).copied();
             let hot = p.is_some_and(|v| v as i64 >= 50);
-            cv.fill(xp(x - 0.5), ya, xp(x + 0.5), yb, hex(if hot { "#DDEEFF" } else { "#F8F8F8" }), 1.0);
+            cv.fill(
+                xp(x - 0.5),
+                ya,
+                xp(x + 0.5),
+                yb,
+                hex(if hot { "#DDEEFF" } else { "#F8F8F8" }),
+                1.0,
+            );
             cv.frame(xp(x - 0.5), ya, xp(x + 0.5), yb, hex("#DDDDDD"), 0.6);
             match p {
-                Some(v) => cv.text(&format!("{}", v as i64), xp(x), (ya + yb) / 2.0, pt(13.0), true, hex(if hot { "#0066CC" } else { "#333333" }), H::Center, V::Center),
-                None => cv.text("-", xp(x), (ya + yb) / 2.0, pt(13.0), false, hex("#808080"), H::Center, V::Center),
+                Some(v) => cv.text(
+                    &format!("{}", v as i64),
+                    xp(x),
+                    (ya + yb) / 2.0,
+                    pt(13.0),
+                    true,
+                    hex(if hot { "#0066CC" } else { "#333333" }),
+                    H::Center,
+                    V::Center,
+                ),
+                None => cv.text(
+                    "-",
+                    xp(x),
+                    (ya + yb) / 2.0,
+                    pt(13.0),
+                    false,
+                    hex("#808080"),
+                    H::Center,
+                    V::Center,
+                ),
             }
         }
     }

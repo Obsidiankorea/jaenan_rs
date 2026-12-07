@@ -15,7 +15,11 @@ use std::path::Path;
 
 const WD: [&str; 7] = ["월", "화", "수", "목", "금", "토", "일"];
 /// 구역 — 들어선 것으로 보는 조건: 위도 이상 · 경도 이하
-pub const ZONES: [(&str, f64, f64); 3] = [("감시", 16.0, 141.5), ("경계", 25.0, 135.0), ("비상", 28.0, 132.0)];
+pub const ZONES: [(&str, f64, f64); 3] = [
+    ("감시", 16.0, 141.5),
+    ("경계", 25.0, 135.0),
+    ("비상", 28.0, 132.0),
+];
 
 fn wd(t: NaiveDateTime) -> &'static str {
     WD[t.weekday().num_days_from_monday() as usize]
@@ -24,10 +28,27 @@ fn wd(t: NaiveDateTime) -> &'static str {
 /// 16방위 → 한글
 pub fn dir_ko(d: &str) -> String {
     let m = [
-        ("N", "북"), ("NNE", "북북동"), ("NE", "북동"), ("ENE", "동북동"), ("E", "동"), ("ESE", "동남동"), ("SE", "남동"), ("SSE", "남남동"),
-        ("S", "남"), ("SSW", "남남서"), ("SW", "남서"), ("WSW", "서남서"), ("W", "서"), ("WNW", "서북서"), ("NW", "북서"), ("NNW", "북북서"),
+        ("N", "북"),
+        ("NNE", "북북동"),
+        ("NE", "북동"),
+        ("ENE", "동북동"),
+        ("E", "동"),
+        ("ESE", "동남동"),
+        ("SE", "남동"),
+        ("SSE", "남남동"),
+        ("S", "남"),
+        ("SSW", "남남서"),
+        ("SW", "남서"),
+        ("WSW", "서남서"),
+        ("W", "서"),
+        ("WNW", "서북서"),
+        ("NW", "북서"),
+        ("NNW", "북북서"),
     ];
-    m.iter().find(|x| x.0 == d).map(|x| x.1.to_string()).unwrap_or_else(|| d.to_string())
+    m.iter()
+        .find(|x| x.0 == d)
+        .map(|x| x.1.to_string())
+        .unwrap_or_else(|| d.to_string())
 }
 
 /// 태풍 목록 한 줄
@@ -46,7 +67,12 @@ pub struct Typhoon {
 fn get_lines(ctx: &mut Ctx, q: &str) -> Option<Vec<String>> {
     let url = format!("{}/typ01/url/{q}&authKey=", natural::API);
     let t = (0..3).find_map(|_| kma::get_text(ctx.fetch, &url))?;
-    Some(t.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')).map(String::from).collect())
+    Some(
+        t.lines()
+            .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+            .map(String::from)
+            .collect(),
+    )
 }
 
 /// 그 해 태풍 목록(typ_lst)
@@ -57,21 +83,42 @@ pub fn list(ctx: &mut Ctx, yy: i32) -> Vec<Typhoon> {
         if f.len() < 8 {
             continue;
         }
-        let rem = if f.len() > 8 { l.split_once(f[7]).map(|x| x.1.trim().to_string()).unwrap_or_default() } else { String::new() };
-        out.push(Typhoon { yy: f[0].parse().unwrap_or(0), typ: f[1].parse().unwrap_or(0), now: f[2] == "1", name: f[6].into(), en: f[7].into(), rem });
+        let rem = if f.len() > 8 {
+            l.split_once(f[7])
+                .map(|x| x.1.trim().to_string())
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
+        out.push(Typhoon {
+            yy: f[0].parse().unwrap_or(0),
+            typ: f[1].parse().unwrap_or(0),
+            now: f[2] == "1",
+            name: f[6].into(),
+            en: f[7].into(),
+            rem,
+        });
     }
     out
 }
 
 /// 보고서에 쓸 태풍 — typ 를 주면 그것(없으면 목록 전체에서), 진행 중인 것 가운데 마지막. 진행 중인 것이 없으면 Err(파이썬 태풍없음).
 /// any_state = 진행 여부를 보지 않고 typ 그대로(기준 시험 · 지난 태풍 재현 — 녹화 때 FORCE_TYP 와 같다)
-pub fn pick(ctx: &mut Ctx, t: NaiveDateTime, typ: Option<u32>, any_state: bool) -> Result<Typhoon, String> {
+pub fn pick(
+    ctx: &mut Ctx,
+    t: NaiveDateTime,
+    typ: Option<u32>,
+    any_state: bool,
+) -> Result<Typhoon, String> {
     let mut lst = list(ctx, t.year());
     if lst.is_empty() {
         lst = list(ctx, t.year() - 1);
     }
     if any_state && let Some(n) = typ {
-        return lst.into_iter().find(|x| x.typ == n).ok_or_else(|| format!("제{n}호 태풍이 목록에 없다"));
+        return lst
+            .into_iter()
+            .find(|x| x.typ == n)
+            .ok_or_else(|| format!("제{n}호 태풍이 목록에 없다"));
     }
     if let Some(n) = typ {
         let f: Vec<Typhoon> = lst.iter().filter(|x| x.typ == n).cloned().collect();
@@ -79,7 +126,10 @@ pub fn pick(ctx: &mut Ctx, t: NaiveDateTime, typ: Option<u32>, any_state: bool) 
             lst = f;
         }
     }
-    lst.into_iter().filter(|x| x.now).last().ok_or_else(|| "현재 태풍이 없어서 만들 수 없습니다".into())
+    lst.into_iter()
+        .filter(|x| x.now)
+        .last()
+        .ok_or_else(|| "현재 태풍이 없어서 만들 수 없습니다".into())
 }
 
 /// typ_data 한 줄
@@ -134,13 +184,40 @@ fn parse_row(l: &str) -> Option<Row> {
     if f.len() < 19 {
         return None;
     }
-    let tail = l.trim_end().trim_end_matches(',').split_whitespace().last().unwrap_or("");
+    let tail = l
+        .trim_end()
+        .trim_end_matches(',')
+        .split_whitespace()
+        .last()
+        .unwrap_or("");
     let mut tp = tail.split(',');
-    let (ed25, er25) = (tp.next().unwrap_or("").to_string(), tp.next().unwrap_or("").to_string());
+    let (ed25, er25) = (
+        tp.next().unwrap_or("").to_string(),
+        tp.next().unwrap_or("").to_string(),
+    );
     let s18 = split_n(l, 18);
-    let loc = s18.get(18).map(|x| x.rsplit_once(char::is_whitespace).map(|y| y.0).unwrap_or("").trim().to_string()).unwrap_or_default();
-    let n = |v: &str| if v == "-999" || v == "-999.0" { None } else { v.parse::<f64>().ok() };
-    let t = |v: &str| NaiveDateTime::parse_from_str(v, "%Y%m%d%H%M").ok().map(|x| x + Duration::hours(9));
+    let loc = s18
+        .get(18)
+        .map(|x| {
+            x.rsplit_once(char::is_whitespace)
+                .map(|y| y.0)
+                .unwrap_or("")
+                .trim()
+                .to_string()
+        })
+        .unwrap_or_default();
+    let n = |v: &str| {
+        if v == "-999" || v == "-999.0" {
+            None
+        } else {
+            v.parse::<f64>().ok()
+        }
+    };
+    let t = |v: &str| {
+        NaiveDateTime::parse_from_str(v, "%Y%m%d%H%M")
+            .ok()
+            .map(|x| x + Duration::hours(9))
+    };
     Some(Row {
         ft: f[0].parse().ok()?,
         seq: f[3].parse().ok()?,
@@ -166,7 +243,14 @@ fn parse_row(l: &str) -> Option<Row> {
 /// (지난 분석, 이번 발표 [현재 + 예측…], 하루 앞 발표 같은 꼴) — t(KST) 이전 마지막 발표
 pub fn data(ctx: &mut Ctx, ty: &Typhoon, t: NaiveDateTime) -> (Vec<Row>, Vec<Row>, Vec<Row>) {
     let (yy, typ) = (ty.yy, ty.typ);
-    let all: Vec<Row> = get_lines(ctx, &format!("typ_data.php?YY={yy}&typ={typ}&seq=&mode=0&disp=0&help=0")).unwrap_or_default().iter().filter_map(|l| parse_row(l)).collect();
+    let all: Vec<Row> = get_lines(
+        ctx,
+        &format!("typ_data.php?YY={yy}&typ={typ}&seq=&mode=0&disp=0&help=0"),
+    )
+    .unwrap_or_default()
+    .iter()
+    .filter_map(|l| parse_row(l))
+    .collect();
     let mut an: Vec<Row> = all.iter().filter(|r| r.an <= t).cloned().collect();
     if an.is_empty() {
         an = all;
@@ -175,9 +259,24 @@ pub fn data(ctx: &mut Ctx, ty: &Typhoon, t: NaiveDateTime) -> (Vec<Row>, Vec<Row
         return (vec![], vec![], vec![]);
     }
     let mut issue = |seq: i32| -> Vec<Row> {
-        let rows: Vec<Row> = get_lines(ctx, &format!("typ_data.php?YY={yy}&typ={typ}&seq={seq}&mode=1&disp=0&help=0")).unwrap_or_default().iter().filter_map(|l| parse_row(l)).collect();
-        let mut out: Vec<Row> = rows.iter().filter(|r| r.seq == seq && r.ft == 0).take(1).cloned().collect();
-        let mut fc: Vec<Row> = rows.into_iter().filter(|r| r.seq == seq && r.ft == 1).collect();
+        let rows: Vec<Row> = get_lines(
+            ctx,
+            &format!("typ_data.php?YY={yy}&typ={typ}&seq={seq}&mode=1&disp=0&help=0"),
+        )
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|l| parse_row(l))
+        .collect();
+        let mut out: Vec<Row> = rows
+            .iter()
+            .filter(|r| r.seq == seq && r.ft == 0)
+            .take(1)
+            .cloned()
+            .collect();
+        let mut fc: Vec<Row> = rows
+            .into_iter()
+            .filter(|r| r.seq == seq && r.ft == 1)
+            .collect();
         fc.sort_by_key(|r| r.tm);
         out.extend(fc);
         out
@@ -201,7 +300,8 @@ pub fn strength(ws: Option<f64>) -> String {
 fn radius(r: Option<f64>, ed: &str, er: Option<f64>) -> String {
     let Some(r) = r else { return String::new() };
     let mut s = format!("{r:.0}");
-    if !ed.is_empty() && ed != "-"
+    if !ed.is_empty()
+        && ed != "-"
         && let Some(e) = er.filter(|x| *x != 0.0)
     {
         s += &format!("[{} 약 {e:.0}]", dir_ko(ed));
@@ -221,18 +321,34 @@ pub fn table_values(rows: &[Row], n: usize, g: &mut BTreeMap<String, String>) {
         };
         let ws = nz(r.ws);
         let v = [
-            format!("{:02}일 {:02}시 {}", r.tm.day(), r.tm.hour(), if r.ft == 0 { "현재" } else { "예상" }),
+            format!(
+                "{:02}일 {:02}시 {}",
+                r.tm.day(),
+                r.tm.hour(),
+                if r.ft == 0 { "현재" } else { "예상" }
+            ),
             strength(r.ws),
             ws.map(|w| format!("{w:.0}")).unwrap_or_else(|| "-".into()),
-            ws.map(|w| format!("{:.0}", w * 3.6)).unwrap_or_else(|| "-".into()),
-            nz(r.ps).map(|w| format!("{w:.0}")).unwrap_or_else(|| "-".into()),
+            ws.map(|w| format!("{:.0}", w * 3.6))
+                .unwrap_or_else(|| "-".into()),
+            nz(r.ps)
+                .map(|w| format!("{w:.0}"))
+                .unwrap_or_else(|| "-".into()),
             format!("{:.1}", r.lat),
             format!("{:.1}", r.lon),
             dir_ko(&r.dir),
-            nz(r.sp).map(|w| format!("{w:.0}")).unwrap_or_else(|| "-".into()),
+            nz(r.sp)
+                .map(|w| format!("{w:.0}"))
+                .unwrap_or_else(|| "-".into()),
             radius(r.r15, &r.ed15, r.er15),
             radius(r.r25, &r.ed25, r.er25),
-            if r.ft == 0 { "-".into() } else { nz(r.rad).map(|w| format!("{w:.0}")).unwrap_or_else(|| "-".into()) },
+            if r.ft == 0 {
+                "-".into()
+            } else {
+                nz(r.rad)
+                    .map(|w| format!("{w:.0}"))
+                    .unwrap_or_else(|| "-".into())
+            },
         ];
         for (c, s) in v.into_iter().enumerate() {
             g.insert(format!("r{k}c{c}"), s);
@@ -248,7 +364,14 @@ pub fn time_text(t: NaiveDateTime) -> String {
 /// 발표 시각 글 — 분석 + 1시간(03시 분석 → 04시00분 발표)
 pub fn issue_text(r: &Row) -> String {
     let t = r.an + Duration::hours(1);
-    format!("{}.{}.({}) {:02}시{:02}분", t.month(), t.day(), wd(t), t.hour(), t.minute())
+    format!(
+        "{}.{}.({}) {:02}시{:02}분",
+        t.month(),
+        t.day(),
+        wd(t),
+        t.hour(),
+        t.minute()
+    )
 }
 
 /// 구역마다 (진입 시각, 지났나) — 지난 분석에서 처음 들어선 때, 아니면 예측 진로를 1시간씩 이어 처음 들어설 때
@@ -265,7 +388,12 @@ pub fn entries(an: &[Row], fc: &[Row]) -> Vec<(&'static str, Option<(NaiveDateTi
                 let n = 1.max((b.tm - a.tm).num_seconds() / 3600);
                 for i in 1..=n {
                     let f = i as f64 / n as f64;
-                    if inside(a.lat + (b.lat - a.lat) * f, a.lon + (b.lon - a.lon) * f, la, lo) {
+                    if inside(
+                        a.lat + (b.lat - a.lat) * f,
+                        a.lon + (b.lon - a.lon) * f,
+                        la,
+                        lo,
+                    ) {
                         return (name, Some((a.tm + Duration::hours(i), false)));
                     }
                 }
@@ -278,7 +406,11 @@ pub fn entries(an: &[Row], fc: &[Row]) -> Vec<(&'static str, Option<(NaiveDateTi
 pub fn entry_text(v: Option<(NaiveDateTime, bool)>) -> String {
     match v {
         None => "기상청 예상진로상 진입 없음".into(),
-        Some((t, past)) => format!("{} 경{}", time_text(t), if past { " 진입" } else { " 예상" }),
+        Some((t, past)) => format!(
+            "{} 경{}",
+            time_text(t),
+            if past { " 진입" } else { " 예상" }
+        ),
     }
 }
 
@@ -299,13 +431,19 @@ impl Lcc {
         let f: f64 = 1.0 / 298.257223563;
         let e = (2.0 * f - f * f).sqrt();
         let lat0 = 28f64.to_radians();
-        let mut s = Lcc { e, n: lat0.sin(), ff: 0.0, r0: 0.0 };
+        let mut s = Lcc {
+            e,
+            n: lat0.sin(),
+            ff: 0.0,
+            r0: 0.0,
+        };
         s.ff = (lat0.cos() / (1.0 - (e * lat0.sin()).powi(2)).sqrt()) / (s.n * s.t(lat0).powf(s.n));
         s.r0 = A * s.ff * s.t(lat0).powf(s.n);
         s
     }
     fn t(&self, p: f64) -> f64 {
-        (std::f64::consts::PI / 4.0 - p / 2.0).tan() / ((1.0 - self.e * p.sin()) / (1.0 + self.e * p.sin())).powf(self.e / 2.0)
+        (std::f64::consts::PI / 4.0 - p / 2.0).tan()
+            / ((1.0 - self.e * p.sin()) / (1.0 + self.e * p.sin())).powf(self.e / 2.0)
     }
     /// 위경도(도) → 바탕도 좌표(m)
     pub(crate) fn xy(&self, lon: f64, lat: f64) -> (f64, f64) {
@@ -318,7 +456,11 @@ impl Lcc {
 /// 파이썬 str(float) 꼴 — 정수면 '.0' 을 붙인다
 pub(crate) fn pyf(x: f64) -> String {
     let s = format!("{x}");
-    if s.contains('.') || s.contains('e') || s.contains("inf") || s.contains("NaN") { s } else { format!("{s}.0") }
+    if s.contains('.') || s.contains('e') || s.contains("inf") || s.contains("NaN") {
+        s
+    } else {
+        format!("{s}.0")
+    }
 }
 
 fn hex(s: &str) -> [u8; 3] {
@@ -368,7 +510,13 @@ impl Canvas {
         }
     }
     /// 선(굵기 px) — dash = (그을 길이, 띌 길이)
-    pub(crate) fn line(&mut self, pts: &[(f64, f64)], w: f64, c: [u8; 3], dash: Option<(f64, f64)>) {
+    pub(crate) fn line(
+        &mut self,
+        pts: &[(f64, f64)],
+        w: f64,
+        c: [u8; 3],
+        dash: Option<(f64, f64)>,
+    ) {
         let mut run = 0.0;
         for s in pts.windows(2) {
             let ((x0, y0), (x1, y1)) = (s[0], s[1]);
@@ -385,7 +533,9 @@ impl Canvas {
         }
     }
     pub(crate) fn polygon(&mut self, pts: &[(f64, f64)], fill: [u8; 3], a: f64) {
-        let (ymin, ymax) = pts.iter().fold((f64::MAX, f64::MIN), |m, p| (m.0.min(p.1), m.1.max(p.1)));
+        let (ymin, ymax) = pts
+            .iter()
+            .fold((f64::MAX, f64::MIN), |m, p| (m.0.min(p.1), m.1.max(p.1)));
         for y in ymin.floor() as i64..=ymax.ceil() as i64 {
             let yc = y as f64 + 0.5;
             let mut xs = vec![];
@@ -405,8 +555,21 @@ impl Canvas {
             }
         }
     }
-    pub(crate) fn rect(&mut self, x: f64, y: f64, w: f64, h: f64, fill: Option<[u8; 3]>, edge: Option<[u8; 3]>) {
-        let (x0, y0, x1, y1) = (x.round() as i64, y.round() as i64, (x + w).round() as i64, (y + h).round() as i64);
+    pub(crate) fn rect(
+        &mut self,
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+        fill: Option<[u8; 3]>,
+        edge: Option<[u8; 3]>,
+    ) {
+        let (x0, y0, x1, y1) = (
+            x.round() as i64,
+            y.round() as i64,
+            (x + w).round() as i64,
+            (y + h).round() as i64,
+        );
         for yy in y0..=y1 {
             for xx in x0..=x1 {
                 let e = xx == x0 || xx == x1 || yy == y0 || yy == y1;
@@ -423,7 +586,16 @@ impl Canvas {
         s.chars().map(|c| sf.h_advance(sf.glyph_id(c)) as f64).sum()
     }
     /// 글 — ha: 'l' · 'c' · 'r', va: 't' · 'c' · 'b'. 크기는 점(pt)
-    pub(crate) fn text(&mut self, s: &str, x: f64, y: f64, pt: f64, c: [u8; 3], ha: char, va: char) -> (f64, f64, f64, f64) {
+    pub(crate) fn text(
+        &mut self,
+        s: &str,
+        x: f64,
+        y: f64,
+        pt: f64,
+        c: [u8; 3],
+        ha: char,
+        va: char,
+    ) -> (f64, f64, f64, f64) {
         let px = pt * PT;
         let w = self.text_w(s, px);
         let cx = match ha {
@@ -449,8 +621,18 @@ impl Canvas {
                 self.disc(x, y, r, hex("#6B6B6B"), 1.0);
                 self.disc(x, y, r - 1.2 * PT, [255, 255, 255], 1.0);
                 let d = r * 0.6 * 0.7;
-                self.line(&[(x - d, y - d), (x + d, y + d)], 1.2 * PT, hex("#6B6B6B"), None);
-                self.line(&[(x - d, y + d), (x + d, y - d)], 1.2 * PT, hex("#6B6B6B"), None);
+                self.line(
+                    &[(x - d, y - d), (x + d, y + d)],
+                    1.2 * PT,
+                    hex("#6B6B6B"),
+                    None,
+                );
+                self.line(
+                    &[(x - d, y + d), (x + d, y - d)],
+                    1.2 * PT,
+                    hex("#6B6B6B"),
+                    None,
+                );
             }
             "L" => {
                 self.text("L", x, y, ms, hex("#C62828"), 'c', 'c');
@@ -465,7 +647,13 @@ impl Canvas {
 }
 
 /// 진로도 PNG — 지난 진로 · 예상 진로 · 70% 확률반경 · 감시/경계/비상구역 선 · 범례(server/typhoon.진로도와 같은 크기)
-pub fn track_map(ctx: &mut Ctx, ty: &Typhoon, an: &[Row], fc: &[Row], ratio: f64) -> Result<Vec<u8>, String> {
+pub fn track_map(
+    ctx: &mut Ctx,
+    ty: &Typhoon,
+    an: &[Row],
+    fc: &[Row],
+    ratio: f64,
+) -> Result<Vec<u8>, String> {
     let p = Lcc::new();
     let mut pts: Vec<(f64, f64)> = an.iter().chain(fc).map(|r| (r.lon, r.lat)).collect();
     pts.extend([(126.0, 38.5), (131.0, 34.0)]);
@@ -473,9 +661,18 @@ pub fn track_map(ctx: &mut Ctx, ty: &Typhoon, an: &[Row], fc: &[Row], ratio: f64
     let lo1 = pts.iter().map(|x| x.0).fold(f64::MIN, f64::max) + 4.0;
     let la0 = pts.iter().map(|x| x.1).fold(f64::MAX, f64::min) - 3.0;
     let la1 = pts.iter().map(|x| x.1).fold(f64::MIN, f64::max) + 3.0;
-    let corners: Vec<(f64, f64)> = [lo0, (lo0 + lo1) / 2.0, lo1].iter().flat_map(|lo| [la0, la1].map(|la| p.xy(*lo, la))).collect();
-    let (mut x0, mut x1) = (corners.iter().map(|c| c.0).fold(f64::MAX, f64::min), corners.iter().map(|c| c.0).fold(f64::MIN, f64::max));
-    let (mut y0, mut y1) = (corners.iter().map(|c| c.1).fold(f64::MAX, f64::min), corners.iter().map(|c| c.1).fold(f64::MIN, f64::max));
+    let corners: Vec<(f64, f64)> = [lo0, (lo0 + lo1) / 2.0, lo1]
+        .iter()
+        .flat_map(|lo| [la0, la1].map(|la| p.xy(*lo, la)))
+        .collect();
+    let (mut x0, mut x1) = (
+        corners.iter().map(|c| c.0).fold(f64::MAX, f64::min),
+        corners.iter().map(|c| c.0).fold(f64::MIN, f64::max),
+    );
+    let (mut y0, mut y1) = (
+        corners.iter().map(|c| c.1).fold(f64::MAX, f64::min),
+        corners.iter().map(|c| c.1).fold(f64::MIN, f64::max),
+    );
     if (x1 - x0) / (y1 - y0) < ratio {
         let d = ((y1 - y0) * ratio - (x1 - x0)) / 2.0;
         (x0, x1) = (x0 - d, x1 + d);
@@ -484,20 +681,38 @@ pub fn track_map(ctx: &mut Ctx, ty: &Typhoon, an: &[Row], fc: &[Row], ratio: f64
         (y0, y1) = (y0 - d, y1 + d);
     }
     let (w, h) = (1260u32, (8.4 / ratio * 150.0) as u32); // matplotlib Agg = int(figsize × dpi)
-    let mut cv = Canvas { img: image::RgbImage::from_pixel(w, h, image::Rgb(hex("#EAF4FB"))), font: climate::hangul_font() };
+    let mut cv = Canvas {
+        img: image::RgbImage::from_pixel(w, h, image::Rgb(hex("#EAF4FB"))),
+        font: climate::hangul_font(),
+    };
     let bw = 1400u32;
     let bh = jaenan_core::short::py_round(bw as f64 * (y1 - y0) / (x1 - x0));
-    let url = format!("{WMS}&WIDTH={bw}&HEIGHT={bh}&BBOX={},{},{},{}", pyf(x0), pyf(y0), pyf(x1), pyf(y1));
+    let url = format!(
+        "{WMS}&WIDTH={bw}&HEIGHT={bh}&BBOX={},{},{},{}",
+        pyf(x0),
+        pyf(y0),
+        pyf(x1),
+        pyf(y1)
+    );
     if let Ok(b) = ctx.fetch.get(&url)
         && let Ok(im) = image::load_from_memory(&b)
     {
-        cv.img = image::imageops::resize(&im.to_rgb8(), w, h, image::imageops::FilterType::Triangle);
+        cv.img =
+            image::imageops::resize(&im.to_rgb8(), w, h, image::imageops::FilterType::Triangle);
     }
     let to = |lon: f64, lat: f64| {
         let (x, y) = p.xy(lon, lat);
-        ((x - x0) / (x1 - x0) * w as f64, (y1 - y) / (y1 - y0) * h as f64)
+        (
+            (x - x0) / (x1 - x0) * w as f64,
+            (y1 - y) / (y1 - y0) * h as f64,
+        )
     };
-    let to_m = |x: f64, y: f64| ((x - x0) / (x1 - x0) * w as f64, (y1 - y) / (y1 - y0) * h as f64);
+    let to_m = |x: f64, y: f64| {
+        (
+            (x - x0) / (x1 - x0) * w as f64,
+            (y1 - y) / (y1 - y0) * h as f64,
+        )
+    };
     let gray = hex("#666666");
     for la in (0..70).step_by(10) {
         let (x, y) = p.xy(lo1 - 1.0, la as f64);
@@ -515,15 +730,26 @@ pub fn track_map(ctx: &mut Ctx, ty: &Typhoon, an: &[Row], fc: &[Row], ratio: f64
     }
     for (&(name, la, lo), c) in ZONES.iter().zip(["#1F4FD8", "#F07F17", "#D8261F"]) {
         let c = hex(c);
-        let v: Vec<(f64, f64)> = (0..=((75.0 - la) * 2.0) as i64).map(|i| to(lo, la + i as f64 * 0.5)).collect();
+        let v: Vec<(f64, f64)> = (0..=((75.0 - la) * 2.0) as i64)
+            .map(|i| to(lo, la + i as f64 * 0.5))
+            .collect();
         cv.line(&v, 2.2 * PT, c, None);
-        let hz: Vec<(f64, f64)> = (0..=((lo - 90.0) * 2.0) as i64).map(|i| to(lo - i as f64 * 0.5, la)).collect();
+        let hz: Vec<(f64, f64)> = (0..=((lo - 90.0) * 2.0) as i64)
+            .map(|i| to(lo - i as f64 * 0.5, la))
+            .collect();
         cv.line(&hz, 2.2 * PT, c, None);
         let (px, py) = to(lo - 0.3, la + 0.5);
         let label = format!("{name}구역");
         let tw = cv.text_w(&label, 8.0 * PT);
         let pad = 0.15 * 8.0 * PT;
-        cv.rect(px - tw - pad, py - 8.0 * PT - pad, tw + 2.0 * pad, 8.0 * PT + 2.0 * pad, Some(c), None);
+        cv.rect(
+            px - tw - pad,
+            py - 8.0 * PT - pad,
+            tw + 2.0 * pad,
+            8.0 * PT + 2.0 * pad,
+            Some(c),
+            None,
+        );
         cv.text(&label, px, py, 8.0, [255, 255, 255], 'r', 'b');
     }
     if !an.is_empty() {
@@ -541,7 +767,12 @@ pub fn track_map(ctx: &mut Ctx, ty: &Typhoon, an: &[Row], fc: &[Row], ratio: f64
                 let dl = rad / 111.0;
                 let poly: Vec<(f64, f64)> = (0..48)
                     .map(|i| i as f64 * std::f64::consts::PI / 24.0)
-                    .map(|a| to(r.lon + dl / r.lat.to_radians().cos() * a.cos(), r.lat + dl * a.sin()))
+                    .map(|a| {
+                        to(
+                            r.lon + dl / r.lat.to_radians().cos() * a.cos(),
+                            r.lat + dl * a.sin(),
+                        )
+                    })
                     .collect();
                 cv.polygon(&poly, hex("#F4A6B8"), 0.45);
                 let mut ring = poly.clone();
@@ -550,12 +781,23 @@ pub fn track_map(ctx: &mut Ctx, ty: &Typhoon, an: &[Row], fc: &[Row], ratio: f64
             }
         }
         let v: Vec<(f64, f64)> = fc.iter().map(|r| to(r.lon, r.lat)).collect();
-        cv.line(&v, 1.4 * PT, hex("#D8261F"), Some((3.7 * 1.4 * PT, 1.6 * 1.4 * PT)));
+        cv.line(
+            &v,
+            1.4 * PT,
+            hex("#D8261F"),
+            Some((3.7 * 1.4 * PT, 1.6 * 1.4 * PT)),
+        );
         for r in fc {
             let (x, y) = to(r.lon, r.lat);
             cv.mark(x, y, &strength(r.ws), 9.0);
             if let Some(ws) = r.ws.filter(|x| *x != 0.0) {
-                let s = format!("{}.{}. {:02}시 강도{} {ws:.0}m/s", r.tm.month(), r.tm.day(), r.tm.hour(), strength(r.ws));
+                let s = format!(
+                    "{}.{}. {:02}시 강도{} {ws:.0}m/s",
+                    r.tm.month(),
+                    r.tm.day(),
+                    r.tm.hour(),
+                    strength(r.ws)
+                );
                 let (tx, ty) = (x + 7.0 * PT, y + 3.0 * PT);
                 let tw = cv.text_w(&s, 6.5 * PT);
                 for yy in (ty - 6.5 * PT * 0.8) as i64..=(ty + 6.5 * PT * 0.3) as i64 {
@@ -581,7 +823,14 @@ pub fn track_map(ctx: &mut Ctx, ty: &Typhoon, an: &[Row], fc: &[Row], ratio: f64
     let (fw, fh) = (w as f64, h as f64);
     let (lx0, ly0, dy) = (0.775, 0.985, 0.032);
     let n = items.len() as f64;
-    cv.rect((lx0 - 0.008) * fw, (1.0 - (ly0 + 0.008)) * fh, 0.225 * fw, (dy * n + 0.02) * fh, Some([255, 255, 255]), Some(hex("#999999")));
+    cv.rect(
+        (lx0 - 0.008) * fw,
+        (1.0 - (ly0 + 0.008)) * fh,
+        0.225 * fw,
+        (dy * n + 0.02) * fh,
+        Some([255, 255, 255]),
+        Some(hex("#999999")),
+    );
     for (i, (k, s)) in items.iter().enumerate() {
         let y = (1.0 - (ly0 - dy * (i as f64 + 0.5))) * fh;
         let x = (lx0 + 0.012) * fw;
@@ -590,19 +839,50 @@ pub fn track_map(ctx: &mut Ctx, ty: &Typhoon, an: &[Row], fc: &[Row], ratio: f64
                 cv.disc(x, y, 8.0 * PT / 2.0, hex("#E0607E"), 1.0);
                 cv.disc(x, y, 8.0 * PT / 2.0 - 1.0, hex("#F4A6B8"), 1.0);
             }
-            "구역" => cv.line(&[((lx0 + 0.002) * fw, y), ((lx0 + 0.022) * fw, y)], 2.0 * PT, hex("#1F4FD8"), None),
+            "구역" => cv.line(
+                &[((lx0 + 0.002) * fw, y), ((lx0 + 0.022) * fw, y)],
+                2.0 * PT,
+                hex("#1F4FD8"),
+                None,
+            ),
             _ => cv.mark(x, y, k, 8.0),
         }
         cv.text(s, (lx0 + 0.03) * fw, y, 7.0, [0, 0, 0], 'l', 'c');
     }
-    let t = fc.first().map(|r| r.an).or(an.last().map(|r| r.an)).unwrap_or(ctx.now);
-    let title = format!("제{}호 태풍 '{}' — {} 분석 · 기상청 자료", ty.typ, ty.name, time_text(t));
+    let t = fc
+        .first()
+        .map(|r| r.an)
+        .or(an.last().map(|r| r.an))
+        .unwrap_or(ctx.now);
+    let title = format!(
+        "제{}호 태풍 '{}' — {} 분석 · 기상청 자료",
+        ty.typ,
+        ty.name,
+        time_text(t)
+    );
     let tw = cv.text_w(&title, 9.0 * PT);
     let pad = 0.3 * 9.0 * PT;
-    cv.rect(0.01 * fw, 0.01 * fh, tw + 2.0 * pad, 9.0 * PT + 2.0 * pad, Some([255, 255, 255]), Some(hex("#999999")));
-    cv.text(&title, 0.01 * fw + pad, 0.01 * fh + pad, 9.0, [0, 0, 0], 'l', 't');
+    cv.rect(
+        0.01 * fw,
+        0.01 * fh,
+        tw + 2.0 * pad,
+        9.0 * PT + 2.0 * pad,
+        Some([255, 255, 255]),
+        Some(hex("#999999")),
+    );
+    cv.text(
+        &title,
+        0.01 * fw + pad,
+        0.01 * fh + pad,
+        9.0,
+        [0, 0, 0],
+        'l',
+        't',
+    );
     let mut out = vec![];
-    cv.img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    cv.img
+        .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+        .map_err(|e| e.to_string())?;
     Ok(out)
 }
 
@@ -626,7 +906,13 @@ struct Common {
 }
 
 /// 예상경로 · 회의 공통(_공통) — 머리 글 · 표 · 진로도(지금 · 하루 앞)
-fn common(ctx: &mut Ctx, a: &TyphoonArgs, rows: usize, height: f64, ratio: f64) -> Result<Common, String> {
+fn common(
+    ctx: &mut Ctx,
+    a: &TyphoonArgs,
+    rows: usize,
+    height: f64,
+    ratio: f64,
+) -> Result<Common, String> {
     let t = climate::base_time(ctx);
     let ty = pick(ctx, t, a.typ, a.any_state)?;
     let (an, fc, before) = data(ctx, &ty, t);
@@ -635,23 +921,68 @@ fn common(ctx: &mut Ctx, a: &TyphoonArgs, rows: usize, height: f64, ratio: f64) 
     }
     let (n, nm) = (ty.typ, ty.name.clone());
     let mut g = BTreeMap::new();
-    g.insert("기준".into(), format!("{}. {}. {}.({}) {}", t.year(), t.month(), t.day(), wd(t), t.format("%H:%M")));
-    g.insert("경로머리".into(), format!("제{n}호 태풍‘{nm}’예상경로 [{} 기상청 발표]", issue_text(&fc[0]).replace('시', ":").replace('분', "")));
-    g.insert("이름설명".into(), if ty.rem.is_empty() { format!("※ 제{n}호 태풍 ‘{nm}’({})", ty.en) } else { format!("※ {}", ty.rem) });
+    g.insert(
+        "기준".into(),
+        format!(
+            "{}. {}. {}.({}) {}",
+            t.year(),
+            t.month(),
+            t.day(),
+            wd(t),
+            t.format("%H:%M")
+        ),
+    );
+    g.insert(
+        "경로머리".into(),
+        format!(
+            "제{n}호 태풍‘{nm}’예상경로 [{} 기상청 발표]",
+            issue_text(&fc[0]).replace('시', ":").replace('분', "")
+        ),
+    );
+    g.insert(
+        "이름설명".into(),
+        if ty.rem.is_empty() {
+            format!("※ 제{n}호 태풍 ‘{nm}’({})", ty.en)
+        } else {
+            format!("※ {}", ty.rem)
+        },
+    );
     g.insert("비교제목".into(), format!("(제{n}호 태풍 '{nm}')"));
     g.insert("비교시각2".into(), issue_text(&fc[0]));
-    g.insert("비교시각1".into(), before.first().map(issue_text).unwrap_or_default());
+    g.insert(
+        "비교시각1".into(),
+        before.first().map(issue_text).unwrap_or_default(),
+    );
     table_values(&fc, rows, &mut g);
     let now_map = track_map(ctx, &ty, &an, &fc, ratio)?;
     let mut pics = vec![
-        Pic { field: "진로도".into(), png: now_map.clone(), fit: PicFit::Width(Some(height)) },
-        Pic { field: "한국2".into(), png: now_map, fit: PicFit::Width(Some(70.0)) },
+        Pic {
+            field: "진로도".into(),
+            png: now_map.clone(),
+            fit: PicFit::Width(Some(height)),
+        },
+        Pic {
+            field: "한국2".into(),
+            png: now_map,
+            fit: PicFit::Width(Some(70.0)),
+        },
     ];
     if let Some(b0) = before.first() {
         let past: Vec<Row> = an.iter().filter(|r| r.an <= b0.an).cloned().collect();
-        pics.push(Pic { field: "한국1".into(), png: track_map(ctx, &ty, &past, &before, 1.4)?, fit: PicFit::Width(Some(70.0)) });
+        pics.push(Pic {
+            field: "한국1".into(),
+            png: track_map(ctx, &ty, &past, &before, 1.4)?,
+            fit: PicFit::Width(Some(70.0)),
+        });
     }
-    Ok(Common { t, ty, an, fc, g, pics })
+    Ok(Common {
+        t,
+        ty,
+        an,
+        fc,
+        g,
+        pics,
+    })
 }
 
 pub fn route_title(ty: &Typhoon) -> String {
@@ -664,16 +995,36 @@ pub fn meeting_title(ty: &Typhoon) -> String {
 /// 태풍 예상경로보고 — 태풍 표(현재 + 예측 5줄) · 진로도(구역 선) · 이름 뜻 · 예상진로 비교(기상청 하루 앞 · 지금)
 pub fn route(ctx: &mut Ctx, env: &Env, a: &TyphoonArgs, out: &Path) -> Result<(), String> {
     let mut c = common(ctx, a, 6, 110.0, 1.49)?;
-    c.g.insert("제목".into(), a.title.clone().unwrap_or_else(|| route_title(&c.ty)));
-    climate::fill(env, "template/서버/풍수해/04_태풍예상경로보고.template", c.g, c.pics, vec![], out)
+    c.g.insert(
+        "제목".into(),
+        a.title.clone().unwrap_or_else(|| route_title(&c.ty)),
+    );
+    climate::fill(
+        env,
+        "template/서버/풍수해/04_태풍예상경로보고.template",
+        c.g,
+        c.pics,
+        vec![],
+        out,
+    )
 }
 
 /// 태풍 대비 상황판단회의 — 기상상황(통보문) · 태풍 표(현재 + 예측 7줄) · 진로도 · 구역 진입 시각 · 현재/향후 글 · 비교
 pub fn meeting(ctx: &mut Ctx, env: &Env, a: &TyphoonArgs, out: &Path) -> Result<(), String> {
     let c = common(ctx, a, 8, 100.0, 1.63)?; // 서식 진로도 칸 168×103mm
-    let Common { t, ty, an, fc, mut g, pics } = c;
+    let Common {
+        t,
+        ty,
+        an,
+        fc,
+        mut g,
+        pics,
+    } = c;
     let (n, nm) = (ty.typ, ty.name.clone());
-    g.insert("제목".into(), a.title.clone().unwrap_or_else(|| meeting_title(&ty)));
+    g.insert(
+        "제목".into(),
+        a.title.clone().unwrap_or_else(|| meeting_title(&ty)),
+    );
     let (_, days, precip, _) = climate::outlook_parts(ctx, t.date());
     let head = regex::Regex::new(r"^(\S+), (\d+일)$").unwrap();
     let (mut rich, mut drops) = (vec![], vec![]);
@@ -682,21 +1033,49 @@ pub fn meeting(ctx: &mut Ctx, env: &Env, a: &TyphoonArgs, out: &Path) -> Result<
             let h = head.replace(h, "$1($2)").to_string();
             let mut runs = vec![];
             if !h.is_empty() {
-                runs.push(Run { text: format!("{h} : "), bold: Some(true), ..Default::default() });
+                runs.push(Run {
+                    text: format!("{h} : "),
+                    bold: Some(true),
+                    ..Default::default()
+                });
             }
-            runs.push(Run { text: b.clone(), bold: Some(false), ..Default::default() });
+            runs.push(Run {
+                text: b.clone(),
+                bold: Some(false),
+                ..Default::default()
+            });
             rich.push((format!("전망{i}"), runs));
         } else {
             drops.push((format!("전망{i}"), 0, false));
         }
     }
-    g.insert("예상강수량".into(), precip.replacen("예상강수량", "예상강우량", 1));
+    g.insert(
+        "예상강수량".into(),
+        precip.replacen("예상강수량", "예상강우량", 1),
+    );
     let ent = entries(&an, &fc);
     for (k, v) in &ent {
         g.insert(format!("{k}진입"), entry_text(*v));
     }
-    g.insert("영향여부".into(), if ty.now { "기상청 정보 없음(유동적임)".into() } else { "종료된 태풍".into() });
-    g.insert("회의일시".into(), format!("'{}. {}. {}.({}) {}", t.year() % 100, t.month(), t.day(), wd(t), t.format("%H:%M")));
+    g.insert(
+        "영향여부".into(),
+        if ty.now {
+            "기상청 정보 없음(유동적임)".into()
+        } else {
+            "종료된 태풍".into()
+        },
+    );
+    g.insert(
+        "회의일시".into(),
+        format!(
+            "'{}. {}. {}.({}) {}",
+            t.year() % 100,
+            t.month(),
+            t.day(),
+            wd(t),
+            t.format("%H:%M")
+        ),
+    );
     let r0 = &fc[0];
     g.insert(
         "현재글".into(),
@@ -707,10 +1086,28 @@ pub fn meeting(ctx: &mut Ctx, env: &Env, a: &TyphoonArgs, out: &Path) -> Result<
             dir_ko(&r0.dir)
         ),
     );
-    let mut fut: Vec<String> =
-        ent.iter().filter_map(|(k, v)| v.map(|(tt, past)| format!("{} 경 {k}구역에 진입{}", time_text(tt), if past { "함" } else { "할 것으로 예상됨" }))).collect();
+    let mut fut: Vec<String> = ent
+        .iter()
+        .filter_map(|(k, v)| {
+            v.map(|(tt, past)| {
+                format!(
+                    "{} 경 {k}구역에 진입{}",
+                    time_text(tt),
+                    if past {
+                        "함"
+                    } else {
+                        "할 것으로 예상됨"
+                    }
+                )
+            })
+        })
+        .collect();
     let last = fc.last().unwrap();
-    fut.push(format!("{} 경 {}에 이를 것으로 예상됨", time_text(last.tm), last.loc));
+    fut.push(format!(
+        "{} 경 {}에 이를 것으로 예상됨",
+        time_text(last.tm),
+        last.loc
+    ));
     g.insert("향후글".into(), fut.join(", "));
     let name_line = g.get("이름설명").cloned().unwrap_or_default();
     climate::fill_with(
@@ -722,7 +1119,10 @@ pub fn meeting(ctx: &mut Ctx, env: &Env, a: &TyphoonArgs, out: &Path) -> Result<
         drops,
         |doc, _| {
             // 이름 뜻 줄은 누름틀을 못 심어(rhwp '원시 슬롯' 오류) 견본 글을 그대로 바꾼다
-            let _ = doc.replace_all("※ 제30호 태풍 참피(CHAMPI)는 라오스에서 제출한 이름으로 꽃의 한 종류임.", &name_line);
+            let _ = doc.replace_all(
+                "※ 제30호 태풍 참피(CHAMPI)는 라오스에서 제출한 이름으로 꽃의 한 종류임.",
+                &name_line,
+            );
         },
         out,
     )

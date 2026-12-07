@@ -12,9 +12,24 @@ use std::sync::LazyLock;
 
 /// 경남 18개 시군 단기예보 구역(kma_util.예보구역_시군)
 pub const REGS: [(&str, &str); 18] = [
-    ("11H20102", "양산"), ("11H20301", "창원"), ("11H20304", "김해"), ("11H20401", "통영"), ("11H20402", "사천"), ("11H20403", "거제"),
-    ("11H20404", "고성"), ("11H20405", "남해"), ("11H20501", "함양"), ("11H20502", "거창"), ("11H20503", "합천"), ("11H20601", "밀양"),
-    ("11H20602", "의령"), ("11H20603", "함안"), ("11H20604", "창녕"), ("11H20701", "진주"), ("11H20703", "하동"), ("11H20704", "산청"),
+    ("11H20102", "양산"),
+    ("11H20301", "창원"),
+    ("11H20304", "김해"),
+    ("11H20401", "통영"),
+    ("11H20402", "사천"),
+    ("11H20403", "거제"),
+    ("11H20404", "고성"),
+    ("11H20405", "남해"),
+    ("11H20501", "함양"),
+    ("11H20502", "거창"),
+    ("11H20503", "합천"),
+    ("11H20601", "밀양"),
+    ("11H20602", "의령"),
+    ("11H20603", "함안"),
+    ("11H20604", "창녕"),
+    ("11H20701", "진주"),
+    ("11H20703", "하동"),
+    ("11H20704", "산청"),
 ];
 const ISSUES: [u32; 3] = [5, 11, 17];
 static PART: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""[^"]*"|\S+"#).unwrap());
@@ -33,7 +48,11 @@ pub struct Row {
 /// 파이썬 round(x) — 반올림은 짝수 쪽(banker's)
 pub fn py_round(x: f64) -> i64 {
     let r = x.round();
-    if (x - x.trunc()).abs() == 0.5 { (2.0 * (x / 2.0).round()) as i64 } else { r as i64 }
+    if (x - x.trunc()).abs() == 0.5 {
+        (2.0 * (x / 2.0).round()) as i64
+    } else {
+        r as i64
+    }
 }
 
 /// 원문 → 경남 18개 시군 행(파이썬 get_short_term_*_data + filter_short_term_*_data)
@@ -46,7 +65,9 @@ pub fn parse(text: &str) -> Vec<Row> {
     let h = h.strip_prefix('#').unwrap_or(h).trim();
     let heads: Vec<&str> = h.split_whitespace().collect();
     let col = |n: &str| heads.iter().position(|x| *x == n);
-    let (Some(ireg), Some(ief)) = (col("REG_ID"), col("TM_EF")) else { return vec![] };
+    let (Some(ireg), Some(ief)) = (col("REG_ID"), col("TM_EF")) else {
+        return vec![];
+    };
     let (ita, ist, iwf) = (col("TA"), col("ST"), col("WF"));
     let mut out = vec![];
     for ln in &lines[2..] {
@@ -67,7 +88,9 @@ pub fn parse(text: &str) -> Vec<Row> {
             tm_ef: parts[ief].into(),
             ta: ita.and_then(|i| parts[i].parse::<f64>().ok()),
             st: ist.map(|i| parts[i].to_string()).unwrap_or_default(),
-            wf: iwf.map(|i| parts[i].trim_matches('"').replace(' ', "_")).unwrap_or_default(),
+            wf: iwf
+                .map(|i| parts[i].trim_matches('"').replace(' ', "_"))
+                .unwrap_or_default(),
         });
     }
     out
@@ -83,16 +106,28 @@ pub fn latest_issue(ctx: &mut Ctx) -> Option<String> {
         now.format("%Y%m%d")
     );
     let t = kma::get_text(ctx.fetch, &url)?;
-    t.lines().filter(|l| l.starts_with("11H20301")).filter_map(|l| l.split_whitespace().nth(1).map(String::from)).max()
+    t.lines()
+        .filter(|l| l.starts_with("11H20301"))
+        .filter_map(|l| l.split_whitespace().nth(1).map(String::from))
+        .max()
 }
 
 fn url_for(tf10: &str) -> String {
-    let tm = if tf10.is_empty() { String::new() } else { format!("&tmfc1={tf10}&tmfc2={tf10}") };
-    format!("{}/api/typ01/url/fct_afs_dl2.php?reg={tm}&disp=0&help=0&authKey=", kma::HOST)
+    let tm = if tf10.is_empty() {
+        String::new()
+    } else {
+        format!("&tmfc1={tf10}&tmfc2={tf10}")
+    };
+    format!(
+        "{}/api/typ01/url/fct_afs_dl2.php?reg={tm}&disp=0&help=0&authKey=",
+        kma::HOST
+    )
 }
 
 fn rows(ctx: &mut Ctx, url: &str) -> Vec<Row> {
-    kma::get_text(ctx.fetch, url).map(|t| parse(&t)).unwrap_or_default()
+    kma::get_text(ctx.fetch, url)
+        .map(|t| parse(&t))
+        .unwrap_or_default()
 }
 
 /// 보고서 기준일(시까지 — 파이썬 _기준일)
@@ -108,7 +143,12 @@ fn today_noon_from_earlier(ctx: &mut Ctx, issue: &str, today: &str) -> Vec<f64> 
             continue;
         }
         let rs = rows(ctx, &url_for(&tf));
-        let noon: Vec<f64> = rs.iter().filter(|r| r.tm_ef.get(..10) == Some(&format!("{today}12"))).filter_map(|r| r.ta).filter(|t| (-50.0..=50.0).contains(t)).collect();
+        let noon: Vec<f64> = rs
+            .iter()
+            .filter(|r| r.tm_ef.get(..10) == Some(&format!("{today}12")))
+            .filter_map(|r| r.ta)
+            .filter(|t| (-50.0..=50.0).contains(t))
+            .collect();
         if !noon.is_empty() {
             return noon;
         }
@@ -146,11 +186,22 @@ pub fn run(ctx: &mut Ctx) -> Short {
 
     // ── 기온 ──
     let all = rows(ctx, &url_for(&tf10));
-    let valid: Vec<&Row> = all.iter().filter(|r| r.ta.is_some_and(|t| (-50.0..=50.0).contains(&t))).collect();
+    let valid: Vec<&Row> = all
+        .iter()
+        .filter(|r| r.ta.is_some_and(|t| (-50.0..=50.0).contains(&t)))
+        .collect();
     if !valid.is_empty() {
         for d in 0..4 {
-            let day = (base + Duration::days(d as i64)).format("%Y%m%d").to_string();
-            let pick = |hh: &str| -> Vec<f64> { valid.iter().filter(|r| r.tm_ef.len() >= 10 && r.tm_ef[..8] == day && &r.tm_ef[8..10] == hh).map(|r| r.ta.unwrap()).collect() };
+            let day = (base + Duration::days(d as i64))
+                .format("%Y%m%d")
+                .to_string();
+            let pick = |hh: &str| -> Vec<f64> {
+                valid
+                    .iter()
+                    .filter(|r| r.tm_ef.len() >= 10 && r.tm_ef[..8] == day && &r.tm_ef[8..10] == hh)
+                    .map(|r| r.ta.unwrap())
+                    .collect()
+            };
             let morning = pick("00");
             let mut afternoon = pick("12");
             if d == 0 && afternoon.is_empty() {
@@ -189,15 +240,29 @@ pub fn run(ctx: &mut Ctx) -> Short {
                 None => order.push((w.to_string(), 1)),
             }
         }
-        (!order.is_empty()).then(|| order.iter().map(|(w, n)| format!("{w}{n}")).collect::<Vec<_>>().join(","))
+        (!order.is_empty()).then(|| {
+            order
+                .iter()
+                .map(|(w, n)| format!("{w}{n}"))
+                .collect::<Vec<_>>()
+                .join(",")
+        })
     };
     let st_avg = |rs: &[&Row]| -> Option<String> {
-        let v: Vec<f64> = rs.iter().filter(|r| !matches!(r.st.as_str(), "" | "nan" | "-99" | "None")).filter_map(|r| r.st.parse::<f64>().ok()).filter(|x| (0.0..=100.0).contains(x)).collect();
+        let v: Vec<f64> = rs
+            .iter()
+            .filter(|r| !matches!(r.st.as_str(), "" | "nan" | "-99" | "None"))
+            .filter_map(|r| r.st.parse::<f64>().ok())
+            .filter(|x| (0.0..=100.0).contains(x))
+            .collect();
         (!v.is_empty()).then(|| py_round(v.iter().sum::<f64>() / v.len() as f64).to_string())
     };
     for d in 1..4 {
         for (k, hh) in ["00", "12"].iter().enumerate() {
-            let key = format!("{}{hh}00", (base + Duration::days(d as i64)).format("%Y%m%d"));
+            let key = format!(
+                "{}{hh}00",
+                (base + Duration::days(d as i64)).format("%Y%m%d")
+            );
             let rs: Vec<&Row> = fc.iter().filter(|r| r.tm_ef == key).collect();
             if rs.is_empty() {
                 continue;
@@ -213,15 +278,29 @@ pub fn run(ctx: &mut Ctx) -> Short {
     // ── 그글피(+4) — 17시 단기예보는 그글피까지 나온다 ──
     let day4 = (base + Duration::days(4)).format("%Y%m%d").to_string();
     for (k, hh) in ["00", "12"].iter().enumerate() {
-        let rs: Vec<&Row> = fc.iter().filter(|r| r.tm_ef.get(..8) == Some(&day4) && r.tm_ef.get(8..10) == Some(*hh)).collect();
+        let rs: Vec<&Row> = fc
+            .iter()
+            .filter(|r| r.tm_ef.get(..8) == Some(&day4) && r.tm_ef.get(8..10) == Some(*hh))
+            .collect();
         if rs.is_empty() {
             continue;
         }
         s.plus4[k] = wf_summary(&rs);
         s.plus4[2 + k] = st_avg(&rs);
-        let ta: Vec<f64> = rs.iter().filter_map(|r| r.ta).filter(|t| (-50.0..=50.0).contains(t)).collect();
+        let ta: Vec<f64> = rs
+            .iter()
+            .filter_map(|r| r.ta)
+            .filter(|t| (-50.0..=50.0).contains(t))
+            .collect();
         if !ta.is_empty() {
-            s.plus4[4 + k] = Some(if k == 0 { ta.iter().cloned().fold(f64::INFINITY, f64::min) as i64 } else { ta.iter().cloned().fold(f64::NEG_INFINITY, f64::max) as i64 }.to_string());
+            s.plus4[4 + k] = Some(
+                if k == 0 {
+                    ta.iter().cloned().fold(f64::INFINITY, f64::min) as i64
+                } else {
+                    ta.iter().cloned().fold(f64::NEG_INFINITY, f64::max) as i64
+                }
+                .to_string(),
+            );
         }
     }
     s
@@ -230,11 +309,24 @@ pub fn run(ctx: &mut Ctx) -> Short {
 /// 단기예보 칸(파이썬 fill_text_fields 의 +Nc · ++Nc · +Ncc · 오전/오후최저최고 · +Ng · +Nw, N≤3)
 pub fn fill(s: &Short, v: &mut Values) {
     for (i, c) in s.c.iter().enumerate() {
-        let both = |a: &str, b: &str| if a != "none" && b != "none" { format!("{a}/{b}℃") } else { none() };
+        let both = |a: &str, b: &str| {
+            if a != "none" && b != "none" {
+                format!("{a}/{b}℃")
+            } else {
+                none()
+            }
+        };
         v.insert(format!("+{i}c"), both(&c[0], &c[2]));
         v.insert(format!("++{i}c"), both(&c[1], &c[3]));
         if i > 0 {
-            v.insert(format!("+{i}cc"), if c[0] != "none" && c[2] != "none" { format!("(기온 {} ~ {}℃,", c[0], c[2]) } else { none() });
+            v.insert(
+                format!("+{i}cc"),
+                if c[0] != "none" && c[2] != "none" {
+                    format!("(기온 {} ~ {}℃,", c[0], c[2])
+                } else {
+                    none()
+                },
+            );
             v.insert(format!("+{i}오전최저최고"), s.morning[i].clone());
         }
         v.insert(format!("+{i}오후최저최고"), s.afternoon[i].clone());

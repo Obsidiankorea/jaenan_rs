@@ -265,7 +265,11 @@ impl Doc {
     /// 본문 칸 하나를 줄마다 문단 하나씩으로(rhwp_pictures.mjs `paras` — 상황판단회의 Ⅱ장). 칸을 걷어 내고 첫 줄은 그 자리에,
     /// 다음 줄들은 문단을 갈라 새 문단에(칸 문단 모양을 물려받고, 칸 앞 글자를 똑같이 앞에 둔다)
     pub fn para_lines(&mut self, name: &str, lines: &[Vec<ParaRun>]) -> Result<()> {
-        let f = self.fields().into_iter().find(|f| f.name == name).ok_or(format!("칸 없음: {name}"))?;
+        let f = self
+            .fields()
+            .into_iter()
+            .find(|f| f.name == name)
+            .ok_or(format!("칸 없음: {name}"))?;
         if !f.location.cell_path().is_empty() {
             return Err(format!("{name}: 본문 칸이 아니다"));
         }
@@ -274,7 +278,13 @@ impl Doc {
         self.core.set_field_value_by_name(name, "").map_err(e)?;
         let lead = self.core.get_text_range_native(s, p, 0, a).map_err(e)?;
         let lead_fmt = if a > 0 {
-            let j: Value = serde_json::from_str(&self.core.get_char_properties_at_native(s, p, 0).map_err(e)?).map_err(e)?;
+            let j: Value = serde_json::from_str(
+                &self
+                    .core
+                    .get_char_properties_at_native(s, p, 0)
+                    .map_err(e)?,
+            )
+            .map_err(e)?;
             Some(json!({"spacings": j["spacings"]}).to_string())
         } else {
             None
@@ -283,11 +293,19 @@ impl Doc {
         for (i, runs) in lines.iter().enumerate() {
             if i > 0 {
                 let len = self.core.get_paragraph_length_native(s, p).map_err(e)?;
-                let r: Value = serde_json::from_str(&self.core.split_paragraph_native(s, p, len, None).map_err(e)?).map_err(e)?;
+                let r: Value = serde_json::from_str(
+                    &self
+                        .core
+                        .split_paragraph_native(s, p, len, None)
+                        .map_err(e)?,
+                )
+                .map_err(e)?;
                 p = r["paraIdx"].as_u64().ok_or("문단 가르기 결과가 없다")? as usize;
                 self.core.insert_text_native(s, p, 0, &lead).map_err(e)?;
                 if let Some(lf) = &lead_fmt {
-                    self.core.apply_char_format_native(s, p, 0, a, lf).map_err(e)?;
+                    self.core
+                        .apply_char_format_native(s, p, 0, a, lf)
+                        .map_err(e)?;
                 }
             }
             let text: String = runs.iter().map(|r| r.text.as_str()).collect();
@@ -303,7 +321,9 @@ impl Doc {
                     props["fontId"] = json!(self.core.find_or_create_font_id_native(font));
                 }
                 if n > 0 {
-                    self.core.apply_char_format_native(s, p, at, at + n, &props.to_string()).map_err(e)?;
+                    self.core
+                        .apply_char_format_native(s, p, at, at + n, &props.to_string())
+                        .map_err(e)?;
                 }
                 at += n;
             }
@@ -314,7 +334,9 @@ impl Doc {
     /// 본문 칸 문단과 그 앞 before 개 문단을 통째로 지운다(rhwp_pictures.mjs `drop` — 끈 묶음 · 쓸 줄이 없는 칸).
     /// host = 표 칸 안 누름틀이면 그 표가 든 본문 문단을. 지웠으면 true
     pub fn drop_paras(&mut self, name: &str, before: usize, host: bool) -> Result<bool> {
-        let Some(f) = self.fields().into_iter().find(|f| f.name == name) else { return Ok(false) };
+        let Some(f) = self.fields().into_iter().find(|f| f.name == name) else {
+            return Ok(false);
+        };
         if !f.location.cell_path().is_empty() && !host {
             return Ok(false);
         }
@@ -448,13 +470,39 @@ impl Doc {
     }
 
     /// 문단 `para` 의 `control` 번째 글상자 안에 그림(글자처럼) — rhwp_pictures.mjs `textboxes`(기상상황보고 날씨누리 지도)
-    pub fn picture_in_textbox(&mut self, para: usize, control: usize, png: &[u8], w_mm: f64, h_mm: f64) -> Result<()> {
+    pub fn picture_in_textbox(
+        &mut self,
+        para: usize,
+        control: usize,
+        png: &[u8],
+        w_mm: f64,
+        h_mm: f64,
+    ) -> Result<()> {
         let (pw, ph) = png_size(png)?;
         let path = [(control, 0usize, 0usize)];
-        let r = self.core.insert_picture_in_cell_native(0, para, 0, &path, png, mm(w_mm), mm(h_mm), pw, ph, "png", "map", None, None).map_err(e)?;
+        let r = self
+            .core
+            .insert_picture_in_cell_native(
+                0,
+                para,
+                0,
+                &path,
+                png,
+                mm(w_mm),
+                mm(h_mm),
+                pw,
+                ph,
+                "png",
+                "map",
+                None,
+                None,
+            )
+            .map_err(e)?;
         let ci = control_idx(&r)?;
         let pj = json!([{"controlIndex": control, "cellIndex": 0, "cellParaIndex": 0}]).to_string();
-        self.core.set_cell_picture_properties_by_path_native(0, para, &pj, ci, r#"{"treatAsChar":true}"#).map_err(e)?;
+        self.core
+            .set_cell_picture_properties_by_path_native(0, para, &pj, ci, r#"{"treatAsChar":true}"#)
+            .map_err(e)?;
         Ok(())
     }
 
@@ -500,9 +548,19 @@ impl Doc {
             .ok_or(format!("칸 없음: {r},{c}"))
     }
     /// 본문 누름틀 `field` 문단 바로 뒤에 새 표(CLI `insert-table --at-field` — 칸 정렬 가운데). widths = 열 비율(합 100)
-    pub fn insert_table_at_field(&mut self, field: &str, rows: u16, cols: u16, widths_pct: &[f64]) -> Result<TableAt> {
+    pub fn insert_table_at_field(
+        &mut self,
+        field: &str,
+        rows: u16,
+        cols: u16,
+        widths_pct: &[f64],
+    ) -> Result<TableAt> {
         use rhwp::document_core::{TableColumnWidths, TableCreationOptions};
-        let fs: Vec<Field> = self.fields().into_iter().filter(|f| f.name == field).collect();
+        let fs: Vec<Field> = self
+            .fields()
+            .into_iter()
+            .filter(|f| f.name == field)
+            .collect();
         if fs.len() != 1 || !fs[0].location.cell_path().is_empty() {
             return Err(format!("본문 누름틀이 하나가 아니다: {field}"));
         }
@@ -513,29 +571,66 @@ impl Doc {
             column_alignments: Some(vec![rhwp::model::style::Alignment::Center; cols as usize]),
             ..Default::default()
         };
-        let r: Value = serde_json::from_str(&self.core.create_table_with_options_native(s, p, 0, rows, cols, &opts).map_err(e)?).map_err(e)?;
-        let (Some(tp), Some(ci)) = (r["paraIdx"].as_u64(), r["controlIdx"].as_u64()) else { return Err("새 표 좌표가 없다".into()) };
-        Ok(TableAt { section: s, para: tp as usize, control: ci as usize, rows, cols })
+        let r: Value = serde_json::from_str(
+            &self
+                .core
+                .create_table_with_options_native(s, p, 0, rows, cols, &opts)
+                .map_err(e)?,
+        )
+        .map_err(e)?;
+        let (Some(tp), Some(ci)) = (r["paraIdx"].as_u64(), r["controlIdx"].as_u64()) else {
+            return Err("새 표 좌표가 없다".into());
+        };
+        Ok(TableAt {
+            section: s,
+            para: tp as usize,
+            control: ci as usize,
+            rows,
+            cols,
+        })
     }
     /// 칸 첫 문단 글자 [a, b) 에 글자 모양(rhwp_table.mjs `char` 의 start · end)
-    pub fn cell_char_range(&mut self, t: &TableAt, r: u16, c: u16, props: Value, a: usize, b: usize) -> Result<()> {
+    pub fn cell_char_range(
+        &mut self,
+        t: &TableAt,
+        r: u16,
+        c: u16,
+        props: Value,
+        a: usize,
+        b: usize,
+    ) -> Result<()> {
         let ci = self.cell_index(t, r, c)?;
         if b > a {
-            self.core.apply_char_format_in_cell_native(t.section, t.para, t.control, ci, 0, a, b, &props.to_string()).map_err(e)?;
+            self.core
+                .apply_char_format_in_cell_native(
+                    t.section,
+                    t.para,
+                    t.control,
+                    ci,
+                    0,
+                    a,
+                    b,
+                    &props.to_string(),
+                )
+                .map_err(e)?;
         }
         Ok(())
     }
     /// 칸 속성(높이 등 — set-cell-props JSON)
     pub fn cell_props(&mut self, t: &TableAt, r: u16, c: u16, props: Value) -> Result<()> {
         let ci = self.cell_index(t, r, c)?;
-        self.core.set_cell_properties_native(t.section, t.para, t.control, ci, &props.to_string()).map_err(e)?;
+        self.core
+            .set_cell_properties_native(t.section, t.para, t.control, ci, &props.to_string())
+            .map_err(e)?;
         Ok(())
     }
     // ── 서식 표 모양 고치기(긴급상황보고 — 서식에 그려 둔 표의 열 · 줄 수를 맞춘다) ──
 
     /// 맨 왼쪽 위 칸 글자로 표를 찾는다(rhwp_report._문서.표찾기)
     pub fn find_table(&self, head: &str) -> Option<TableAt> {
-        self.tables().into_iter().find(|t| self.cell_text(t, 0, 0) == head)
+        self.tables()
+            .into_iter()
+            .find(|t| self.cell_text(t, 0, 0) == head)
     }
     fn table_ref(&self, t: &TableAt) -> Result<&rhwp::model::table::Table> {
         match &self.core.document().sections[t.section].paragraphs[t.para].controls[t.control] {
@@ -552,22 +647,38 @@ impl Doc {
                 rows.entry(c.row).or_default().push(c.width as u32);
             }
         }
-        rows.values().find(|w| w.len() == tb.col_count as usize).map(|w| w.iter().sum()).ok_or_else(|| "폭을 잴 줄이 없다".into())
+        rows.values()
+            .find(|w| w.len() == tb.col_count as usize)
+            .map(|w| w.iter().sum())
+            .ok_or_else(|| "폭을 잴 줄이 없다".into())
     }
     pub fn delete_col(&mut self, t: &TableAt, c: u16) -> Result<()> {
-        self.core.delete_table_column_native(t.section, t.para, t.control, c).map_err(e)?;
+        self.core
+            .delete_table_column_native(t.section, t.para, t.control, c)
+            .map_err(e)?;
         Ok(())
     }
     pub fn insert_col(&mut self, t: &TableAt, c: u16, right: bool) -> Result<()> {
-        self.core.insert_table_column_native(t.section, t.para, t.control, c, right).map_err(e)?;
+        self.core
+            .insert_table_column_native(t.section, t.para, t.control, c, right)
+            .map_err(e)?;
         Ok(())
     }
     pub fn set_col_widths(&mut self, t: &TableAt, w: Vec<u32>) -> Result<()> {
-        self.core.set_table_column_widths_native(t.section, t.para, t.control, w).map_err(e)?;
+        self.core
+            .set_table_column_widths_native(t.section, t.para, t.control, w)
+            .map_err(e)?;
         Ok(())
     }
     /// 줄 [start, end) 를 n 번 복제해 before 앞에(모양이 그대로 — rhwp_report._줄늘리기)
-    pub fn repeat_rows(&mut self, t: &TableAt, start: u16, end: u16, before: u16, n: usize) -> Result<()> {
+    pub fn repeat_rows(
+        &mut self,
+        t: &TableAt,
+        start: u16,
+        end: u16,
+        before: u16,
+        n: usize,
+    ) -> Result<()> {
         if n == 0 {
             return Ok(());
         }
@@ -580,7 +691,9 @@ impl Doc {
         Ok(())
     }
     pub fn delete_table(&mut self, t: &TableAt) -> Result<()> {
-        self.core.delete_table_control_native(t.section, t.para, t.control).map_err(e)?;
+        self.core
+            .delete_table_control_native(t.section, t.para, t.control)
+            .map_err(e)?;
         Ok(())
     }
 

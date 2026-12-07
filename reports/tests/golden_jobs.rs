@@ -22,11 +22,17 @@ impl Fetch for Replay {
             self.missed.push(url.to_string());
             return Err("녹화에 없는 주소".into());
         };
-        let x = if q.len() > 1 { q.remove(0) } else { q[0].clone() };
+        let x = if q.len() > 1 {
+            q.remove(0)
+        } else {
+            q[0].clone()
+        };
         if x["status"].as_i64() != Some(200) {
             return Err(format!("HTTP {}", x["status"]));
         }
-        base64::engine::general_purpose::STANDARD.decode(x["body"].as_str().unwrap_or("")).map_err(|e| e.to_string())
+        base64::engine::general_purpose::STANDARD
+            .decode(x["body"].as_str().unwrap_or(""))
+            .map_err(|e| e.to_string())
     }
 }
 
@@ -36,31 +42,76 @@ fn root() -> PathBuf {
 
 fn load(name: &str) -> Value {
     let mut s = String::new();
-    flate2::read::GzDecoder::new(std::fs::File::open(root().join(format!("fixtures/jobs/{name}.json.gz"))).unwrap()).read_to_string(&mut s).unwrap();
+    flate2::read::GzDecoder::new(
+        std::fs::File::open(root().join(format!("fixtures/jobs/{name}.json.gz"))).unwrap(),
+    )
+    .read_to_string(&mut s)
+    .unwrap();
     serde_json::from_str(&s).unwrap()
 }
 
 /// 녹화 하나로 만들고 견준다 — make(ctx, env, out)
-fn check(name: &str, make: impl FnOnce(&mut Ctx, &climate::Env, &std::path::Path) -> Result<(), String>) {
+fn check(
+    name: &str,
+    make: impl FnOnce(&mut Ctx, &climate::Env, &std::path::Path) -> Result<(), String>,
+) {
     check_except(name, &[], &[], make)
 }
 
 /// Rust 판에만 있는 칸 · 표(첫 칸 글자)는 빼고 견준다 — 파이썬 서버판에 아직 없는 것(상황판단회의 2026-11-28 조위 · 산사태 · 회의 개최/결정)
-fn check_except(name: &str, rust_only: &[&str], rust_only_tables: &[&str], make: impl FnOnce(&mut Ctx, &climate::Env, &std::path::Path) -> Result<(), String>) {
+fn check_except(
+    name: &str,
+    rust_only: &[&str],
+    rust_only_tables: &[&str],
+    make: impl FnOnce(&mut Ctx, &climate::Env, &std::path::Path) -> Result<(), String>,
+) {
     let rec = load(name);
-    let mut f = Replay { http: rec["http"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_array().unwrap().clone())).collect(), missed: vec![] };
-    let now = chrono::NaiveDateTime::parse_from_str(rec["now"].as_str().unwrap(), "%Y-%m-%dT%H:%M:%S").unwrap();
-    let mut ctx = Ctx { tm: rec["tm"].as_str().unwrap().into(), now, kind: Kind::Weather, fetch: &mut f };
-    let env = climate::Env { root: root(), logo: Some(root().join("template/logos/도민과 함께 경남 대도약.png")) };
+    let mut f = Replay {
+        http: rec["http"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| (k.clone(), v.as_array().unwrap().clone()))
+            .collect(),
+        missed: vec![],
+    };
+    let now =
+        chrono::NaiveDateTime::parse_from_str(rec["now"].as_str().unwrap(), "%Y-%m-%dT%H:%M:%S")
+            .unwrap();
+    let mut ctx = Ctx {
+        tm: rec["tm"].as_str().unwrap().into(),
+        now,
+        kind: Kind::Weather,
+        fetch: &mut f,
+    };
+    let env = climate::Env {
+        root: root(),
+        logo: Some(root().join("template/logos/도민과 함께 경남 대도약.png")),
+    };
     let out = root().join(format!("target/jobs/{name}.rs.hwp"));
     std::fs::create_dir_all(out.parent().unwrap()).unwrap();
     make(&mut ctx, &env, &out).unwrap();
     println!("== {name}: 녹화에 없는 주소 {:?}", f.missed);
     let got = Doc::open_path(&out).unwrap().snapshot();
-    let want: Value = serde_json::from_slice(&std::fs::read(root().join(format!("golden/jobs/{name}.json"))).unwrap()).unwrap();
+    let want: Value = serde_json::from_slice(
+        &std::fs::read(root().join(format!("golden/jobs/{name}.json"))).unwrap(),
+    )
+    .unwrap();
     let keep = |v: &Value| !rust_only.contains(&v[0].as_str().unwrap_or(""));
-    let gf: Vec<Value> = got["fields"].as_array().unwrap().iter().filter(|v| keep(v)).cloned().collect();
-    let wf: Vec<Value> = want["fields"].as_array().unwrap().iter().filter(|v| keep(v)).cloned().collect();
+    let gf: Vec<Value> = got["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|v| keep(v))
+        .cloned()
+        .collect();
+    let wf: Vec<Value> = want["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|v| keep(v))
+        .cloned()
+        .collect();
     let (gf, wf) = (&gf, &wf);
     let mut bad = 0;
     for (i, w) in wf.iter().enumerate() {
@@ -75,76 +126,155 @@ fn check_except(name: &str, rust_only: &[&str], rust_only_tables: &[&str], make:
         println!("  ✗ 칸 수: 파이썬 {} · Rust {}", wf.len(), gf.len());
     }
     let head = |t: &Value| t[0][0].as_str().unwrap_or("").to_string();
-    let gt: Vec<Value> = got["tables"].as_array().unwrap().iter().filter(|t| !rust_only_tables.contains(&head(t).as_str())).cloned().collect();
+    let gt: Vec<Value> = got["tables"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| !rust_only_tables.contains(&head(t).as_str()))
+        .cloned()
+        .collect();
     let (gt, wt) = (&gt, want["tables"].as_array().unwrap());
     for (i, w) in wt.iter().enumerate() {
         if gt.get(i) != Some(w) {
             bad += 1;
-            println!("  ✗ 표 {i}: 파이썬 {w}\n         Rust {}", gt.get(i).cloned().unwrap_or(Value::Null));
+            println!(
+                "  ✗ 표 {i}: 파이썬 {w}\n         Rust {}",
+                gt.get(i).cloned().unwrap_or(Value::Null)
+            );
         }
     }
     if got["pictures"] != want["pictures"] {
         bad += 1;
-        println!("  ✗ 그림: 파이썬 {} · Rust {}", want["pictures"], got["pictures"]);
+        println!(
+            "  ✗ 그림: 파이썬 {} · Rust {}",
+            want["pictures"], got["pictures"]
+        );
     }
-    println!("  칸 {} · 표 {} · 그림 {} — 다른 곳 {bad}", wf.len(), wt.len(), want["pictures"].as_array().unwrap().len());
+    println!(
+        "  칸 {} · 표 {} · 그림 {} — 다른 곳 {bad}",
+        wf.len(),
+        wt.len(),
+        want["pictures"].as_array().unwrap().len()
+    );
     assert_eq!(bad, 0, "{name}: 파이썬 서버판과 다른 곳이 있다(위 ✗)");
 }
 
 #[test]
 fn cold() {
-    check("cold_202611261700", |ctx, env, out| climate::cold(ctx, env, &climate::ColdArgs::default(), out));
+    check("cold_202611261700", |ctx, env, out| {
+        climate::cold(ctx, env, &climate::ColdArgs::default(), out)
+    });
 }
 
 #[test]
 fn snow() {
-    check("snow_202611261700", |ctx, env, out| climate::snow(ctx, env, &climate::TitleArgs::default(), out));
+    check("snow_202611261700", |ctx, env, out| {
+        climate::snow(ctx, env, &climate::TitleArgs::default(), out)
+    });
 }
 
 #[test]
 fn winter() {
-    check("winter_202611261700", |ctx, env, out| climate::winter(ctx, env, &climate::TitleArgs::default(), out));
+    check("winter_202611261700", |ctx, env, out| {
+        climate::winter(ctx, env, &climate::TitleArgs::default(), out)
+    });
 }
 
 #[test]
 fn winter5() {
-    check("winter5_202611261700", |ctx, env, out| climate::winter5(ctx, env, &climate::TitleArgs::default(), out));
+    check("winter5_202611261700", |ctx, env, out| {
+        climate::winter5(ctx, env, &climate::TitleArgs::default(), out)
+    });
 }
 
 #[test]
 fn outlook() {
-    check("outlook_202611261700", |ctx, env, out| climate::outlook(ctx, env, &climate::TitleArgs::default(), out));
+    check("outlook_202611261700", |ctx, env, out| {
+        climate::outlook(ctx, env, &climate::TitleArgs::default(), out)
+    });
 }
 
 #[test]
 fn rainfc() {
-    check("rainfc_202611261700", |ctx, env, out| climate::rainfc(ctx, env, &climate::RainFcArgs { title: None, start: None, end: None, view: Default::default() }, out));
+    check("rainfc_202611261700", |ctx, env, out| {
+        climate::rainfc(
+            ctx,
+            env,
+            &climate::RainFcArgs {
+                title: None,
+                start: None,
+                end: None,
+                view: Default::default(),
+            },
+            out,
+        )
+    });
 }
 
 #[test]
 fn typhoon() {
     use jaenan_reports::typhoon;
-    check("typhoon_202608011200", |ctx, env, out| typhoon::route(ctx, env, &typhoon::TyphoonArgs { title: None, typ: Some(13), any_state: true }, out));
+    check("typhoon_202608011200", |ctx, env, out| {
+        typhoon::route(
+            ctx,
+            env,
+            &typhoon::TyphoonArgs {
+                title: None,
+                typ: Some(13),
+                any_state: true,
+            },
+            out,
+        )
+    });
 }
 
 #[test]
 fn typhoon_meeting() {
     use jaenan_reports::typhoon;
-    check("typhoon_meeting_202608011200", |ctx, env, out| typhoon::meeting(ctx, env, &typhoon::TyphoonArgs { title: None, typ: Some(13), any_state: true }, out));
+    check("typhoon_meeting_202608011200", |ctx, env, out| {
+        typhoon::meeting(
+            ctx,
+            env,
+            &typhoon::TyphoonArgs {
+                title: None,
+                typ: Some(13),
+                any_state: true,
+            },
+            out,
+        )
+    });
 }
 
 #[test]
 fn report() {
-    check("report_202611261700", |ctx, env, out| jaenan_reports::emergency::report(ctx, env, &Default::default(), out));
+    check("report_202611261700", |ctx, env, out| {
+        jaenan_reports::emergency::report(ctx, env, &Default::default(), out)
+    });
 }
 
 #[test]
 fn nature() {
-    check("nature_202611261700", |ctx, env, out| jaenan_reports::nature::nature(ctx, env, &Default::default(), out));
+    check("nature_202611261700", |ctx, env, out| {
+        jaenan_reports::nature::nature(ctx, env, &Default::default(), out)
+    });
 }
 
 #[test]
 fn meeting() {
-    let a = jaenan_reports::nature::MeetingArgs { river_url: Some("http://172.17.0.1:8000/api/river".into()), ..Default::default() };
-    check_except("meeting_202611261700", &["산사태위험도", "산사태그림", "회의개최", "회의결정", "조위현황"], &["결정 항목", "지역"], |ctx, env, out| jaenan_reports::nature::meeting(ctx, env, &a, out));
+    let a = jaenan_reports::nature::MeetingArgs {
+        river_url: Some("http://172.17.0.1:8000/api/river".into()),
+        ..Default::default()
+    };
+    check_except(
+        "meeting_202611261700",
+        &[
+            "산사태위험도",
+            "산사태그림",
+            "회의개최",
+            "회의결정",
+            "조위현황",
+        ],
+        &["결정 항목", "지역"],
+        |ctx, env, out| jaenan_reports::nature::meeting(ctx, env, &a, out),
+    );
 }

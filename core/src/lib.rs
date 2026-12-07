@@ -14,8 +14,8 @@ pub mod kma;
 pub mod mid;
 pub mod natural;
 pub mod notice;
-pub mod parallel;
 pub mod obs;
+pub mod parallel;
 pub mod rain;
 pub mod rtable;
 pub mod short;
@@ -52,7 +52,10 @@ impl Kind {
     /// 서식에 그 칸 묶음이 없어 기상청을 부르지 않는가 — 파이썬 template_fields.skip(서식 필드 목록에서 정해진 값)
     pub fn skip(&self, group: &str) -> bool {
         match self {
-            Kind::Weather => matches!(group, "현재기온" | "파고" | "시간대별강수" | "다우지점" | "관측최저최고"),
+            Kind::Weather => matches!(
+                group,
+                "현재기온" | "파고" | "시간대별강수" | "다우지점" | "관측최저최고"
+            ),
             Kind::Daily => matches!(group, "오전오후최저최고" | "중기예보_장기" | "특보이미지"),
         }
     }
@@ -71,8 +74,13 @@ pub struct Ctx<'a> {
 pub type Values = BTreeMap<String, String>;
 
 /// 경남 18개 시군(관제 차례) · 대표 AWS 지점 — emergency/config.DISPLAY_ORDER · REP_STN
-pub const SIGUN: [&str; 18] = ["창원", "진주", "통영", "사천", "김해", "밀양", "거제", "양산", "의령", "함안", "창녕", "고성", "남해", "하동", "산청", "함양", "거창", "합천"];
-pub const REP_STN: [u32; 18] = [155, 192, 162, 917, 253, 288, 294, 257, 263, 920, 919, 918, 295, 932, 289, 264, 284, 285];
+pub const SIGUN: [&str; 18] = [
+    "창원", "진주", "통영", "사천", "김해", "밀양", "거제", "양산", "의령", "함안", "창녕", "고성",
+    "남해", "하동", "산청", "함양", "거창", "합천",
+];
+pub const REP_STN: [u32; 18] = [
+    155, 192, 162, 917, 253, 288, 294, 257, 263, 920, 919, 918, 295, 932, 289, 264, 284, 285,
+];
 
 /// 보고서 설정(main_prefs.json) 중 칸 값에 닿는 것 — 파이썬 launcher 가 kdp · wrg 전역에 넣던 것
 #[derive(Clone, Debug, Default)]
@@ -121,7 +129,12 @@ pub fn full(ctx: &mut Ctx, o: &Opts) -> Full {
     wave::fill(ctx, &mut v);
     // 관측으로 덮기(파이썬 차례: 오전은 create_weather_summary 안, 오후 · +0cc 는 단기기온 뒤)
     if !ctx.kind.skip("오전오후최저최고") {
-        v.insert("+0오전최저최고".into(), obs::min_max_at(ctx, "04").map(|(lo, hi)| format!("{lo}~{hi}℃")).unwrap_or_else(|| "none".into()));
+        v.insert(
+            "+0오전최저최고".into(),
+            obs::min_max_at(ctx, "04")
+                .map(|(lo, hi)| format!("{lo}~{hi}℃"))
+                .unwrap_or_else(|| "none".into()),
+        );
         if let Some(a) = obs::afternoon_obs(ctx) {
             v.insert("+0오후최저최고".into(), a);
         }
@@ -129,7 +142,10 @@ pub fn full(ctx: &mut Ctx, o: &Opts) -> Full {
     if !ctx.kind.skip("관측최저최고") {
         let c2 = &sh.c[0][2];
         let cc = match obs::min_max_at(ctx, "05") {
-            Some((lo, _)) if c2 != "none" => c2.parse::<f64>().map(|h| format!("(기온 {lo} ~ {}℃,", obs::round_half_up(h))).unwrap_or_else(|_| "none".into()),
+            Some((lo, _)) if c2 != "none" => c2
+                .parse::<f64>()
+                .map(|h| format!("(기온 {lo} ~ {}℃,", obs::round_half_up(h)))
+                .unwrap_or_else(|_| "none".into()),
             _ => "none".into(),
         };
         v.insert("+0cc".into(), cc);
@@ -148,10 +164,21 @@ pub fn full(ctx: &mut Ctx, o: &Opts) -> Full {
         }
     }
     let weekday = dates::weekday_idx(ctx);
-    Full { v, weather_raw, alert_lines, notice, weekday, temp_subs }
+    Full {
+        v,
+        weather_raw,
+        alert_lines,
+        notice,
+        weekday,
+        temp_subs,
+    }
 }
 
 /// 파이썬 str(float) 과 같은 글자 — 13.0 → "13.0", 14.7 → "14.7"
 pub fn py_float(f: f64) -> String {
-    if f.fract() == 0.0 && f.abs() < 1e16 { format!("{f:.1}") } else { format!("{f}") }
+    if f.fract() == 0.0 && f.abs() < 1e16 {
+        format!("{f:.1}")
+    } else {
+        format!("{f}")
+    }
 }

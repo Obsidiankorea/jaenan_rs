@@ -20,7 +20,12 @@ fn table(text: &str) -> Option<(Vec<String>, Vec<Vec<String>>)> {
         return None;
     }
     let h = lines[1].trim();
-    let heads: Vec<String> = h.strip_prefix('#').unwrap_or(h).split_whitespace().map(String::from).collect();
+    let heads: Vec<String> = h
+        .strip_prefix('#')
+        .unwrap_or(h)
+        .split_whitespace()
+        .map(String::from)
+        .collect();
     let iwf = heads.iter().position(|x| x == "WF");
     let mut rows = vec![];
     for ln in &lines[2..] {
@@ -44,18 +49,28 @@ fn table(text: &str) -> Option<(Vec<String>, Vec<Vec<String>>)> {
 /// 발표 범위 — 기준 전날 06시 ~ 기준일 18시. ⚠️ tmfc1 · tmfc2 없이 부르면 apihub-pub 가 머리줄만 준다(2026-11-27 행망 · 개발 PC 둘 다 확인).
 /// 파이썬 kma_data_processor._중기범위 와 같은 글(녹화 주소가 같아야 한다)
 pub fn tmfc_range(base: NaiveDate) -> String {
-    format!("&tmfc1={}06&tmfc2={}18", (base - chrono::Duration::days(1)).format("%Y%m%d"), base.format("%Y%m%d"))
+    format!(
+        "&tmfc1={}06&tmfc2={}18",
+        (base - chrono::Duration::days(1)).format("%Y%m%d"),
+        base.format("%Y%m%d")
+    )
 }
 
 /// 범위로 부르면 발표 여럿이 온다 — 가장 늦은 발표(TM_FC) 줄만
 fn latest_only(h: &[String], rows: Vec<Vec<String>>) -> Vec<Vec<String>> {
-    let Some(i) = h.iter().position(|x| x == "TM_FC") else { return rows };
-    let Some(last) = rows.iter().map(|r| r[i].clone()).max() else { return rows };
+    let Some(i) = h.iter().position(|x| x == "TM_FC") else {
+        return rows;
+    };
+    let Some(last) = rows.iter().map(|r| r[i].clone()).max() else {
+        return rows;
+    };
     rows.into_iter().filter(|r| r[i] == last).collect()
 }
 
 fn days_from(base: NaiveDate, tm_ef: &str) -> Option<i64> {
-    NaiveDate::parse_from_str(tm_ef.get(..8)?, "%Y%m%d").ok().map(|d| (d - base).num_days())
+    NaiveDate::parse_from_str(tm_ef.get(..8)?, "%Y%m%d")
+        .ok()
+        .map(|d| (d - base).num_days())
 }
 
 pub struct Mid {
@@ -68,10 +83,20 @@ pub struct Mid {
 }
 
 pub fn run(ctx: &mut Ctx) -> Mid {
-    let mut m = Mid { gw: BTreeMap::new(), c: BTreeMap::new(), from_short: vec![] };
-    let Some(base) = NaiveDate::parse_from_str(ctx.tm.get(..8).unwrap_or(""), "%Y%m%d").ok() else { return m };
+    let mut m = Mid {
+        gw: BTreeMap::new(),
+        c: BTreeMap::new(),
+        from_short: vec![],
+    };
+    let Some(base) = NaiveDate::parse_from_str(ctx.tm.get(..8).unwrap_or(""), "%Y%m%d").ok() else {
+        return m;
+    };
     // ── 강수확률 · 날씨 ──
-    let url = format!("{}/api/typ01/url/fct_afs_wl.php?reg=11H20000&disp=0&help=0{}&authKey=", kma::HOST, tmfc_range(base));
+    let url = format!(
+        "{}/api/typ01/url/fct_afs_wl.php?reg=11H20000&disp=0&help=0{}&authKey=",
+        kma::HOST,
+        tmfc_range(base)
+    );
     if let Some((h, rows)) = kma::get_text(ctx.fetch, &url).and_then(|t| table(&t)) {
         let rows = latest_only(&h, rows);
         let col = |n: &str| h.iter().position(|x| x == n);
@@ -83,9 +108,17 @@ pub fn run(ctx: &mut Ctx) -> Mid {
             }
             let Some(ief) = ief else { break };
             let tm = &r[ief];
-            let Some(n) = days_from(base, tm) else { continue };
+            let Some(n) = days_from(base, tm) else {
+                continue;
+            };
             let names: Vec<String> = if (4..=7).contains(&n) {
-                let halves: Vec<&str> = if imod.map(|i| r[i].as_str()) == Some("A01") { vec!["1", "2"] } else if tm.get(8..10) == Some("00") { vec!["1"] } else { vec!["2"] };
+                let halves: Vec<&str> = if imod.map(|i| r[i].as_str()) == Some("A01") {
+                    vec!["1", "2"]
+                } else if tm.get(8..10) == Some("00") {
+                    vec!["1"]
+                } else {
+                    vec!["2"]
+                };
                 halves.iter().map(|h| format!("+{n}{{k}}{h}")).collect()
             } else if (8..=10).contains(&n) {
                 vec![format!("+{n}{{k}}")]
@@ -93,7 +126,9 @@ pub fn run(ctx: &mut Ctx) -> Mid {
                 continue;
             };
             let rn = irn.map(|i| r[i].clone()).unwrap_or_default();
-            let wf = iwf.map(|i| r[i].trim_matches('"').trim().to_string()).unwrap_or_default();
+            let wf = iwf
+                .map(|i| r[i].trim_matches('"').trim().to_string())
+                .unwrap_or_default();
             for name in names {
                 if !rn.is_empty() && rn != "nan" && rn != "None" {
                     m.gw.insert(name.replace("{k}", "g"), rn.clone());
@@ -107,17 +142,35 @@ pub fn run(ctx: &mut Ctx) -> Mid {
     // ── 기온 — 4구역 합쳐 날마다 최저 중 가장 낮은 것 · 최고 중 가장 높은 것 ──
     let mut by_day: BTreeMap<String, (Vec<f64>, Vec<f64>)> = BTreeMap::new();
     for reg in ["11H20301", "11H20401", "11H20502", "11H20701"] {
-        let url = format!("{}/api/typ01/url/fct_afs_wc.php?disp=0&help=0&reg={reg}{}&authKey=", kma::HOST, tmfc_range(base));
-        let Some((h, rows)) = kma::get_text(ctx.fetch, &url).and_then(|t| table(&t)) else { continue };
+        let url = format!(
+            "{}/api/typ01/url/fct_afs_wc.php?disp=0&help=0&reg={reg}{}&authKey=",
+            kma::HOST,
+            tmfc_range(base)
+        );
+        let Some((h, rows)) = kma::get_text(ctx.fetch, &url).and_then(|t| table(&t)) else {
+            continue;
+        };
         let rows = latest_only(&h, rows);
         let col = |n: &str| h.iter().position(|x| x == n);
-        let (Some(ief), imin, imax) = (col("TM_EF"), col("MIN"), col("MAX")) else { continue };
+        let (Some(ief), imin, imax) = (col("TM_EF"), col("MIN"), col("MAX")) else {
+            continue;
+        };
         for r in rows {
             if r[ief].len() < 8 {
                 continue;
             }
             let e = by_day.entry(r[ief][..8].to_string()).or_default();
-            let num = |i: Option<usize>| i.and_then(|i| { let s = r[i].as_str(); if matches!(s, "" | "nan" | "-999" | "None") { None } else { s.parse::<f64>().ok() } }).filter(|v| *v > -50.0);
+            let num = |i: Option<usize>| {
+                i.and_then(|i| {
+                    let s = r[i].as_str();
+                    if matches!(s, "" | "nan" | "-999" | "None") {
+                        None
+                    } else {
+                        s.parse::<f64>().ok()
+                    }
+                })
+                .filter(|v| *v > -50.0)
+            };
             if let Some(v) = num(imin) {
                 e.0.push(v);
             }
@@ -127,12 +180,18 @@ pub fn run(ctx: &mut Ctx) -> Mid {
         }
     }
     for (day, (mins, maxs)) in by_day {
-        let Some(n) = days_from(base, &day) else { continue };
+        let Some(n) = days_from(base, &day) else {
+            continue;
+        };
         if !(4..=10).contains(&n) {
             continue;
         }
-        let lo = (!mins.is_empty()).then(|| (mins.iter().cloned().fold(f64::INFINITY, f64::min) as i64).to_string()).unwrap_or_else(|| "none".into());
-        let hi = (!maxs.is_empty()).then(|| (maxs.iter().cloned().fold(f64::NEG_INFINITY, f64::max) as i64).to_string()).unwrap_or_else(|| "none".into());
+        let lo = (!mins.is_empty())
+            .then(|| (mins.iter().cloned().fold(f64::INFINITY, f64::min) as i64).to_string())
+            .unwrap_or_else(|| "none".into());
+        let hi = (!maxs.is_empty())
+            .then(|| (maxs.iter().cloned().fold(f64::NEG_INFINITY, f64::max) as i64).to_string())
+            .unwrap_or_else(|| "none".into());
         m.c.insert(n, (lo, hi));
     }
     m
@@ -161,16 +220,30 @@ pub fn apply_plus4(m: &mut Mid, s: &short::Short) {
 pub fn fill(m: &Mid, v: &mut Values) {
     let none = || "none".to_string();
     for n in 4..=10 {
-        let halves: Vec<String> = if n <= 7 { vec!["1".into(), "2".into()] } else { vec![String::new()] };
+        let halves: Vec<String> = if n <= 7 {
+            vec!["1".into(), "2".into()]
+        } else {
+            vec![String::new()]
+        };
         for h in halves {
             let g = m.gw.get(&format!("+{n}g{h}")).cloned().unwrap_or_else(none);
-            v.insert(format!("+{n}g{h}"), if g == "none" { g } else { format!("{g}%") });
+            v.insert(
+                format!("+{n}g{h}"),
+                if g == "none" { g } else { format!("{g}%") },
+            );
             let wk = format!("+{n}w{h}");
             let w = m.gw.get(&wk).cloned().unwrap_or_else(none);
             let tail = w != "none" && wk.ends_with("w2") && !m.from_short.contains(&wk);
             v.insert(wk, if tail { format!("{w}1") } else { w });
         }
         let (lo, hi) = m.c.get(&n).cloned().unwrap_or_else(|| (none(), none()));
-        v.insert(format!("+{n}c"), if lo != "none" && hi != "none" { format!("{lo}/{hi}℃") } else { none() });
+        v.insert(
+            format!("+{n}c"),
+            if lo != "none" && hi != "none" {
+                format!("{lo}/{hi}℃")
+            } else {
+                none()
+            },
+        );
     }
 }

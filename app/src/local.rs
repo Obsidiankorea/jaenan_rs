@@ -20,29 +20,60 @@ pub fn nuri_maps() -> (Vec<Option<Vec<u8>>>, String) {
 
 /// 날씨누리에 직접 — 특보(종합) 조각 페이지에서 지금 그림 파일명을 알아내 받는다(nuri_images.py)
 async fn nuri_direct() -> Vec<Option<Vec<u8>>> {
-    let c = reqwest::Client::builder().timeout(Duration::from_secs(30)).user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64)").build().unwrap();
+    let c = reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+        .build()
+        .unwrap();
     {
-
-        let Ok(r) = c.get("https://www.weather.go.kr/w/wnuri-fct2021/weather/warning.do").send().await else { return vec![None, None] };
-        let Ok(html) = r.text().await else { return vec![None, None] };
+        let Ok(r) = c
+            .get("https://www.weather.go.kr/w/wnuri-fct2021/weather/warning.do")
+            .send()
+            .await
+        else {
+            return vec![None, None];
+        };
+        let Ok(html) = r.text().await else {
+            return vec![None, None];
+        };
         let img = regex::Regex::new(r#"<img[^>]+>"#).unwrap();
         let src = regex::Regex::new(r#"src="([^"]*wrn/img/[^"]+\.png)"#).unwrap();
         let (mut now, mut pre) = (None, None);
         for t in img.find_iter(&html) {
-            let Some(m) = src.captures(t.as_str()) else { continue };
-            let path = m[1].split(';').next().unwrap_or("").rsplit("/w/repositary/image/").next().unwrap_or("").trim_start_matches('/').to_string();
+            let Some(m) = src.captures(t.as_str()) else {
+                continue;
+            };
+            let path = m[1]
+                .split(';')
+                .next()
+                .unwrap_or("")
+                .rsplit("/w/repositary/image/")
+                .next()
+                .unwrap_or("")
+                .trim_start_matches('/')
+                .to_string();
             let name = path.rsplit('/').next().unwrap_or("");
             if !name.starts_with("KTKO50_") {
                 continue;
             }
-            if name.ends_with("b.png") { pre.get_or_insert(path) } else { now.get_or_insert(path) };
+            if name.ends_with("b.png") {
+                pre.get_or_insert(path)
+            } else {
+                now.get_or_insert(path)
+            };
         }
         let mut out = vec![];
         for p in [now, pre] {
             let mut got = None;
             if let Some(p) = p
-                && let Ok(r) = c.get(format!("https://www.weather.go.kr/w/repositary/image/{p}")).send().await
-                && r.headers().get("content-type").and_then(|v| v.to_str().ok()).is_some_and(|t| t.contains("image"))
+                && let Ok(r) = c
+                    .get(format!("https://www.weather.go.kr/w/repositary/image/{p}"))
+                    .send()
+                    .await
+                && r.headers()
+                    .get("content-type")
+                    .and_then(|v| v.to_str().ok())
+                    .is_some_and(|t| t.contains("image"))
             {
                 got = r.bytes().await.ok().map(|b| b.to_vec());
             }
@@ -53,19 +84,30 @@ async fn nuri_direct() -> Vec<Option<Vec<u8>>> {
 }
 
 fn logo() -> Option<PathBuf> {
-    let name = home::prefs().get("logo").and_then(|v| v.as_str()).map(String::from).filter(|s| !s.is_empty()).unwrap_or_else(|| "도민과 함께 경남 대도약".into());
+    let name = home::prefs()
+        .get("logo")
+        .and_then(|v| v.as_str())
+        .map(String::from)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "도민과 함께 경남 대도약".into());
     let root = home::root();
     [root.join("logos"), root.join("template").join("logos")]
         .into_iter()
         .map(|d| d.join(format!("{name}.png")))
         .find(|p| p.is_file())
-        .or_else(|| Some(root.join("template/logos/도민과 함께 경남 대도약.png")).filter(|p| p.is_file()))
+        .or_else(|| {
+            Some(root.join("template/logos/도민과 함께 경남 대도약.png")).filter(|p| p.is_file())
+        })
 }
 
 /// 기상상황보고 · 일일상황보고를 이 PC 에서 — 막히는 일(기상청 · 그림)이라 spawn_blocking 안에서 부른다. → (파일, 로그 줄)
 /// 사람이 꼭 봐야 할 메모(대신 채운 현재기온 등, `temps::take_notes`) → '📢 ' 줄(앱이 팝업으로)
 fn notes(log: &mut Vec<String>) {
-    log.extend(jaenan_core::temps::take_notes().into_iter().map(|n| format!("📢 {n}")));
+    log.extend(
+        jaenan_core::temps::take_notes()
+            .into_iter()
+            .map(|n| format!("📢 {n}")),
+    );
 }
 
 pub fn situation(kind: Kind, tm: &str) -> Result<(PathBuf, Vec<String>), String> {
@@ -73,12 +115,25 @@ pub fn situation(kind: Kind, tm: &str) -> Result<(PathBuf, Vec<String>), String>
     let root = home::root();
     let p = home::prefs();
     let (name, tpl, wicon_key, pre_key) = match kind {
-        Kind::Weather => ("기상상황보고", "template/서버/재난상황과/01_기상상황보고.template", "wicon_weather", "alert_pre_weather"),
-        Kind::Daily => ("일일상황보고", "template/서버/재난상황과/02_일일상황보고.template", "wicon_daily", "alert_pre_daily"),
+        Kind::Weather => (
+            "기상상황보고",
+            "template/서버/재난상황과/01_기상상황보고.template",
+            "wicon_weather",
+            "alert_pre_weather",
+        ),
+        Kind::Daily => (
+            "일일상황보고",
+            "template/서버/재난상황과/02_일일상황보고.template",
+            "wicon_daily",
+            "alert_pre_daily",
+        ),
     };
     let tm12: String = tm.chars().take(12).collect();
     let mut f = crate::kma::JobFetch::default();
-    let mut log = vec![format!("[이 PC] {name} — 자료 받는 곳: {}", crate::kma::mode().label())];
+    let mut log = vec![format!(
+        "[이 PC] {name} — 자료 받는 곳: {}",
+        crate::kma::mode().label()
+    )];
     let mut ko = crate::kma::opts();
     ko.alerts.pre = p.get(pre_key).and_then(|v| v.as_bool()).unwrap_or(false); // 보고서 옵션 '예비특보 포함'
     // 일일상황보고 — 강수량 · [다우지점] 출처(스방 선택). 스방은 기상청보다 먼저 받는다(그래야 강수량을 기상청에 물을지 안다)
@@ -86,12 +141,29 @@ pub fn situation(kind: Kind, tm: &str) -> Result<(PathBuf, Vec<String>), String>
     if let Some((_, plan)) = &daily {
         ko.rain = plan.rain.clone();
     }
-    let mut ctx = Ctx { tm: tm12.clone(), now: crate::sample::now(), kind, fetch: &mut f };
+    let mut ctx = Ctx {
+        tm: tm12.clone(),
+        now: crate::sample::now(),
+        kind,
+        fetch: &mut f,
+    };
     let t0 = std::time::Instant::now();
     let full = jaenan_core::full(&mut ctx, &ko);
     let daw = match &daily {
-        Some((_, crate::daily::Plan { daw: crate::daily::Daw::Picks(v), .. })) => v.clone(),
-        Some((o, crate::daily::Plan { daw: crate::daily::Daw::Kma, .. })) => jaenan_reports::daily_daw_kma(&mut ctx, &root, o.per, o.total),
+        Some((
+            _,
+            crate::daily::Plan {
+                daw: crate::daily::Daw::Picks(v),
+                ..
+            },
+        )) => v.clone(),
+        Some((
+            o,
+            crate::daily::Plan {
+                daw: crate::daily::Daw::Kma,
+                ..
+            },
+        )) => jaenan_reports::daily_daw_kma(&mut ctx, &root, o.per, o.total),
         _ => vec![],
     };
     let t_data = t0.elapsed().as_secs();
@@ -102,7 +174,11 @@ pub fn situation(kind: Kind, tm: &str) -> Result<(PathBuf, Vec<String>), String>
     } else {
         vec![]
     };
-    log.push(format!("[날씨누리] 특보 지도 {}/{}장", maps.iter().filter(|m| m.is_some()).count(), maps.len()));
+    log.push(format!(
+        "[날씨누리] 특보 지도 {}/{}장",
+        maps.iter().filter(|m| m.is_some()).count(),
+        maps.len()
+    ));
     let o = jaenan_reports::WeatherOpts {
         icons: p.get(wicon_key).and_then(|v| v.as_str()).unwrap_or("icon") != "text",
         icon_mm: p.get("wicon_mm").and_then(|v| v.as_f64()).unwrap_or(8.0),
@@ -113,10 +189,16 @@ pub fn situation(kind: Kind, tm: &str) -> Result<(PathBuf, Vec<String>), String>
     };
     let out_dir = home::out_dir();
     std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
-    let out = crate::api::unique(&out_dir, &format!("{name}_{}00.hwp", &tm12[..10.min(tm12.len())]));
+    let out = crate::api::unique(
+        &out_dir,
+        &format!("{name}_{}00.hwp", &tm12[..10.min(tm12.len())]),
+    );
     let made = jaenan_reports::situation(&ctx, &full, &jaenan_reports::tpl(&root, tpl), &out, &o);
     drop(ctx);
-    log.push(format!("[기상청] 자료 {t_data}초 · 부른 주소 {}개", f.calls));
+    log.push(format!(
+        "[기상청] 자료 {t_data}초 · 부른 주소 {}개",
+        f.calls
+    ));
     for x in f.summary() {
         log.push(format!("⚠️ 기상청 못 받음 — {x}"));
     }
@@ -125,13 +207,27 @@ pub fn situation(kind: Kind, tm: &str) -> Result<(PathBuf, Vec<String>), String>
     }
     notes(&mut log);
     let made = made?;
-    log.push(format!("[이 PC] 날씨 아이콘 {} · 지도 {} · 조각 글자 {:?}{}", made.icons, made.maps, made.rich, if made.skipped.is_empty() { String::new() } else { format!(" · 못 넣음 {:?}", made.skipped) }));
+    log.push(format!(
+        "[이 PC] 날씨 아이콘 {} · 지도 {} · 조각 글자 {:?}{}",
+        made.icons,
+        made.maps,
+        made.rich,
+        if made.skipped.is_empty() {
+            String::new()
+        } else {
+            format!(" · 못 넣음 {:?}", made.skipped)
+        }
+    ));
     Ok((out, log))
 }
 
 /// 일일상황보고 스방 선택 → 출처(`crate::daily::plan`). 실행용 설정(`panels::run_prefs` — 스방에 못 닿으면 기상청 쪽으로 가린 값)을 쓴다.
 /// 가려서 못 쓴 선택 · 샘플 재생(녹화에 스방이 없다)은 그렇다고 적는다 — 켜 둔 '강우/강풍 보고서 기준'을 말없이 기상청으로 바꾸지 않게
-fn daily_plan(start: &Option<String>, tm12: &str, log: &mut Vec<String>) -> (crate::daily::Opts, crate::daily::Plan) {
+fn daily_plan(
+    start: &Option<String>,
+    tm12: &str,
+    log: &mut Vec<String>,
+) -> (crate::daily::Opts, crate::daily::Plan) {
     let mut o;
     if crate::sample::active() {
         o = crate::daily::Opts::from_prefs(&crate::panels::prefs()); // 스방에 닿나 묻지도 않는다
@@ -154,7 +250,11 @@ fn daily_plan(start: &Option<String>, tm12: &str, log: &mut Vec<String>) -> (cra
         if !names.is_empty() {
             // '강우/강풍 보고서 기준'은 팝업(📢) — 켜 둔 것을 말없이 기상청으로 바꾸지 않는다. 나머지(평균 · 다우지점)는 로그만:
             // 스방에 못 닿는 PC 는 판이 그 칸을 숨겨 끌 수도 없으니 만들 때마다 띄우면 성가시다(파이썬은 둘 다 말없이 가렸다)
-            let pop = if masked.contains(&"rain_report_basis") { "📢 " } else { "" };
+            let pop = if masked.contains(&"rain_report_basis") {
+                "📢 "
+            } else {
+                ""
+            };
             log.push(format!(
                 "{pop}스방 서버({})에 닿지 않아 이번 일일상황보고는 {}을(를) 쓰지 않고 기상청 AWS 로 넣었습니다. 설정은 그대로입니다 — 행망에서 다시 만들면 스방으로 넣습니다.",
                 crate::bangjae::base(),
@@ -167,10 +267,35 @@ fn daily_plan(start: &Option<String>, tm12: &str, log: &mut Vec<String>) -> (cra
 }
 
 /// 이 PC 에서 만드는 카드(기능 키) — 화면의 엔진 표시 · 카드 설명이 쓴다
-pub const LOCAL_JOBS: [&str; 20] = ["weather", "daily", "cold", "snow", "winter", "winter5", "outlook", "rainfc", "emergency", "nature", "meeting", "typhoon", "typhoon_meeting", "kakao", "alertimg", "typhoon_brief", "combo", "gif", "rain", "forecast"];
+pub const LOCAL_JOBS: [&str; 20] = [
+    "weather",
+    "daily",
+    "cold",
+    "snow",
+    "winter",
+    "winter5",
+    "outlook",
+    "rainfc",
+    "emergency",
+    "nature",
+    "meeting",
+    "typhoon",
+    "typhoon_meeting",
+    "kakao",
+    "alertimg",
+    "typhoon_brief",
+    "combo",
+    "gif",
+    "rain",
+    "forecast",
+];
 
 /// 자연재난과 서식(기후재난 · 풍수해 일부)을 이 PC 에서 — 옮긴 것만(jaenan_reports::climate). → (파일, 로그 줄). 옮기지 않은 작업이면 None
-pub fn climate(job: &str, tm: &str, args: &serde_json::Value) -> Option<Result<(PathBuf, Vec<String>), String>> {
+pub fn climate(
+    job: &str,
+    tm: &str,
+    args: &serde_json::Value,
+) -> Option<Result<(PathBuf, Vec<String>), String>> {
     use jaenan_reports::climate as c;
     let name = match job {
         "cold" => "한파대처상황보고",
@@ -191,12 +316,40 @@ pub fn climate(job: &str, tm: &str, args: &serde_json::Value) -> Option<Result<(
         let root = home::root();
         let p = home::prefs();
         let tm12: String = tm.chars().take(12).collect();
-        let s = |k: &str| args.get(k).and_then(|v| v.as_str()).map(str::trim).filter(|v| !v.is_empty()).map(String::from);
-        let dt = |k: &str| s(k).and_then(|v| chrono::NaiveDateTime::parse_from_str(&format!("{:0<12}", v.chars().filter(|c| c.is_ascii_digit()).take(12).collect::<String>()), "%Y%m%d%H%M").ok());
+        let s = |k: &str| {
+            args.get(k)
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(String::from)
+        };
+        let dt = |k: &str| {
+            s(k).and_then(|v| {
+                chrono::NaiveDateTime::parse_from_str(
+                    &format!(
+                        "{:0<12}",
+                        v.chars()
+                            .filter(|c| c.is_ascii_digit())
+                            .take(12)
+                            .collect::<String>()
+                    ),
+                    "%Y%m%d%H%M",
+                )
+                .ok()
+            })
+        };
         let title = s("title");
         let mut f = crate::kma::JobFetch::default();
-        let mut ctx = Ctx { tm: tm12.clone(), now: crate::sample::now(), kind: Kind::Weather, fetch: &mut f };
-        let env = c::Env { root: root.clone(), logo: logo() };
+        let mut ctx = Ctx {
+            tm: tm12.clone(),
+            now: crate::sample::now(),
+            kind: Kind::Weather,
+            fetch: &mut f,
+        };
+        let env = c::Env {
+            root: root.clone(),
+            logo: logo(),
+        };
         let out_dir = home::out_dir();
         std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
         let out = crate::api::unique(&out_dir, &format!("{name}_{tm12}.hwp"));
@@ -205,41 +358,90 @@ pub fn climate(job: &str, tm: &str, args: &serde_json::Value) -> Option<Result<(
         // 현재기온 출처(한파 · 대설 · 기상전망) — 스방 [기온] 화면 먼저(행망), 못 받으면 기상청 AWS 대표지점(climate.현재기온)
         if matches!(job, "cold" | "snow" | "winter") {
             // 고르지 않았으면(카드 ▶) 행망이면 스방, 밖이면 기상서버
-            let src = if crate::sample::active() { "kma".into() } else { s("temp_src").unwrap_or_else(|| if crate::bangjae::reachable() { "bangjae".into() } else { "gisang".into() }) }; // 샘플은 녹화(기상청)만
+            let src = if crate::sample::active() {
+                "kma".into()
+            } else {
+                s("temp_src").unwrap_or_else(|| {
+                    if crate::bangjae::reachable() {
+                        "bangjae".into()
+                    } else {
+                        "gisang".into()
+                    }
+                })
+            }; // 샘플은 녹화(기상청)만
             if src == "gisang" {
                 match gisang_temps() {
                     Ok((m, used)) => {
                         if c::set_temp_override(Some((m, used.format("%Y%m%d%H%M").to_string()))) {
-                            pre.push(format!("[자연재난과] 현재기온 — 기상서버(gisang.day) 시군 최저 지점({}시)", used.format("%m.%d. %H")));
+                            pre.push(format!(
+                                "[자연재난과] 현재기온 — 기상서버(gisang.day) 시군 최저 지점({}시)",
+                                used.format("%m.%d. %H")
+                            ));
                         } else {
                             pre.push("[자연재난과] 현재기온 — 기상서버 기온에 빠진 시군이 있어 기상청 AWS 대표지점으로".into());
                         }
                     }
-                    Err(e) => pre.push(format!("[자연재난과] 현재기온 — 기상서버를 못 받아 기상청 AWS 대표지점으로({e})")),
+                    Err(e) => pre.push(format!(
+                        "[자연재난과] 현재기온 — 기상서버를 못 받아 기상청 AWS 대표지점으로({e})"
+                    )),
                 }
             } else if src != "kma" {
-                let at = chrono::NaiveDateTime::parse_from_str(&format!("{tm12:0<12}"), "%Y%m%d%H%M").unwrap_or(ctx.now).min(ctx.now);
+                let at =
+                    chrono::NaiveDateTime::parse_from_str(&format!("{tm12:0<12}"), "%Y%m%d%H%M")
+                        .unwrap_or(ctx.now)
+                        .min(ctx.now);
                 match crate::bangjae::current_temps(at) {
                     Ok((m, used)) => {
                         if c::set_temp_override(Some((m, used.format("%Y%m%d%H%M").to_string()))) {
-                            pre.push(format!("[자연재난과] 현재기온 — 스방 기온 화면({}시)", used.format("%m.%d. %H")));
+                            pre.push(format!(
+                                "[자연재난과] 현재기온 — 스방 기온 화면({}시)",
+                                used.format("%m.%d. %H")
+                            ));
                         } else {
                             pre.push("[자연재난과] 현재기온 — 스방 기온에 빠진 시군이 있어 기상청 AWS 대표지점으로".into());
                         }
                     }
-                    Err(e) => pre.push(format!("[자연재난과] 현재기온 — 스방을 못 받아 기상청 AWS 대표지점으로({e})")),
+                    Err(e) => pre.push(format!(
+                        "[자연재난과] 현재기온 — 스방을 못 받아 기상청 AWS 대표지점으로({e})"
+                    )),
                 }
             } else {
                 pre.push("[자연재난과] 현재기온 — 기상청 AWS 대표지점(옵션)".into());
             }
         }
-        let pics: Vec<String> = ["pic1", "pic2", "pic3"].iter().map(|k| s(k).unwrap_or_default()).collect(); // ⚙ 그림 칸 셋
+        let pics: Vec<String> = ["pic1", "pic2", "pic3"]
+            .iter()
+            .map(|k| s(k).unwrap_or_default())
+            .collect(); // ⚙ 그림 칸 셋
         let boxes = pic_boxes();
-        let ta = c::TitleArgs { title: title.clone(), pics: pics.clone(), boxes: boxes.clone() };
-        let pv = |k: &str, d: &str| p.get(k).and_then(|v| v.as_str()).filter(|v| !v.is_empty()).unwrap_or(d).to_string();
-        let view = || c::ViewArgs { acc_view: pv("nature_acc_view", "127.8,35.9,2"), radar_view: pv("nature_radar_view", "2,43,32") };
+        let ta = c::TitleArgs {
+            title: title.clone(),
+            pics: pics.clone(),
+            boxes: boxes.clone(),
+        };
+        let pv = |k: &str, d: &str| {
+            p.get(k)
+                .and_then(|v| v.as_str())
+                .filter(|v| !v.is_empty())
+                .unwrap_or(d)
+                .to_string()
+        };
+        let view = || c::ViewArgs {
+            acc_view: pv("nature_acc_view", "127.8,35.9,2"),
+            radar_view: pv("nature_radar_view", "2,43,32"),
+        };
         let made = match job {
-            "cold" => c::cold(&mut ctx, &env, &c::ColdArgs { title, stage: s("stage"), pics, boxes }, &out),
+            "cold" => c::cold(
+                &mut ctx,
+                &env,
+                &c::ColdArgs {
+                    title,
+                    stage: s("stage"),
+                    pics,
+                    boxes,
+                },
+                &out,
+            ),
             "snow" => c::snow(&mut ctx, &env, &ta, &out),
             "winter" => c::winter(&mut ctx, &env, &ta, &out),
             "winter5" => c::winter5(&mut ctx, &env, &ta, &out),
@@ -247,7 +449,12 @@ pub fn climate(job: &str, tm: &str, args: &serde_json::Value) -> Option<Result<(
             "report" => jaenan_reports::emergency::report(&mut ctx, &env, &report_args(args), &out),
             "nature" => {
                 use jaenan_reports::nature as n;
-                let mut a = n::NatureArgs { start: dt("start"), end: dt("end"), view: view(), ..Default::default() };
+                let mut a = n::NatureArgs {
+                    start: dt("start"),
+                    end: dt("end"),
+                    view: view(),
+                    ..Default::default()
+                };
                 if let Some(v) = s("kind") {
                     a.kind = v;
                 }
@@ -273,14 +480,39 @@ pub fn climate(job: &str, tm: &str, args: &serde_json::Value) -> Option<Result<(
                 use jaenan_reports::nature as n;
                 let items = |k: &str| -> Option<Vec<n::Item>> {
                     let v = args.get(k)?;
-                    let v = if let Some(t) = v.as_str() { serde_json::from_str(t).ok()? } else { v.clone() };
-                    Some(v.as_array()?.iter().take(30).filter_map(|x| {
-                        let (text, subs) = match x {
-                            serde_json::Value::String(t) => (t.clone(), vec![]),
-                            o => (o.get("text")?.as_str()?.to_string(), o.get("subs").and_then(|s| s.as_array()).map(|a| a.iter().filter_map(|y| y.as_str().map(String::from)).filter(|y| !y.trim().is_empty()).take(6).collect()).unwrap_or_default()),
-                        };
-                        (!text.trim().is_empty()).then(|| n::Item { text: text.trim().to_string(), subs })
-                    }).collect())
+                    let v = if let Some(t) = v.as_str() {
+                        serde_json::from_str(t).ok()?
+                    } else {
+                        v.clone()
+                    };
+                    Some(
+                        v.as_array()?
+                            .iter()
+                            .take(30)
+                            .filter_map(|x| {
+                                let (text, subs) = match x {
+                                    serde_json::Value::String(t) => (t.clone(), vec![]),
+                                    o => (
+                                        o.get("text")?.as_str()?.to_string(),
+                                        o.get("subs")
+                                            .and_then(|s| s.as_array())
+                                            .map(|a| {
+                                                a.iter()
+                                                    .filter_map(|y| y.as_str().map(String::from))
+                                                    .filter(|y| !y.trim().is_empty())
+                                                    .take(6)
+                                                    .collect()
+                                            })
+                                            .unwrap_or_default(),
+                                    ),
+                                };
+                                (!text.trim().is_empty()).then(|| n::Item {
+                                    text: text.trim().to_string(),
+                                    subs,
+                                })
+                            })
+                            .collect(),
+                    )
                 };
                 let mut sets = std::collections::HashMap::new();
                 for k in ["특보지역현황", "과거사례", "조위현황", "적설현황"] {
@@ -293,11 +525,18 @@ pub fn climate(job: &str, tm: &str, args: &serde_json::Value) -> Option<Result<(
                     title,
                     start: dt("start"),
                     end: dt("end"),
-                    kinds: if kinds.is_empty() { vec!["호우".into()] } else { kinds },
+                    kinds: if kinds.is_empty() {
+                        vec!["호우".into()]
+                    } else {
+                        kinds
+                    },
                     focus: items("중점유의사항").unwrap_or_default(),
                     actions: items("조치계획").unwrap_or_default(),
                     sets,
-                    river_url: Some(format!("{}/api/river", home::server_url().trim_end_matches('/'))),
+                    river_url: Some(format!(
+                        "{}/api/river",
+                        home::server_url().trim_end_matches('/')
+                    )),
                     view: view(),
                     place: s("place"),
                     chair: s("chair"),
@@ -306,10 +545,28 @@ pub fn climate(job: &str, tm: &str, args: &serde_json::Value) -> Option<Result<(
                 n::meeting(&mut ctx, &env, &a, &out)
             }
             "typhoon" | "typhoon_meeting" => {
-                let a = jaenan_reports::typhoon::TyphoonArgs { title, typ: num(args, "typ").map(|v| v as u32), any_state: crate::sample::active() }; // 샘플은 지난 태풍(진행 중 판정 없이)
-                if job == "typhoon" { jaenan_reports::typhoon::route(&mut ctx, &env, &a, &out) } else { jaenan_reports::typhoon::meeting(&mut ctx, &env, &a, &out) }
+                let a = jaenan_reports::typhoon::TyphoonArgs {
+                    title,
+                    typ: num(args, "typ").map(|v| v as u32),
+                    any_state: crate::sample::active(),
+                }; // 샘플은 지난 태풍(진행 중 판정 없이)
+                if job == "typhoon" {
+                    jaenan_reports::typhoon::route(&mut ctx, &env, &a, &out)
+                } else {
+                    jaenan_reports::typhoon::meeting(&mut ctx, &env, &a, &out)
+                }
             }
-            _ => c::rainfc(&mut ctx, &env, &c::RainFcArgs { title, start: dt("start"), end: dt("end"), view: view() }, &out),
+            _ => c::rainfc(
+                &mut ctx,
+                &env,
+                &c::RainFcArgs {
+                    title,
+                    start: dt("start"),
+                    end: dt("end"),
+                    view: view(),
+                },
+                &out,
+            ),
         };
         drop(ctx);
         c::set_temp_override(None);
@@ -318,7 +575,11 @@ pub fn climate(job: &str, tm: &str, args: &serde_json::Value) -> Option<Result<(
         }
         let mut log = pre;
         notes(&mut log);
-        log.push(format!("[이 PC] {name} — 기상청 자료 {}초 · 부른 주소 {}개", t0.elapsed().as_secs(), f.calls));
+        log.push(format!(
+            "[이 PC] {name} — 기상청 자료 {}초 · 부른 주소 {}개",
+            t0.elapsed().as_secs(),
+            f.calls
+        ));
         for x in f.summary() {
             log.push(format!("⚠️ 기상청 못 받음 — {x}"));
         }
@@ -329,36 +590,71 @@ pub fn climate(job: &str, tm: &str, args: &serde_json::Value) -> Option<Result<(
 
 /// 기상서버(gisang.day 경남기상지도) 겨울 화면 `/api/cold` — 시군마다 가장 낮은 AWS 지점의 지금 기온({시군: ℃}, 관측 정시).
 /// 읽기 열쇠 GN_SERVER_KEY(공용 키 파일). 서버가 가진 최신 정시 하나뿐이라 지난 시각 보고서에는 안 맞는다
-fn gisang_temps() -> Result<(std::collections::HashMap<String, f64>, chrono::NaiveDateTime), String> {
+fn gisang_temps() -> Result<
+    (
+        std::collections::HashMap<String, f64>,
+        chrono::NaiveDateTime,
+    ),
+    String,
+> {
     let key = home::key("GN_SERVER_KEY");
     if key.is_empty() {
         return Err("GN_SERVER_KEY 가 없다".into());
     }
     let url = format!("{}/api/cold", crate::panels2::dash_url());
     let j: serde_json::Value = tauri::async_runtime::block_on(async {
-        let r = crate::server::client(10).get(&url).header("X-GN-Key", key).send().await.map_err(|e| e.to_string())?;
+        let r = crate::server::client(10)
+            .get(&url)
+            .header("X-GN-Key", key)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
         if !r.status().is_success() {
             return Err(format!("HTTP {}", r.status().as_u16()));
         }
-        r.json::<serde_json::Value>().await.map_err(|e| e.to_string())
+        r.json::<serde_json::Value>()
+            .await
+            .map_err(|e| e.to_string())
     })?;
-    let tm = j["tm"].as_str().and_then(|t| chrono::NaiveDateTime::parse_from_str(t.get(..16).unwrap_or(t), "%Y-%m-%d %H:%M").ok()).ok_or("관측 시각이 없다")?;
-    let m: std::collections::HashMap<String, f64> = j["rows"].as_array().into_iter().flatten().filter_map(|r| Some((r["sigun"].as_str()?.to_string(), r["ta"].as_f64()?))).collect();
-    if m.is_empty() { Err("시군 기온이 비어 왔다".into()) } else { Ok((m, tm)) }
+    let tm = j["tm"]
+        .as_str()
+        .and_then(|t| {
+            chrono::NaiveDateTime::parse_from_str(t.get(..16).unwrap_or(t), "%Y-%m-%d %H:%M").ok()
+        })
+        .ok_or("관측 시각이 없다")?;
+    let m: std::collections::HashMap<String, f64> = j["rows"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| Some((r["sigun"].as_str()?.to_string(), r["ta"].as_f64()?)))
+        .collect();
+    if m.is_empty() {
+        Err("시군 기온이 비어 왔다".into())
+    } else {
+        Ok((m, tm))
+    }
 }
 
 /// 그림 종류마다 자를 범위(main_prefs.json `pic_box` — {종류: [x0, y0, x1, y1]}, 0~1)
 pub fn pic_boxes() -> jaenan_reports::climate::Boxes {
     let p = home::prefs();
-    p.get("pic_box").and_then(|v| v.as_object()).into_iter().flatten().filter_map(|(k, v)| {
-        let a: Vec<f64> = v.as_array()?.iter().filter_map(|x| x.as_f64()).collect();
-        (a.len() == 4).then(|| (k.clone(), [a[0], a[1], a[2], a[3]]))
-    }).collect()
+    p.get("pic_box")
+        .and_then(|v| v.as_object())
+        .into_iter()
+        .flatten()
+        .filter_map(|(k, v)| {
+            let a: Vec<f64> = v.as_array()?.iter().filter_map(|x| x.as_f64()).collect();
+            (a.len() == 4).then(|| (k.clone(), [a[0], a[1], a[2], a[3]]))
+        })
+        .collect()
 }
 
 /// [범위] 창 견본 그림 자리 — 설정 옆 logs/pic_ref/<종류>.png
 fn ref_path(kind: &str) -> PathBuf {
-    home::root().join("logs").join("pic_ref").join(format!("{kind}.png"))
+    home::root()
+        .join("logs")
+        .join("pic_ref")
+        .join(format!("{kind}.png"))
 }
 fn save_ref(kind: &str, png: &[u8]) {
     let p = ref_path(kind);
@@ -373,13 +669,26 @@ pub fn slot_preview(kind: &str, tm: &str) -> serde_json::Value {
     let png = std::fs::read(&p).ok().or_else(|| {
         let tm12: String = tm.chars().filter(|c| c.is_ascii_digit()).take(12).collect();
         let mut f = crate::kma::JobFetch::default();
-        let mut ctx = Ctx { tm: tm12.clone(), now: crate::sample::now(), kind: Kind::Weather, fetch: &mut f };
-        let t = chrono::NaiveDateTime::parse_from_str(&format!("{tm12:0<12}"), "%Y%m%d%H%M").unwrap_or(ctx.now);
+        let mut ctx = Ctx {
+            tm: tm12.clone(),
+            now: crate::sample::now(),
+            kind: Kind::Weather,
+            fetch: &mut f,
+        };
+        let t = chrono::NaiveDateTime::parse_from_str(&format!("{tm12:0<12}"), "%Y%m%d%H%M")
+            .unwrap_or(ctx.now);
         let b = jaenan_reports::climate::slot_png(&mut ctx, t, kind)?;
         save_ref(kind, &b);
         Some(b)
     });
-    let at = std::fs::metadata(&p).and_then(|m| m.modified()).ok().map(|m| chrono::DateTime::<chrono::Local>::from(m).format("%m.%d. %H:%M").to_string());
+    let at = std::fs::metadata(&p)
+        .and_then(|m| m.modified())
+        .ok()
+        .map(|m| {
+            chrono::DateTime::<chrono::Local>::from(m)
+                .format("%m.%d. %H:%M")
+                .to_string()
+        });
     serde_json::json!({
         "img": png.map(|p| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(p))),
         "box": pic_boxes().get(kind),
@@ -389,34 +698,65 @@ pub fn slot_preview(kind: &str, tm: &str) -> serde_json::Value {
 
 /// 범위 저장(None = 지우기 — 그림 전체)
 pub fn set_pic_box(kind: &str, b: Option<[f64; 4]>) -> Result<(), String> {
-    let mut m = home::prefs().get("pic_box").and_then(|v| v.as_object()).cloned().unwrap_or_default();
+    let mut m = home::prefs()
+        .get("pic_box")
+        .and_then(|v| v.as_object())
+        .cloned()
+        .unwrap_or_default();
     match b {
         Some(b) => m.insert(kind.into(), serde_json::json!(b)),
         None => m.remove(kind),
     };
-    crate::panels::save(serde_json::Map::from_iter([("pic_box".to_string(), serde_json::Value::Object(m))])).map(|_| ())
+    crate::panels::save(serde_json::Map::from_iter([(
+        "pic_box".to_string(),
+        serde_json::Value::Object(m),
+    )]))
+    .map(|_| ())
 }
 
 /// 옵션 창 미리 채우기 — {title, start, end}(YYYYMMDDHHMM). 보고서와 같은 제목 함수(jaenan_reports::defaults)
 pub fn defaults(job: &str, tm: &str, o: &serde_json::Value) -> serde_json::Value {
     let tm12: String = tm.chars().filter(|c| c.is_ascii_digit()).take(12).collect();
     let mut f = crate::kma::JobFetch::default();
-    let mut ctx = Ctx { tm: tm12, now: crate::sample::now(), kind: Kind::Weather, fetch: &mut f };
-    let dt = |k: &str| o.get(k).and_then(|v| v.as_str()).filter(|v| v.len() >= 12).and_then(|v| chrono::NaiveDateTime::parse_from_str(&v[..12], "%Y%m%d%H%M").ok());
-    let d = jaenan_reports::defaults::defaults(&mut ctx, job, &list(o, "kinds"), num(o, "typ").map(|v| v as u32), dt("start"), dt("end"));
+    let mut ctx = Ctx {
+        tm: tm12,
+        now: crate::sample::now(),
+        kind: Kind::Weather,
+        fetch: &mut f,
+    };
+    let dt = |k: &str| {
+        o.get(k)
+            .and_then(|v| v.as_str())
+            .filter(|v| v.len() >= 12)
+            .and_then(|v| chrono::NaiveDateTime::parse_from_str(&v[..12], "%Y%m%d%H%M").ok())
+    };
+    let d = jaenan_reports::defaults::defaults(
+        &mut ctx,
+        job,
+        &list(o, "kinds"),
+        num(o, "typ").map(|v| v as u32),
+        dt("start"),
+        dt("end"),
+    );
     let t = |x: Option<chrono::NaiveDateTime>| x.map(|v| v.format("%Y%m%d%H%M").to_string());
     serde_json::json!({"title": d.title, "start": t(d.start), "end": t(d.end)})
 }
 
 fn num(a: &serde_json::Value, k: &str) -> Option<f64> {
-    a.get(k).and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())))
+    a.get(k).and_then(|v| {
+        v.as_f64()
+            .or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
+    })
 }
 
 /// 긴급보고서 옵션(emergency_prefs.json → prefs_args) → ReportArgs
 fn report_args(a: &serde_json::Value) -> jaenan_reports::emergency::ReportArgs {
     let mut r = jaenan_reports::emergency::ReportArgs::default();
     if let Some(c) = a.get("codes").and_then(|v| v.as_array()) {
-        let v: Vec<String> = c.iter().filter_map(|x| x.as_str().map(String::from)).collect();
+        let v: Vec<String> = c
+            .iter()
+            .filter_map(|x| x.as_str().map(String::from))
+            .collect();
         if !v.is_empty() {
             r.codes = v;
         }
@@ -430,7 +770,12 @@ fn report_args(a: &serde_json::Value) -> jaenan_reports::emergency::ReportArgs {
     if a.get("forecast").and_then(|v| v.as_bool()) == Some(false) {
         r.forecast = false;
     }
-    for (k, slot) in [("per_sigun", &mut r.per_sigun), ("daw_max", &mut r.daw_max), ("fc_per", &mut r.fc_per), ("fc_max", &mut r.fc_max)] {
+    for (k, slot) in [
+        ("per_sigun", &mut r.per_sigun),
+        ("daw_max", &mut r.daw_max),
+        ("fc_per", &mut r.fc_per),
+        ("fc_max", &mut r.fc_max),
+    ] {
         if let Some(v) = num(a, k) {
             *slot = v as usize;
         }
@@ -447,15 +792,30 @@ fn report_args(a: &serde_json::Value) -> jaenan_reports::emergency::ReportArgs {
 /// 'a,b' 글 또는 배열 → 목록
 fn list(a: &serde_json::Value, k: &str) -> Vec<String> {
     match a.get(k) {
-        Some(serde_json::Value::Array(v)) => v.iter().filter_map(|x| x.as_str().map(|s| s.trim().to_string())).filter(|s| !s.is_empty()).collect(),
-        Some(serde_json::Value::String(t)) => t.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
+        Some(serde_json::Value::Array(v)) => v
+            .iter()
+            .filter_map(|x| x.as_str().map(|s| s.trim().to_string()))
+            .filter(|s| !s.is_empty())
+            .collect(),
+        Some(serde_json::Value::String(t)) => t
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect(),
         _ => vec![],
     }
 }
 
 /// 그림 · 글 작업(4단계 — 카톡보고 · 특보이미지(+3일 기온표) · 태풍 4기관 브리핑)을 이 PC 에서. 옮기지 않은 작업이면 None
-pub fn pics(job: &str, tm: &str, args: &serde_json::Value) -> Option<Result<(Vec<PathBuf>, Vec<String>), String>> {
-    if !matches!(job, "kakao" | "alert" | "typhoon_brief" | "forecast" | "rain" | "combo" | "gif") {
+pub fn pics(
+    job: &str,
+    tm: &str,
+    args: &serde_json::Value,
+) -> Option<Result<(Vec<PathBuf>, Vec<String>), String>> {
+    if !matches!(
+        job,
+        "kakao" | "alert" | "typhoon_brief" | "forecast" | "rain" | "combo" | "gif"
+    ) {
         return None;
     }
     Some((|| {
@@ -463,10 +823,22 @@ pub fn pics(job: &str, tm: &str, args: &serde_json::Value) -> Option<Result<(Vec
         let root = home::root();
         let p = home::prefs();
         let pb = |k: &str, d: bool| p.get(k).and_then(|v| v.as_bool()).unwrap_or(d);
-        let pn = |k: &str, d: f64| p.get(k).and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))).unwrap_or(d);
+        let pn = |k: &str, d: f64| {
+            p.get(k)
+                .and_then(|v| {
+                    v.as_f64()
+                        .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                })
+                .unwrap_or(d)
+        };
         let tm12: String = tm.chars().take(12).collect();
         let mut f = crate::kma::JobFetch::default();
-        let mut ctx = Ctx { tm: tm12.clone(), now: crate::sample::now(), kind: Kind::Weather, fetch: &mut f };
+        let mut ctx = Ctx {
+            tm: tm12.clone(),
+            now: crate::sample::now(),
+            kind: Kind::Weather,
+            fetch: &mut f,
+        };
         let out_dir = home::out_dir();
         std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
         let save = |name: &str, bytes: &[u8]| -> Result<PathBuf, String> {
@@ -481,8 +853,15 @@ pub fn pics(job: &str, tm: &str, args: &serde_json::Value) -> Option<Result<(Vec
             "kakao" => {
                 use jaenan_reports::kakao;
                 let a = kakao::KakaoArgs {
-                    do_precip: args.get("do_precip").and_then(|v| v.as_bool()).unwrap_or_else(|| pb("do_precip", true)),
-                    precip_start: args.get("precip_start").and_then(|v| v.as_str()).filter(|v| !v.trim().is_empty()).map(String::from),
+                    do_precip: args
+                        .get("do_precip")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or_else(|| pb("do_precip", true)),
+                    precip_start: args
+                        .get("precip_start")
+                        .and_then(|v| v.as_str())
+                        .filter(|v| !v.trim().is_empty())
+                        .map(String::from),
                     show_places: pb("alert_show_places", true),
                 };
                 let (txt, png) = kakao::make(&mut ctx, &root, &a)?;
@@ -492,9 +871,21 @@ pub fn pics(job: &str, tm: &str, args: &serde_json::Value) -> Option<Result<(Vec
             }
             "alert" => {
                 use jaenan_reports::{alert_img as ai, temp_table as tt};
-                let wrn: Vec<String> = args.get("wrn").and_then(|v| v.as_str()).map(String::from)
-                    .or_else(|| p.get("alert_image_wrn").and_then(|v| v.as_str()).map(String::from))
-                    .map(|s| s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect())
+                let wrn: Vec<String> = args
+                    .get("wrn")
+                    .and_then(|v| v.as_str())
+                    .map(String::from)
+                    .or_else(|| {
+                        p.get("alert_image_wrn")
+                            .and_then(|v| v.as_str())
+                            .map(String::from)
+                    })
+                    .map(|s| {
+                        s.split(',')
+                            .map(|x| x.trim().to_string())
+                            .filter(|x| !x.is_empty())
+                            .collect()
+                    })
                     .unwrap_or_default();
                 let d = ai::AlertImgArgs::default();
                 let a = ai::AlertImgArgs {
@@ -504,7 +895,8 @@ pub fn pics(job: &str, tm: &str, args: &serde_json::Value) -> Option<Result<(Vec
                     show_places: pb("alert_show_places", d.show_places),
                     show_pending: pb("alert_show_pending", d.show_pending),
                     compact: pb("alert_compact", d.compact),
-                    compact_threshold: pn("alert_compact_threshold", d.compact_threshold as f64) as usize,
+                    compact_threshold: pn("alert_compact_threshold", d.compact_threshold as f64)
+                        as usize,
                     only_active: pb("alert_only_active", d.only_active),
                     prelim: pb("alert_image_prelim", d.prelim),
                     base: None,
@@ -513,12 +905,21 @@ pub fn pics(job: &str, tm: &str, args: &serde_json::Value) -> Option<Result<(Vec
                     Some(m) => files.push(save(&m.name, &m.png)?),
                     // 특보가 없으면 팝업만 — 곁다리 3일 기온표도 내지 않는다(행망 시험 2026-11-27: 엉뚱한 gn_temp 만 결과로 나왔다)
                     None => {
-                        log.push("📢 현재 발효 중인 특보가 없습니다 — 특보 지도를 만들지 않았습니다".into());
+                        log.push(
+                            "📢 현재 발효 중인 특보가 없습니다 — 특보 지도를 만들지 않았습니다"
+                                .into(),
+                        );
                         return Ok((files, log));
                     }
                 }
                 if pb("temp_table", true) {
-                    match tt::make(&mut ctx, &root, &tt::TempArgs { extra_n: pn("temp_extra_n", 6.0) as usize }) {
+                    match tt::make(
+                        &mut ctx,
+                        &root,
+                        &tt::TempArgs {
+                            extra_n: pn("temp_extra_n", 6.0) as usize,
+                        },
+                    ) {
                         Ok(png) => files.push(save(&format!("gn_temp_{}.png", &tm12[..8]), &png)?),
                         Err(e) => log.push(format!("⚠️ 3일 기온표 못 만듦 — {e}")),
                     }
@@ -527,11 +928,20 @@ pub fn pics(job: &str, tm: &str, args: &serde_json::Value) -> Option<Result<(Vec
             // 긴급보고 빠른 단추 — 기준은 '지금'(서버판도 tm 을 받지 않는다)
             "forecast" => {
                 let h = num(args, "hours").unwrap_or(3.0) as u32;
-                let (n, png) = jaenan_reports::quick::forecast_with(&mut ctx, &root, if h >= 6 { 6 } else { 3 }, &home::emergency_prefs())?;
+                let (n, png) = jaenan_reports::quick::forecast_with(
+                    &mut ctx,
+                    &root,
+                    if h >= 6 { 6 } else { 3 },
+                    &home::emergency_prefs(),
+                )?;
                 files.push(save(&n, &png)?);
             }
             "rain" => {
-                for (n, png) in jaenan_reports::quick::rain_with(&mut ctx, &root, &jaenan_reports::quick::RainArgs::from_prefs(&home::emergency_prefs()))? {
+                for (n, png) in jaenan_reports::quick::rain_with(
+                    &mut ctx,
+                    &root,
+                    &jaenan_reports::quick::RainArgs::from_prefs(&home::emergency_prefs()),
+                )? {
                     files.push(save(&n, &png)?);
                 }
             }
@@ -542,21 +952,39 @@ pub fn pics(job: &str, tm: &str, args: &serde_json::Value) -> Option<Result<(Vec
                 }
             }
             "gif" => {
-                let (n, b) = jaenan_reports::quick::gif_with(&mut ctx, &root, &home::emergency_prefs())?; // 긴급보고서 설정 [움짤] 탭
+                let (n, b) =
+                    jaenan_reports::quick::gif_with(&mut ctx, &root, &home::emergency_prefs())?; // 긴급보고서 설정 [움짤] 탭
                 files.push(save(&n, &b)?);
             }
             _ => {
                 use jaenan_reports::{typhoon, typhoon_brief as tb};
                 let typ = num(args, "typ").map(|v| v as u32);
-                let t = chrono::NaiveDateTime::parse_from_str(&format!("{tm12:0<12}"), "%Y%m%d%H%M").map_err(|e| e.to_string())?;
+                let t =
+                    chrono::NaiveDateTime::parse_from_str(&format!("{tm12:0<12}"), "%Y%m%d%H%M")
+                        .map_err(|e| e.to_string())?;
                 let n = typhoon::pick(&mut ctx, t, typ, false)?.typ; // 같은 주소는 한 번만 받는다(JobFetch 기억)
-                let html = tb::make(&mut ctx, &root, &typhoon::TyphoonArgs { title: None, typ: Some(n), any_state: false })?;
+                let html = tb::make(
+                    &mut ctx,
+                    &root,
+                    &typhoon::TyphoonArgs {
+                        title: None,
+                        typ: Some(n),
+                        any_state: false,
+                    },
+                )?;
                 files.push(save(&tb::file_name(n, t), html.as_bytes())?);
             }
         }
         drop(ctx);
         notes(&mut log);
-        log.insert(0, format!("[이 PC] {job} — 기상청 자료 {}초 · 부른 주소 {}개", t0.elapsed().as_secs(), f.calls));
+        log.insert(
+            0,
+            format!(
+                "[이 PC] {job} — 기상청 자료 {}초 · 부른 주소 {}개",
+                t0.elapsed().as_secs(),
+                f.calls
+            ),
+        );
         for x in f.summary() {
             log.push(format!("⚠️ 기상청 못 받음 — {x}"));
         }
@@ -570,9 +998,17 @@ pub fn pics(job: &str, tm: &str, args: &serde_json::Value) -> Option<Result<(Vec
 /// [샘플 보기] · [샘플 받기] — 태풍 4기관 브리핑 샘플(가상 자료) HTML
 pub fn brief_sample(save: bool) -> Result<PathBuf, String> {
     let html = jaenan_reports::typhoon_brief::brief_sample(&home::root())?;
-    let dir = if save { home::out_dir() } else { std::env::temp_dir() };
+    let dir = if save {
+        home::out_dir()
+    } else {
+        std::env::temp_dir()
+    };
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let q = if save { crate::api::unique(&dir, "태풍4기관브리핑_샘플.html") } else { dir.join("태풍4기관브리핑_샘플.html") };
+    let q = if save {
+        crate::api::unique(&dir, "태풍4기관브리핑_샘플.html")
+    } else {
+        dir.join("태풍4기관브리핑_샘플.html")
+    };
     std::fs::write(&q, html).map_err(|e| e.to_string())?;
     Ok(q)
 }
@@ -583,15 +1019,22 @@ mod live {
     //!   cargo test -p jaenan-app live -- --ignored --nocapture
     //! 만든 파일은 output/ 에 남는다(한글로 열어 보기).
     fn now() -> String {
-        std::env::var("LIVE_TM").unwrap_or_else(|_| chrono::Local::now().format("%Y%m%d%H00").to_string()) // 지난 사례 — LIVE_TM=202607182000
+        std::env::var("LIVE_TM")
+            .unwrap_or_else(|_| chrono::Local::now().format("%Y%m%d%H00").to_string()) // 지난 사례 — LIVE_TM=202607182000
     }
     fn run(job: &str) {
-        let a: serde_json::Value = std::env::var("LIVE_ARGS").ok().and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_else(|| serde_json::json!({})); // 옵션 시험 — LIVE_ARGS='{"pic1":"radar"}'
+        let a: serde_json::Value = std::env::var("LIVE_ARGS")
+            .ok()
+            .and_then(|v| serde_json::from_str(&v).ok())
+            .unwrap_or_else(|| serde_json::json!({})); // 옵션 시험 — LIVE_ARGS='{"pic1":"radar"}'
         let sit = |k| Some(super::situation(k, &now()));
         let r = match job {
             "weather" => sit(jaenan_core::Kind::Weather),
             "daily" => sit(jaenan_core::Kind::Daily),
-            _ => super::climate(job, &now(), &a).or_else(|| super::pics(job, &now(), &a).map(|r| r.map(|(f, l)| (f.into_iter().next().unwrap_or_default(), l)))),
+            _ => super::climate(job, &now(), &a).or_else(|| {
+                super::pics(job, &now(), &a)
+                    .map(|r| r.map(|(f, l)| (f.into_iter().next().unwrap_or_default(), l)))
+            }),
         };
         match r {
             Some(Ok((f, log))) => println!("✔ {job}: {}\n   {}", f.display(), log.join("\n   ")),
@@ -604,7 +1047,10 @@ mod live {
     fn live_reports() {
         let only = std::env::var("LIVE").unwrap_or_default();
         jaenan_core::rtable::set_prefs_dir(crate::home::root()); // 앱처럼 — 매분 창 · 지연 기록
-        for j in ["weather", "daily", "cold", "snow", "winter", "winter5", "outlook", "rainfc", "report", "nature", "meeting", "typhoon", "kakao", "alert", "forecast", "rain", "combo", "gif"] {
+        for j in [
+            "weather", "daily", "cold", "snow", "winter", "winter5", "outlook", "rainfc", "report",
+            "nature", "meeting", "typhoon", "kakao", "alert", "forecast", "rain", "combo", "gif",
+        ] {
             if !only.is_empty() && !only.split(',').any(|x| x == j) {
                 continue;
             }
@@ -619,7 +1065,10 @@ mod samples {
     //!   cargo test -p jaenan-app samples -- --nocapture
     #[test]
     fn all_samples_build() {
-        let idx: Vec<serde_json::Value> = serde_json::from_slice(&std::fs::read(crate::sample::dir().join("index.json")).unwrap()).unwrap();
+        let idx: Vec<serde_json::Value> = serde_json::from_slice(
+            &std::fs::read(crate::sample::dir().join("index.json")).unwrap(),
+        )
+        .unwrap();
         let mut bad = vec![];
         for x in &idx {
             let (key, file) = (x["job"].as_str().unwrap(), x["file"].as_str().unwrap());
@@ -628,11 +1077,16 @@ mod samples {
             let (r, missed) = crate::sample::run(file, |tm| match job {
                 "weather" => Some(super::situation(jaenan_core::Kind::Weather, tm)),
                 "daily" => Some(super::situation(jaenan_core::Kind::Daily, tm)),
-                _ => super::pics(job, tm, &a).map(|r| r.map(|(f, l)| (f.into_iter().next().unwrap_or_default(), l))).or_else(|| super::climate(job, tm, &a)),
+                _ => super::pics(job, tm, &a)
+                    .map(|r| r.map(|(f, l)| (f.into_iter().next().unwrap_or_default(), l)))
+                    .or_else(|| super::climate(job, tm, &a)),
             })
             .unwrap();
             match r {
-                Some(Ok((f, _))) => println!("✔ {key} ({file}) → {} · 녹화에 없던 자료 {missed}", f.display()),
+                Some(Ok((f, _))) => println!(
+                    "✔ {key} ({file}) → {} · 녹화에 없던 자료 {missed}",
+                    f.display()
+                ),
                 Some(Err(e)) => {
                     println!("✘ {key} ({file}): {e} · 녹화에 없던 자료 {missed}");
                     bad.push(key.to_string());

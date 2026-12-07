@@ -37,16 +37,23 @@ pub fn center_crop(png: &[u8], ratio: f64) -> Result<Vec<u8>, String> {
     };
     let c = im.crop_imm(x as u32, y as u32, cw as u32, ch as u32);
     let mut out = vec![];
-    c.write_to(&mut Cursor::new(&mut out), image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    c.write_to(&mut Cursor::new(&mut out), image::ImageFormat::Png)
+        .map_err(|e| e.to_string())?;
     Ok(out)
 }
 
 /// 긴 쪽을 max 픽셀 안으로 줄인다(PIL thumbnail — 비율 유지, 키우지 않는다)
 pub fn thumbnail(png: &[u8], max: u32) -> Result<Vec<u8>, String> {
     let im = image::load_from_memory(png).map_err(|e| e.to_string())?;
-    let im = if im.width() > max || im.height() > max { im.thumbnail(max, max) } else { im };
+    let im = if im.width() > max || im.height() > max {
+        im.thumbnail(max, max)
+    } else {
+        im
+    };
     let mut out = vec![];
-    im.to_rgb8().write_to(&mut Cursor::new(&mut out), image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    im.to_rgb8()
+        .write_to(&mut Cursor::new(&mut out), image::ImageFormat::Png)
+        .map_err(|e| e.to_string())?;
     Ok(out)
 }
 
@@ -56,7 +63,10 @@ pub fn place(doc: &mut Doc, pics: &[Pic]) -> (Vec<String>, Vec<String>) {
     let mut sizes = std::collections::HashMap::new();
     for p in pics {
         if let PicFit::Cover(h) = p.fit
-            && let Some(f) = doc.fields().into_iter().find(|f| f.name == p.field && !f.location.path.is_empty())
+            && let Some(f) = doc
+                .fields()
+                .into_iter()
+                .find(|f| f.name == p.field && !f.location.path.is_empty())
             && let Ok((cw, ch)) = doc.cell_inner_mm(&f)
         {
             sizes.insert(p.field.clone(), (cw, h.unwrap_or(ch)));
@@ -70,7 +80,8 @@ pub fn place(doc: &mut Doc, pics: &[Pic]) -> (Vec<String>, Vec<String>) {
             PicFit::Fill => doc.picture_in_field(&p.field, &p.png, Fit::Fill),
             PicFit::Fit => doc.picture_in_field(&p.field, &p.png, Fit::Fit),
             PicFit::Cover(h) => match sizes.get(&p.field) {
-                Some(&(cw, hh)) if cw > 1.0 && hh > 1.0 => center_crop(&p.png, cw / hh).and_then(|png| doc.picture_in_field(&p.field, &png, Fit::Size(cw, hh))),
+                Some(&(cw, hh)) if cw > 1.0 && hh > 1.0 => center_crop(&p.png, cw / hh)
+                    .and_then(|png| doc.picture_in_field(&p.field, &png, Fit::Size(cw, hh))),
                 _ => doc.picture_in_field(&p.field, &p.png, Fit::Width(h)), // 못 재면 칸 폭 안 · 높이 h 까지
             },
         };

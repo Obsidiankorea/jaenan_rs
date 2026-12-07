@@ -7,7 +7,21 @@ use std::collections::BTreeMap;
 
 pub const API: &str = "https://apihub-pub.kma.go.kr/api";
 /// 특보 차례(보고서 표 · 글) — _natural_report.특보순서
-pub const ORDER: [&str; 13] = ["호우", "태풍", "강풍", "풍랑", "대설", "해일", "지진해일", "한파", "폭염", "건조", "황사", "안개", "열대야"];
+pub const ORDER: [&str; 13] = [
+    "호우",
+    "태풍",
+    "강풍",
+    "풍랑",
+    "대설",
+    "해일",
+    "지진해일",
+    "한파",
+    "폭염",
+    "건조",
+    "황사",
+    "안개",
+    "열대야",
+];
 const SEA: [&str; 5] = ["바다", "해상", "연안", "근해", "먼바다"];
 
 /// 특보 현황 한 줄
@@ -55,7 +69,8 @@ pub fn detail_name(up: &str, reg: &str) -> String {
 
 /// 그 시각 경남 발효 현황 → {(특보, 수준코드, 구역코드): 행} (차례 유지 위해 BTreeMap 대신 Vec). 조회 실패면 None
 pub fn status(ctx: &mut Ctx, tm: &str) -> Option<Vec<Row>> {
-    let url = |t: &str| format!("{API}/typ01/url/wrn_now_data.php?fe=f&tm={t}&disp=0&help=0&authKey=");
+    let url =
+        |t: &str| format!("{API}/typ01/url/wrn_now_data.php?fe=f&tm={t}&disp=0&help=0&authKey=");
     let text = kma::get_text(ctx.fetch, &url(tm))?;
     let mut lines = alerts::data_lines(&text);
     for (before, keys) in alerts::pending(&lines, tm) {
@@ -66,7 +81,11 @@ pub fn status(ctx: &mut Ctx, tm: &str) -> Option<Vec<Row>> {
     let mut seen = std::collections::HashSet::new();
     let mut out = vec![];
     for l in lines {
-        let v: Vec<String> = l.trim_end_matches('=').split(',').map(|x| x.trim().to_string()).collect();
+        let v: Vec<String> = l
+            .trim_end_matches('=')
+            .split(',')
+            .map(|x| x.trim().to_string())
+            .collect();
         if v.len() < 9 {
             continue;
         }
@@ -79,7 +98,14 @@ pub fn status(ctx: &mut Ctx, tm: &str) -> Option<Vec<Row>> {
             continue;
         }
         if seen.insert((v[6].clone(), v[7].clone(), v[2].clone())) {
-            out.push(Row { wrn: v[6].clone(), lvl: lvl.into(), reg_id: v[2].clone(), name: detail_name(&v[1], &v[3]), tm_fc: v[4].clone(), tm_ef: v[5].clone() });
+            out.push(Row {
+                wrn: v[6].clone(),
+                lvl: lvl.into(),
+                reg_id: v[2].clone(),
+                name: detail_name(&v[1], &v[3]),
+                tm_fc: v[4].clone(),
+                tm_ef: v[5].clone(),
+            });
         }
     }
     Some(out)
@@ -140,7 +166,11 @@ pub fn runs_plain(r: &[(String, bool)]) -> String {
 
 /// 기준 시각에 나와 있던 가장 최근 단기예보 발표(KST 02 · 05 · … · 23시), 발표 뒤 15분은 아직 없다고 본다
 pub fn latest_short_issue(t: NaiveDateTime) -> NaiveDateTime {
-    let mut t = (t - Duration::minutes(15)).with_minute(0).unwrap().with_second(0).unwrap();
+    let mut t = (t - Duration::minutes(15))
+        .with_minute(0)
+        .unwrap()
+        .with_second(0)
+        .unwrap();
     while t.hour() % 3 != 2 {
         t -= Duration::hours(1);
     }
@@ -162,7 +192,10 @@ pub fn is_image(b: &[u8]) -> bool {
 
 /// 그림을 받는다 — 자료 없는 시각은 작은 빈 그림이 와서 크기로 거른다(_natural_report._받아두기, 최소 3000바이트)
 pub fn fetch_image(ctx: &mut Ctx, url: &str, min: usize) -> Option<Vec<u8>> {
-    ctx.fetch.get(url).ok().filter(|b| b.len() >= min && is_image(b))
+    ctx.fetch
+        .get(url)
+        .ok()
+        .filter(|b| b.len() >= min && is_image(b))
 }
 
 /// 레이더 전국(확대 없음)
@@ -170,5 +203,7 @@ pub const RADAR_ALL: &str = "zoom_level=0&zoom_x=0000000&zoom_y=0000000";
 
 /// 레이더 합성 그림 주소(_natural_report.레이더주소)
 pub fn radar_url(tm: &str, query: &str, zoom: &str) -> String {
-    format!("{API}/typ03/cgi/rdr/nph-rdr_cmp1_img?tm={tm}&{query}&color=C4&aws=0&map=HR&grid=2&legend=1&size=600&itv=5&{zoom}&gov=&authKey=")
+    format!(
+        "{API}/typ03/cgi/rdr/nph-rdr_cmp1_img?tm={tm}&{query}&color=C4&aws=0&map=HR&grid=2&legend=1&size=600&itv=5&{zoom}&gov=&authKey="
+    )
 }

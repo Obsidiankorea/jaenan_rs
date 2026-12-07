@@ -6,8 +6,8 @@
 //!   사본이 이긴다 — 화면에 '내 서식' 표시 · [원래 서식으로]로 되돌린다(지우지 않고 `내 서식\지난 서식\` 으로 옮김).
 //! - 사본에서 원래 칸(누름틀)이 빠졌으면 이름을 알려 준다 — 그 칸 자료는 안 들어간다.
 use crate::home;
-use jaenan_reports::{my_template, template_of, MY_TPL_DIR};
-use serde_json::{json, Value};
+use jaenan_reports::{MY_TPL_DIR, my_template, template_of};
+use serde_json::{Value, json};
 use std::path::PathBuf;
 
 fn shipped(key: &str) -> Option<(&'static str, PathBuf)> {
@@ -18,7 +18,9 @@ fn shipped(key: &str) -> Option<(&'static str, PathBuf)> {
 
 /// 화면 [서식 변경] 목록 — 서식이 없는 보고서는 빈 목록(단추를 숨긴다)
 pub fn list(key: &str) -> Value {
-    let Some((rel, orig)) = shipped(key) else { return json!([]) };
+    let Some((rel, orig)) = shipped(key) else {
+        return json!([]);
+    };
     let root = home::root();
     let my = my_template(&root, rel);
     let custom = my.is_file();
@@ -29,13 +31,24 @@ pub fn list(key: &str) -> Value {
     });
     if custom {
         if let Ok(m) = std::fs::metadata(&my).and_then(|m| m.modified()) {
-            item["mtime"] = json!(chrono::DateTime::<chrono::Local>::from(m).format("%Y-%m-%d %H:%M").to_string());
+            item["mtime"] = json!(
+                chrono::DateTime::<chrono::Local>::from(m)
+                    .format("%Y-%m-%d %H:%M")
+                    .to_string()
+            );
         }
         // 원래 칸이 빠졌나 — 열지 못하면 그것도 알린다
-        match (jaenan_hwp::Doc::open_path(&orig), jaenan_hwp::Doc::open_path(&my)) {
+        match (
+            jaenan_hwp::Doc::open_path(&orig),
+            jaenan_hwp::Doc::open_path(&my),
+        ) {
             (Ok(a), Ok(b)) => {
                 let have = b.field_names();
-                let missing: Vec<String> = a.field_names().into_iter().filter(|n| !have.contains(n)).collect();
+                let missing: Vec<String> = a
+                    .field_names()
+                    .into_iter()
+                    .filter(|n| !have.contains(n))
+                    .collect();
                 item["missing"] = json!(missing);
             }
             (_, Err(e)) => item["broken"] = json!(format!("고친 서식을 읽지 못함 — {e}")),
@@ -52,7 +65,8 @@ pub fn ensure(key: &str) -> Result<(PathBuf, bool), String> {
     if my.is_file() {
         return Ok((my, false));
     }
-    std::fs::create_dir_all(my.parent().unwrap()).map_err(|e| format!("내 서식 폴더를 못 만듦 — {e}"))?;
+    std::fs::create_dir_all(my.parent().unwrap())
+        .map_err(|e| format!("내 서식 폴더를 못 만듦 — {e}"))?;
     std::fs::copy(&orig, &my).map_err(|e| format!("서식을 못 베낌 — {e}"))?;
     Ok((my, true))
 }
@@ -66,10 +80,20 @@ pub fn reset(key: &str) -> Result<Option<PathBuf>, String> {
     }
     let old = home::root().join(MY_TPL_DIR).join("지난 서식");
     std::fs::create_dir_all(&old).map_err(|e| e.to_string())?;
-    let stem = my.file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
-    let ext = my.extension().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
-    let dst = old.join(format!("{stem}_{}.{ext}", chrono::Local::now().format("%Y%m%d_%H%M%S")));
-    std::fs::rename(&my, &dst).map_err(|e| format!("옮기지 못함(한글에서 열려 있으면 닫고 다시) — {e}"))?;
+    let stem = my
+        .file_stem()
+        .map(|x| x.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let ext = my
+        .extension()
+        .map(|x| x.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let dst = old.join(format!(
+        "{stem}_{}.{ext}",
+        chrono::Local::now().format("%Y%m%d_%H%M%S")
+    ));
+    std::fs::rename(&my, &dst)
+        .map_err(|e| format!("옮기지 못함(한글에서 열려 있으면 닫고 다시) — {e}"))?;
     Ok(Some(dst))
 }
 
@@ -83,7 +107,11 @@ mod tests {
     fn copy_list_reset() {
         let d = std::env::temp_dir().join(format!("jaenan_tpl_{}", std::process::id()));
         let rel = jaenan_reports::template_of("meeting").unwrap();
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(1).unwrap().join(rel);
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(1)
+            .unwrap()
+            .join(rel);
         std::fs::create_dir_all(d.join(rel).parent().unwrap()).unwrap();
         std::fs::copy(&src, d.join(rel)).unwrap();
         unsafe { std::env::set_var("JAENAN_HOME", &d) };

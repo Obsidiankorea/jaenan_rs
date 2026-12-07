@@ -28,9 +28,15 @@ pub async fn get_json(path: &str, timeout_s: u64) -> Result<Value, String> {
         .await
         .map_err(|e| format!("서버에 닿지 않음 — {}", short(&e)))?;
     let st = r.status();
-    let v: Value = r.json().await.map_err(|e| format!("서버 답을 못 읽음 — {}", short(&e)))?;
+    let v: Value = r
+        .json()
+        .await
+        .map_err(|e| format!("서버 답을 못 읽음 — {}", short(&e)))?;
     if !st.is_success() && v.get("ok") != Some(&json!(true)) {
-        return Err(v["error"].as_str().map(String::from).unwrap_or_else(|| format!("서버 {st}")));
+        return Err(v["error"]
+            .as_str()
+            .map(String::from)
+            .unwrap_or_else(|| format!("서버 {st}")));
     }
     Ok(v)
 }
@@ -43,9 +49,15 @@ pub async fn post_json(path: &str, body: &Value, timeout_s: u64) -> Result<Value
         .await
         .map_err(|e| format!("서버에 닿지 않음 — {}", short(&e)))?;
     let st = r.status();
-    let v: Value = r.json().await.map_err(|e| format!("서버 답을 못 읽음 — {}", short(&e)))?;
+    let v: Value = r
+        .json()
+        .await
+        .map_err(|e| format!("서버 답을 못 읽음 — {}", short(&e)))?;
     if !st.is_success() || v.get("ok") != Some(&json!(true)) {
-        return Err(v["error"].as_str().map(String::from).unwrap_or_else(|| format!("서버 {st}")));
+        return Err(v["error"]
+            .as_str()
+            .map(String::from)
+            .unwrap_or_else(|| format!("서버 {st}")));
     }
     Ok(v)
 }
@@ -58,7 +70,10 @@ pub async fn post_raw(path: &str, body: &Value, timeout_s: u64) -> Result<(u16, 
         .await
         .map_err(|e| format!("서버에 닿지 않음 — {}", short(&e)))?;
     let st = r.status().as_u16();
-    let v: Value = r.json().await.map_err(|e| format!("서버 답을 못 읽음 — {}", short(&e)))?;
+    let v: Value = r
+        .json()
+        .await
+        .map_err(|e| format!("서버 답을 못 읽음 — {}", short(&e)))?;
     Ok((st, v))
 }
 
@@ -69,7 +84,10 @@ pub async fn get_raw(path: &str, timeout_s: u64) -> Result<(u16, Value), String>
         .await
         .map_err(|e| format!("서버에 닿지 않음 — {}", short(&e)))?;
     let st = r.status().as_u16();
-    let v: Value = r.json().await.map_err(|e| format!("서버 답을 못 읽음 — {}", short(&e)))?;
+    let v: Value = r
+        .json()
+        .await
+        .map_err(|e| format!("서버 답을 못 읽음 — {}", short(&e)))?;
     Ok((st, v))
 }
 
@@ -117,10 +135,16 @@ pub async fn run(job: &str, args: &Value, mut on_wait: impl FnMut(u32)) -> Resul
         return Err("서버 토큰이 없거나 틀렸습니다 — api_keys.txt 의 WEATHER_SERVER_TOKEN".into());
     }
     if v.get("waiting") == Some(&json!(true)) {
-        return Err(format!("아직 발표 전 — {}", v["status"].as_str().unwrap_or("")));
+        return Err(format!(
+            "아직 발표 전 — {}",
+            v["status"].as_str().unwrap_or("")
+        ));
     }
     if v.get("ok") != Some(&json!(true)) {
-        return Err(v["error"].as_str().map(String::from).unwrap_or_else(|| format!("서버가 만들지 못했습니다({st})")));
+        return Err(v["error"]
+            .as_str()
+            .map(String::from)
+            .unwrap_or_else(|| format!("서버가 만들지 못했습니다({st})")));
     }
     Ok(v)
 }

@@ -24,14 +24,26 @@ pub fn load_stations(root: &std::path::Path) -> Vec<Station> {
         && let Ok(j) = serde_json::from_slice::<serde_json::Value>(&b)
     {
         for s in j["stations"].as_array().into_iter().flatten() {
-            let g = |k: &str| s[k].as_str().map(String::from).or_else(|| s[k].as_u64().map(|n| n.to_string()));
+            let g = |k: &str| {
+                s[k].as_str()
+                    .map(String::from)
+                    .or_else(|| s[k].as_u64().map(|n| n.to_string()))
+            };
             if let (Some(stn), Some(name), Some(sigun)) = (g("stn"), g("name"), g("sigun")) {
                 v.push(Station { stn, name, sigun });
             }
         }
     }
     if v.is_empty() {
-        v = SIGUN.iter().zip(REP_STN).map(|(c, s)| Station { stn: s.to_string(), name: c.to_string(), sigun: c.to_string() }).collect();
+        v = SIGUN
+            .iter()
+            .zip(REP_STN)
+            .map(|(c, s)| Station {
+                stn: s.to_string(),
+                name: c.to_string(),
+                sigun: c.to_string(),
+            })
+            .collect();
     }
     v
 }
@@ -68,9 +80,17 @@ pub fn min_snapshot(ctx: &mut Ctx, tm: &str) -> Snap {
     let num = |x: &str| x.parse::<f64>().ok().filter(|v| *v > -50.0);
     for _ in 0..2 {
         if let Some(t) = crate::kma::get_text(ctx.fetch, &url) {
-            let rows: Vec<Vec<&str>> = t.split('\n').filter(|l| !l.trim().is_empty() && !l.starts_with('#')).map(|l| l.split_whitespace().collect::<Vec<_>>()).filter(|p| p.len() >= 14).collect();
+            let rows: Vec<Vec<&str>> = t
+                .split('\n')
+                .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+                .map(|l| l.split_whitespace().collect::<Vec<_>>())
+                .filter(|p| p.len() >= 14)
+                .collect();
             if !rows.is_empty() {
-                return rows.iter().map(|p| (p[1].to_string(), (num(p[11]), num(p[13])))).collect();
+                return rows
+                    .iter()
+                    .map(|p| (p[1].to_string(), (num(p[11]), num(p[13]))))
+                    .collect();
             }
         }
     }
@@ -98,7 +118,11 @@ fn min_window() -> i64 {
 
 /// 매분자료 **한 번에** end-(n-1) ~ end(전 지점) → {분: {stn: (RN-60m, RN-DAY)}}. 실패면 빈 것(뒤에서 한 분씩 받는다) — emergency.rain.매분범위
 pub fn min_range(ctx: &mut Ctx, end: NaiveDateTime, n: i64) -> HashMap<String, Snap> {
-    let url = format!("{API}/typ01/cgi-bin/url/nph-aws2_min?tm1={}&tm2={}&stn=0&disp=0&help=0&authKey=", tm(end - Duration::minutes(n - 1)), tm(end));
+    let url = format!(
+        "{API}/typ01/cgi-bin/url/nph-aws2_min?tm1={}&tm2={}&stn=0&disp=0&help=0&authKey=",
+        tm(end - Duration::minutes(n - 1)),
+        tm(end)
+    );
     let num = |x: &str| x.parse::<f64>().ok().filter(|v| *v > -50.0);
     for _ in 0..2 {
         if let Some(t) = crate::kma::get_text(ctx.fetch, &url) {
@@ -106,7 +130,9 @@ pub fn min_range(ctx: &mut Ctx, end: NaiveDateTime, n: i64) -> HashMap<String, S
             for l in t.split('\n').filter(|l| !l.starts_with('#')) {
                 let p: Vec<&str> = l.split_whitespace().collect();
                 if p.len() >= 14 {
-                    out.entry(p[0].to_string()).or_default().insert(p[1].to_string(), (num(p[11]), num(p[13])));
+                    out.entry(p[0].to_string())
+                        .or_default()
+                        .insert(p[1].to_string(), (num(p[11]), num(p[13])));
                 }
             }
             if !out.is_empty() {
@@ -118,25 +144,62 @@ pub fn min_range(ctx: &mut Ctx, end: NaiveDateTime, n: i64) -> HashMap<String, S
 }
 
 /// 창이 알맞은지 나중에 보게 — 지연 분포 · 창밖(줄은 있는데 값 없음 = 늦음) · 안냄(응답에 없음) → 로그 + logs/매분지연.csv 한 줄. emergency.rain.매분지연기록
-fn lag_log(at: NaiveDateTime, win: i64, st: &[Station], found: &HashMap<String, NaiveDateTime>, seen: &std::collections::HashSet<String>) -> Vec<i64> {
+fn lag_log(
+    at: NaiveDateTime,
+    win: i64,
+    st: &[Station],
+    found: &HashMap<String, NaiveDateTime>,
+    seen: &std::collections::HashSet<String>,
+) -> Vec<i64> {
     let mut lag: Vec<i64> = found.values().map(|t| (at - *t).num_minutes()).collect();
     lag.sort();
-    let out: Vec<&str> = st.iter().filter(|s| seen.contains(&s.stn) && !found.contains_key(&s.stn)).map(|s| s.name.as_str()).collect();
-    let none: Vec<&str> = st.iter().filter(|s| !seen.contains(&s.stn)).map(|s| s.name.as_str()).collect();
+    let out: Vec<&str> = st
+        .iter()
+        .filter(|s| seen.contains(&s.stn) && !found.contains_key(&s.stn))
+        .map(|s| s.name.as_str())
+        .collect();
+    let none: Vec<&str> = st
+        .iter()
+        .filter(|s| !seen.contains(&s.stn))
+        .map(|s| s.name.as_str())
+        .collect();
     if !out.is_empty() {
         let more = if out.len() > 10 { " …" } else { "" };
-        eprintln!("[실측] ⚠️ {win}분 안에 매분자료 없는 지점 {}곳: {}{more} — 늘 이러면 emergency_prefs 'min_window' 를 늘린다", out.len(), out[..out.len().min(10)].join(", "));
+        eprintln!(
+            "[실측] ⚠️ {win}분 안에 매분자료 없는 지점 {}곳: {}{more} — 늘 이러면 emergency_prefs 'min_window' 를 늘린다",
+            out.len(),
+            out[..out.len().min(10)].join(", ")
+        );
     }
     if let Some(d) = PREFS_DIR.get() {
         let d = d.join("logs");
         let f = d.join("매분지연.csv");
         let new = !f.exists();
         let _ = std::fs::create_dir_all(&d);
-        if let Ok(mut fp) = std::fs::OpenOptions::new().create(true).append(true).open(&f) {
+        if let Ok(mut fp) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&f)
+        {
             use std::io::Write;
             let g = |i: Option<&i64>| i.map(|v| v.to_string()).unwrap_or_default();
-            let head = if new { "\u{feff}조회,창(분),지점,지연최소,지연중앙,지연최대,창밖,창밖지점,안냄\n" } else { "" };
-            let _ = write!(fp, "{head}{},{win},{},{},{},{},{},{},{}\n", at.format("%Y-%m-%d %H:%M"), st.len(), g(lag.first()), g(lag.get(lag.len() / 2)), g(lag.last()), out.len(), out.join(" "), none.join(" "));
+            let head = if new {
+                "\u{feff}조회,창(분),지점,지연최소,지연중앙,지연최대,창밖,창밖지점,안냄\n"
+            } else {
+                ""
+            };
+            let _ = write!(
+                fp,
+                "{head}{},{win},{},{},{},{},{},{},{}\n",
+                at.format("%Y-%m-%d %H:%M"),
+                st.len(),
+                g(lag.first()),
+                g(lag.get(lag.len() / 2)),
+                g(lag.last()),
+                out.len(),
+                out.join(" "),
+                none.join(" ")
+            );
         }
     }
     lag
@@ -226,11 +289,17 @@ fn acc_day(t: NaiveDateTime) -> NaiveDate {
 }
 fn prev_label(days: &[NaiveDate]) -> String {
     use chrono::Datelike;
-    let (Some(a), Some(b)) = (days.first(), days.last()) else { return String::new() };
+    let (Some(a), Some(b)) = (days.first(), days.last()) else {
+        return String::new();
+    };
     if a == b {
         return format!("{}.{}.", a.month(), a.day());
     }
-    let back = if b.month() != a.month() { format!("{}.{}.", b.month(), b.day()) } else { format!("{}.", b.day()) };
+    let back = if b.month() != a.month() {
+        format!("{}.{}.", b.month(), b.day())
+    } else {
+        format!("{}.", b.day())
+    };
     format!("{}.{}.~{back}", a.month(), a.day())
 }
 
@@ -248,7 +317,14 @@ fn latest(ctx: &mut Ctx, st: &[Station], base: NaiveDateTime) -> Option<(String,
 }
 
 /// build_rain_table — base_dt 없으면 ctx.now
-pub fn build(ctx: &mut Ctx, st: &[Station], base_dt: Option<NaiveDateTime>, days: i64, hours: Option<u32>, station_times: bool) -> Option<Table> {
+pub fn build(
+    ctx: &mut Ctx,
+    st: &[Station],
+    base_dt: Option<NaiveDateTime>,
+    days: i64,
+    hours: Option<u32>,
+    station_times: bool,
+) -> Option<Table> {
     let (mut tm0, mut snap_now) = latest(ctx, st, base_dt.unwrap_or(ctx.now))?;
     let mut base = dt(&tm0);
     let hmode = hours.is_some_and(|h| h >= 1);
@@ -273,8 +349,18 @@ pub fn build(ctx: &mut Ctx, st: &[Station], base_dt: Option<NaiveDateTime>, days
     };
     snaps.insert(tm0.clone(), snap_now.clone());
     let days = days.max(1);
-    let prev_days: Vec<NaiveDate> = if hmode { vec![] } else { (1..days).rev().map(|k| (day0 - Duration::days(k)).date()).collect() };
-    let mut need: Vec<String> = prev_days.iter().map(|d| tm(d.and_hms_opt(0, 0, 0).unwrap() + Duration::days(1))).collect();
+    let prev_days: Vec<NaiveDate> = if hmode {
+        vec![]
+    } else {
+        (1..days)
+            .rev()
+            .map(|k| (day0 - Duration::days(k)).date())
+            .collect()
+    };
+    let mut need: Vec<String> = prev_days
+        .iter()
+        .map(|d| tm(d.and_hms_opt(0, 0, 0).unwrap() + Duration::days(1)))
+        .collect();
     if show_earlier {
         need.push(tmof(earlier_end));
     }
@@ -285,15 +371,28 @@ pub fn build(ctx: &mut Ctx, st: &[Station], base_dt: Option<NaiveDateTime>, days
             snaps.insert(k, s);
         }
     }
-    let prev_snaps: Vec<Snap> = prev_days.iter().map(|d| snaps[&tm(d.and_hms_opt(0, 0, 0).unwrap() + Duration::days(1))].clone()).collect();
-    let snap_earlier = if show_earlier { snaps[&tmof(earlier_end)].clone() } else { HashMap::new() };
+    let prev_snaps: Vec<Snap> = prev_days
+        .iter()
+        .map(|d| snaps[&tm(d.and_hms_opt(0, 0, 0).unwrap() + Duration::days(1))].clone())
+        .collect();
+    let snap_earlier = if show_earlier {
+        snaps[&tmof(earlier_end)].clone()
+    } else {
+        HashMap::new()
+    };
     let mut cols: Vec<Col> = vec![];
     if !hmode {
         if show_earlier {
-            cols.push(Col { label: format!("0~{earlier_end}시"), kind: Kind::Sum(earlier_end) });
+            cols.push(Col {
+                label: format!("0~{earlier_end}시"),
+                kind: Kind::Sum(earlier_end),
+            });
         }
         for h in &indiv {
-            cols.push(Col { label: format!("{h}시"), kind: Kind::Hr1(*h) });
+            cols.push(Col {
+                label: format!("{h}시"),
+                kind: Kind::Hr1(*h),
+            });
         }
     }
     // 정시 자료가 아직 없는 최근 시각 — 매분
@@ -306,7 +405,12 @@ pub fn build(ctx: &mut Ctx, st: &[Station], base_dt: Option<NaiveDateTime>, days
         !mins[k].is_empty()
     };
     let want: Vec<&str> = st.iter().map(|s| s.stn.as_str()).collect();
-    let reference = base_dt.unwrap_or(ctx.now).with_second(0).unwrap().with_nanosecond(0).unwrap();
+    let reference = base_dt
+        .unwrap_or(ctx.now)
+        .with_second(0)
+        .unwrap()
+        .with_nanosecond(0)
+        .unwrap();
     let win = min_window();
     mins.extend(min_range(ctx, reference, win)); // 아래 분 조회는 거의 여기서(실패하면 한 분씩)
     let mut run_now = reference;
@@ -316,7 +420,10 @@ pub fn build(ctx: &mut Ctx, st: &[Station], base_dt: Option<NaiveDateTime>, days
         if !min_at(ctx, &mut mins, &k) {
             continue;
         }
-        let ok = want.iter().filter(|s| mins[&k].get(**s).is_some_and(|v| v.1.is_some())).count();
+        let ok = want
+            .iter()
+            .filter(|s| mins[&k].get(**s).is_some_and(|v| v.1.is_some()))
+            .count();
         if ok >= 5 {
             run_now = t;
             break;
@@ -330,19 +437,37 @@ pub fn build(ctx: &mut Ctx, st: &[Station], base_dt: Option<NaiveDateTime>, days
     }
     let last_full = marks.last().copied().unwrap_or(base);
     let partial = (run_now > last_full).then_some(run_now);
-    let valid: Vec<NaiveDateTime> = marks.iter().copied().filter(|h| min_at(ctx, &mut mins, &tm(*h))).collect();
-    let partial_ok = partial.is_some_and(|p| min_at(ctx, &mut mins, &tm(p)) && min_at(ctx, &mut mins, &tm(last_full)));
+    let valid: Vec<NaiveDateTime> = marks
+        .iter()
+        .copied()
+        .filter(|h| min_at(ctx, &mut mins, &tm(*h)))
+        .collect();
+    let partial_ok = partial
+        .is_some_and(|p| min_at(ctx, &mut mins, &tm(p)) && min_at(ctx, &mut mins, &tm(last_full)));
     for h in &valid {
-        cols.push(Col { label: format!("{}시", h.hour()), kind: Kind::Min60(tm(*h)) });
+        cols.push(Col {
+            label: format!("{}시", h.hour()),
+            kind: Kind::Min60(tm(*h)),
+        });
     }
     if partial_ok {
         let p = partial.unwrap();
-        cols.push(Col { label: p.format("%H:%M").to_string(), kind: Kind::MinPart(tm(p), tm(last_full)) });
+        cols.push(Col {
+            label: p.format("%H:%M").to_string(),
+            kind: Kind::MinPart(tm(p), tm(last_full)),
+        });
     }
     if hmode {
         let n = hours.unwrap() as i64;
         let left = 0.max(n - valid.len() as i64);
-        let front: Vec<Col> = (0..left).rev().map(|k| base - Duration::hours(k)).map(|t| Col { label: format!("{}시", t.hour()), kind: Kind::Hr1Abs(tm(t)) }).collect();
+        let front: Vec<Col> = (0..left)
+            .rev()
+            .map(|k| base - Duration::hours(k))
+            .map(|t| Col {
+                label: format!("{}시", t.hour()),
+                kind: Kind::Hr1Abs(tm(t)),
+            })
+            .collect();
         cols.splice(0..0, front);
     }
     for c in &cols {
@@ -361,8 +486,14 @@ pub fn build(ctx: &mut Ctx, st: &[Station], base_dt: Option<NaiveDateTime>, days
             _ => {}
         }
     }
-    let latest_min = if partial_ok { partial.map(tm) } else { valid.last().map(|t| tm(*t)) };
-    let midnight = latest_min.as_ref().is_some_and(|m| acc_day(dt(m)) > day0.date());
+    let latest_min = if partial_ok {
+        partial.map(tm)
+    } else {
+        valid.last().map(|t| tm(*t))
+    };
+    let midnight = latest_min
+        .as_ref()
+        .is_some_and(|m| acc_day(dt(m)) > day0.date());
     let mid_key = tm(day0 + Duration::days(1));
     // 지점마다 **자기 최신 분** — 표 값(일누계 · 진행 칸)도 이것으로(예전엔 기준 분 하나라 늦은 지점은 정시값 · 진행 칸 0).
     // station_times=false(종합)면 윗첨자만 뺀다
@@ -409,11 +540,24 @@ pub fn build(ctx: &mut Ctx, st: &[Station], base_dt: Option<NaiveDateTime>, days
     };
     let station = |stn: &str| -> Vals {
         let prev: f64 = prev_snaps.iter().map(|s| gv(s, stn).0.unwrap_or(0.0)).sum();
-        let hourly = if acc_day(base) == day0.date() { gv(&snap_now, stn).0 } else { None };
+        let hourly = if acc_day(base) == day0.date() {
+            gv(&snap_now, stn).0
+        } else {
+            None
+        };
         let minv = own(stn).and_then(|m| gv(&mins[&m], stn).1);
         let mut cand = vec![hourly.unwrap_or(0.0)];
         if midnight {
-            let day = mins.get(&mid_key).and_then(|m| m.get(stn)).and_then(|v| v.1).or_else(|| snaps.get(&mid_key).and_then(|m| m.get(stn)).and_then(|v| v.0));
+            let day = mins
+                .get(&mid_key)
+                .and_then(|m| m.get(stn))
+                .and_then(|v| v.1)
+                .or_else(|| {
+                    snaps
+                        .get(&mid_key)
+                        .and_then(|m| m.get(stn))
+                        .and_then(|v| v.0)
+                });
             if let Some(d) = day {
                 cand.push(d);
                 if let Some(m) = minv {
@@ -433,7 +577,10 @@ pub fn build(ctx: &mut Ctx, st: &[Station], base_dt: Option<NaiveDateTime>, days
                 Kind::Min60(k) => gv(&mins[k], stn).0.unwrap_or(0.0),
                 Kind::MinPart(e, s) => {
                     let e = own(stn).unwrap_or_else(|| e.clone()); // 그 지점의 최신 분(정시 앞이면 이 칸 몫 없음)
-                    match ((e >= *s).then(|| gv(&mins[&e], stn).1).flatten(), gv(&mins[s], stn).1) {
+                    match (
+                        (e >= *s).then(|| gv(&mins[&e], stn).1).flatten(),
+                        gv(&mins[s], stn).1,
+                    ) {
                         (Some(de), Some(ds)) => {
                             if acc_day(dt(&e)) != acc_day(dt(s)) {
                                 de
@@ -447,40 +594,78 @@ pub fn build(ctx: &mut Ctx, st: &[Station], base_dt: Option<NaiveDateTime>, days
             })
             .collect();
         if hmode {
-            let sum = round1(cv.iter().zip(&cols).filter(|(_, c)| !matches!(c.kind, Kind::MinPart(..))).map(|(v, _)| *v).sum());
-            return Vals { prev: 0.0, cols: cv, today, total: sum };
+            let sum = round1(
+                cv.iter()
+                    .zip(&cols)
+                    .filter(|(_, c)| !matches!(c.kind, Kind::MinPart(..)))
+                    .map(|(v, _)| *v)
+                    .sum(),
+            );
+            return Vals {
+                prev: 0.0,
+                cols: cv,
+                today,
+                total: sum,
+            };
         }
-        Vals { prev, total: prev + today, cols: cv, today }
+        Vals {
+            prev,
+            total: prev + today,
+            cols: cv,
+            today,
+        }
     };
     let mut daw: Vec<(String, Vec<StnRow>)> = vec![];
     for s in st {
         let mut v = station(&s.stn);
         v.total = round1(v.total);
-        let r = StnRow { sigun: s.sigun.clone(), name: s.name.clone(), v, part_off: offset.get(&s.stn).copied() };
+        let r = StnRow {
+            sigun: s.sigun.clone(),
+            name: s.name.clone(),
+            v,
+            part_off: offset.get(&s.stn).copied(),
+        };
         match daw.iter_mut().find(|x| x.0 == s.sigun) {
             Some(x) => x.1.push(r),
             None => daw.push((s.sigun.clone(), vec![r])),
         }
     }
     for x in daw.iter_mut() {
-        x.1.sort_by(|a, b| b.v.total.partial_cmp(&a.v.total).unwrap_or(std::cmp::Ordering::Equal)); // 같은 값은 차례 그대로(파이썬 sort 안정)
+        x.1.sort_by(|a, b| {
+            b.v.total
+                .partial_cmp(&a.v.total)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        }); // 같은 값은 차례 그대로(파이썬 sort 안정)
     }
     let mut rows = vec![];
     for (sg, stn) in SIGUN.iter().zip(REP_STN) {
         let k = stn.to_string();
         let v = station(&k);
-        let top = daw.iter().find(|x| x.0 == *sg).and_then(|x| x.1.first()).map(|t| (t.name.clone(), t.v.total));
-        rows.push(Row { sigun: sg.to_string(), v, daw: top, part_off: offset.get(&k).copied() });
+        let top = daw
+            .iter()
+            .find(|x| x.0 == *sg)
+            .and_then(|x| x.1.first())
+            .map(|t| (t.name.clone(), t.v.total));
+        rows.push(Row {
+            sigun: sg.to_string(),
+            v,
+            daw: top,
+            part_off: offset.get(&k).copied(),
+        });
     }
     let n = rows.len() as f64;
     let avg = Vals {
         prev: rows.iter().map(|r| r.v.prev).sum::<f64>() / n,
-        cols: (0..cols.len()).map(|i| rows.iter().map(|r| r.v.cols[i]).sum::<f64>() / n).collect(),
+        cols: (0..cols.len())
+            .map(|i| rows.iter().map(|r| r.v.cols[i]).sum::<f64>() / n)
+            .collect(),
         today: rows.iter().map(|r| r.v.today).sum::<f64>() / n,
         total: rows.iter().map(|r| r.v.total).sum::<f64>() / n,
     };
     let latest_dt = latest_min.as_deref().map(dt).unwrap_or(base);
-    let part_idx = cols.iter().position(|c| matches!(c.kind, Kind::MinPart(..)));
+    let part_idx = cols
+        .iter()
+        .position(|c| matches!(c.kind, Kind::MinPart(..)));
     Some(Table {
         base,
         latest: latest_dt,
@@ -489,7 +674,11 @@ pub fn build(ctx: &mut Ctx, st: &[Station], base_dt: Option<NaiveDateTime>, days
         avg,
         days,
         hours: if hmode { hours } else { None },
-        prev_label: if hmode { String::new() } else { prev_label(&prev_days) },
+        prev_label: if hmode {
+            String::new()
+        } else {
+            prev_label(&prev_days)
+        },
         show_total: hmode || !prev_days.is_empty(),
         daw_by_sigun: daw,
         part_idx,
@@ -525,7 +714,10 @@ pub fn fold_hours(t: &mut Table, keep: usize) {
         fold(&mut r.v.cols);
     }
     fold(&mut t.avg.cols);
-    let mut nc = vec![Col { label: name, kind: Kind::Sum(k as u32) }];
+    let mut nc = vec![Col {
+        label: name,
+        kind: Kind::Sum(k as u32),
+    }];
     nc.extend(t.cols[k..].iter().cloned());
     t.cols = nc;
     if let Some(p) = t.part_idx.as_mut() {
@@ -535,7 +727,15 @@ pub fn fold_hours(t: &mut Table, keep: usize) {
 
 /// 기간 다우지점 상위 [(값, 시군, 지점)] — 큰 순, 시군당 per 개, 모두 n 개(다우지점고르기)
 pub fn top_stations(t: &Table, per: usize, n: usize) -> Vec<(f64, String, String)> {
-    let mut all: Vec<(f64, String, String)> = t.daw_by_sigun.iter().flat_map(|(sg, l)| l.iter().filter(|d| d.v.total > 0.0).map(move |d| (d.v.total, sg.clone(), d.name.clone()))).collect();
+    let mut all: Vec<(f64, String, String)> = t
+        .daw_by_sigun
+        .iter()
+        .flat_map(|(sg, l)| {
+            l.iter()
+                .filter(|d| d.v.total > 0.0)
+                .map(move |d| (d.v.total, sg.clone(), d.name.clone()))
+        })
+        .collect();
     all.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
     let mut out = vec![];
     let mut cnt: HashMap<String, usize> = HashMap::new();
@@ -567,10 +767,23 @@ mod tests {
 
     #[test]
     fn 범위_한_번을_분마다_나눈다() {
-        let row = |tm: &str, stn: &str, day: &str| format!("{tm} {stn} {} {day} 90.0", ["0.0"; 11].join(" "));
-        let body = ["#START7777".to_string(), row("202611262310", "155", "1.0"), row("202611262311", "155", "-99.9"), row("202611262311", "192", "2.0")].join("\n");
+        let row = |tm: &str, stn: &str, day: &str| {
+            format!("{tm} {stn} {} {day} 90.0", ["0.0"; 11].join(" "))
+        };
+        let body = [
+            "#START7777".to_string(),
+            row("202611262310", "155", "1.0"),
+            row("202611262311", "155", "-99.9"),
+            row("202611262311", "192", "2.0"),
+        ]
+        .join("\n");
         let mut f = One(body);
-        let mut ctx = Ctx { tm: String::new(), now: dt("202611262311"), kind: crate::Kind::Weather, fetch: &mut f };
+        let mut ctx = Ctx {
+            tm: String::new(),
+            now: dt("202611262311"),
+            kind: crate::Kind::Weather,
+            fetch: &mut f,
+        };
         let m = min_range(&mut ctx, dt("202611262311"), 15);
         assert_eq!(m.len(), 2);
         assert_eq!(m["202611262311"]["155"], (Some(0.0), None));

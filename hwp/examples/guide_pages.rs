@@ -5,12 +5,24 @@ fn main() {
     let a: Vec<String> = std::env::args().collect();
     let mut d = jaenan_hwp::Doc::open_path(&a[1]).expect("열기");
     // 메모마다 붙은 본문 문단 글(anchor) — 쪽 그림에서 그 줄을 찾아 구역에 붙인다
-    let mut memos: Vec<serde_json::Value> = serde_json::from_str(&d.core.get_memo_list_json()).unwrap_or_default();
+    let mut memos: Vec<serde_json::Value> =
+        serde_json::from_str(&d.core.get_memo_list_json()).unwrap_or_default();
     for m in memos.iter_mut() {
         let (s, p) = (m["sectionIndex"].as_u64(), m["paraIndex"].as_u64());
         if let (Some(s), Some(p)) = (s, p) {
-            if let Some(para) = d.core.document().sections.get(s as usize).and_then(|x| x.paragraphs.get(p as usize)) {
-                m["anchor"] = serde_json::json!(para.text.chars().filter(|c| !('\u{E000}'..='\u{F8FF}').contains(c)).collect::<String>());
+            if let Some(para) = d
+                .core
+                .document()
+                .sections
+                .get(s as usize)
+                .and_then(|x| x.paragraphs.get(p as usize))
+            {
+                m["anchor"] = serde_json::json!(
+                    para.text
+                        .chars()
+                        .filter(|c| !('\u{E000}'..='\u{F8FF}').contains(c))
+                        .collect::<String>()
+                );
             }
         }
     }
@@ -18,10 +30,16 @@ fn main() {
     let mut pua = std::collections::BTreeSet::new();
     fn walk(ps: &[rhwp::model::paragraph::Paragraph], out: &mut std::collections::BTreeSet<char>) {
         for p in ps {
-            out.extend(p.text.chars().filter(|c| ('\u{E000}'..='\u{F8FF}').contains(c)));
+            out.extend(
+                p.text
+                    .chars()
+                    .filter(|c| ('\u{E000}'..='\u{F8FF}').contains(c)),
+            );
             for c in &p.controls {
                 match c {
-                    rhwp::model::control::Control::Table(t) => t.cells.iter().for_each(|c| walk(&c.paragraphs, out)),
+                    rhwp::model::control::Control::Table(t) => {
+                        t.cells.iter().for_each(|c| walk(&c.paragraphs, out))
+                    }
                     rhwp::model::control::Control::Shape(s) => {
                         if let Some(tb) = s.drawing().and_then(|d| d.text_box.as_ref()) {
                             walk(&tb.paragraphs, out)
@@ -48,5 +66,10 @@ fn main() {
     let pdf = d.core.render_document_pdf_native().expect("PDF");
     std::fs::write(&a[2], pdf).expect("쓰기");
     std::fs::write(&a[3], memos).expect("쓰기");
-    eprintln!("기호 바꿈: {:?}", pua.iter().map(|c| format!("{:04X}", *c as u32)).collect::<Vec<_>>());
+    eprintln!(
+        "기호 바꿈: {:?}",
+        pua.iter()
+            .map(|c| format!("{:04X}", *c as u32))
+            .collect::<Vec<_>>()
+    );
 }

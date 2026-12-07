@@ -9,21 +9,35 @@ fn walk(ps: &[Paragraph], depth: usize, tag: &str) {
     for (i, p) in ps.iter().enumerate() {
         let t = p.text.replace('\n', "⏎");
         if !t.trim().is_empty() || std::env::var("FULL").is_ok() {
-            println!("{pad}{tag}{i}: {t}{}", if p.controls.is_empty() { "" } else { " ◆" });
+            println!(
+                "{pad}{tag}{i}: {t}{}",
+                if p.controls.is_empty() { "" } else { " ◆" }
+            );
         }
         for c in &p.controls {
             match c {
                 Control::Table(tb) => {
                     println!("{pad}  [표 {}x{}]", tb.row_count, tb.col_count);
                     for cell in &tb.cells {
-                        let s: Vec<String> = cell.paragraphs.iter().map(|q| q.text.replace('\n', "⏎")).filter(|s| !s.trim().is_empty()).collect();
+                        let s: Vec<String> = cell
+                            .paragraphs
+                            .iter()
+                            .map(|q| q.text.replace('\n', "⏎"))
+                            .filter(|s| !s.trim().is_empty())
+                            .collect();
                         if !s.is_empty() {
                             println!("{pad}    ({},{}) {}", cell.row, cell.col, s.join(" ⏐ "));
                         }
                         for q in &cell.paragraphs {
                             for c2 in &q.controls {
                                 if let Control::Picture(pic) = c2 {
-                                    println!("{pad}    ({},{}) [그림 {:.0}x{:.0}mm]", cell.row, cell.col, pic.common.width as f64 * 25.4 / 7200.0, pic.common.height as f64 * 25.4 / 7200.0);
+                                    println!(
+                                        "{pad}    ({},{}) [그림 {:.0}x{:.0}mm]",
+                                        cell.row,
+                                        cell.col,
+                                        pic.common.width as f64 * 25.4 / 7200.0,
+                                        pic.common.height as f64 * 25.4 / 7200.0
+                                    );
                                 }
                                 if let Control::Table(_) = c2 {
                                     println!("{pad}    ({},{}) [안쪽 표]", cell.row, cell.col);
@@ -33,7 +47,11 @@ fn walk(ps: &[Paragraph], depth: usize, tag: &str) {
                         }
                     }
                 }
-                Control::Picture(pic) => println!("{pad}  [그림 {:.0}x{:.0}mm]", pic.common.width as f64 * 25.4 / 7200.0, pic.common.height as f64 * 25.4 / 7200.0),
+                Control::Picture(pic) => println!(
+                    "{pad}  [그림 {:.0}x{:.0}mm]",
+                    pic.common.width as f64 * 25.4 / 7200.0,
+                    pic.common.height as f64 * 25.4 / 7200.0
+                ),
                 Control::Shape(s) => {
                     if let Some(tb) = s.drawing().and_then(|d| d.text_box.as_ref()) {
                         println!("{pad}  [글상자]");
@@ -52,7 +70,11 @@ fn main() {
     println!("== 누름틀");
     for f in d.fields() {
         if !f.name.is_empty() {
-            println!("  {} = {:?}", f.name, f.value.chars().take(60).collect::<String>());
+            println!(
+                "  {} = {:?}",
+                f.name,
+                f.value.chars().take(60).collect::<String>()
+            );
         }
     }
     for (si, s) in d.core.document().sections.iter().enumerate() {

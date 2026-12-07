@@ -13,13 +13,16 @@ use std::sync::LazyLock;
 pub const DAY_LABELS: [&str; 4] = ["오늘", "내일", "모레", "글피"];
 const DAYS: usize = 4;
 
-static ITEM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"○[ \t]*(?:\(([^)]*)\))?[ \t]*").unwrap());
+static ITEM: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"○[ \t]*(?:\(([^)]*)\))?[ \t]*").unwrap());
 static WS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").unwrap());
 static WS2: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[ \t]{2,}").unwrap());
 static TILDE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[~∼〜～\-]").unwrap());
-static BUUL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"부산\s*[,·]\s*울산\s*[,·]\s*(?:경상남도|경남)").unwrap());
+static BUUL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"부산\s*[,·]\s*울산\s*[,·]\s*(?:경상남도|경남)").unwrap());
 static DAYNUM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\d{1,2})\s*일").unwrap());
-static RANGE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\d{1,2})\s*[~∼〜～\-]\s*\d{1,2}\s*일").unwrap());
+static RANGE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(\d{1,2})\s*[~∼〜～\-]\s*\d{1,2}\s*일").unwrap());
 static PAREN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\(([^)]*)\)").unwrap());
 static NL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s*\n\s*").unwrap());
 static P_BUUL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"부울경").unwrap());
@@ -48,9 +51,20 @@ fn items(text: &str) -> Vec<(String, String)> {
     let mut out = vec![];
     for (i, m) in ms.iter().enumerate() {
         let whole = m.get(0).unwrap();
-        let end = ms.get(i + 1).map(|n| n.get(0).unwrap().start()).unwrap_or(text.len());
-        let body = WS.replace_all(&text[whole.end()..end], " ").trim().to_string();
-        out.push((m.get(1).map(|x| x.as_str().trim().to_string()).unwrap_or_default(), body));
+        let end = ms
+            .get(i + 1)
+            .map(|n| n.get(0).unwrap().start())
+            .unwrap_or(text.len());
+        let body = WS
+            .replace_all(&text[whole.end()..end], " ")
+            .trim()
+            .to_string();
+        out.push((
+            m.get(1)
+                .map(|x| x.as_str().trim().to_string())
+                .unwrap_or_default(),
+            body,
+        ));
     }
     out
 }
@@ -79,8 +93,23 @@ pub fn clean_detail(text: &str) -> String {
     if it.is_empty() {
         return WS2.replace_all(&t, " ").trim().to_string();
     }
-    let lines: Vec<String> = it.iter().map(|(h, b)| if h.is_empty() { format!("○ {b}") } else { format!("○ ({h}) {b}") }.trim().to_string()).collect();
-    lines.into_iter().filter(|l| !l.is_empty() && l != "○").collect::<Vec<_>>().join("\r\n")
+    let lines: Vec<String> = it
+        .iter()
+        .map(|(h, b)| {
+            if h.is_empty() {
+                format!("○ {b}")
+            } else {
+                format!("○ ({h}) {b}")
+            }
+            .trim()
+            .to_string()
+        })
+        .collect();
+    lines
+        .into_iter()
+        .filter(|l| !l.is_empty() && l != "○")
+        .collect::<Vec<_>>()
+        .join("\r\n")
 }
 
 pub fn split_by_day(text: &str) -> [String; DAYS] {
@@ -132,7 +161,11 @@ fn blocks(text: &str) -> Vec<(String, Vec<String>)> {
             cur.push(*c);
         }
         parts.push(cur);
-        let parts: Vec<String> = parts.iter().map(|p| p.trim_matches([' ', '\t']).to_string()).filter(|p| !p.is_empty()).collect();
+        let parts: Vec<String> = parts
+            .iter()
+            .map(|p| p.trim_matches([' ', '\t']).to_string())
+            .filter(|p| !p.is_empty())
+            .collect();
         if let Some((head, rest)) = parts.split_first() {
             out.push((head.clone(), rest.to_vec()));
         }
@@ -160,12 +193,19 @@ fn first_day(s: &str) -> Option<u32> {
 fn day_index(text: &str) -> std::collections::HashMap<u32, usize> {
     let mut out = std::collections::HashMap::new();
     for (h, _) in items(text) {
-        let days: Vec<u32> = DAYNUM.captures_iter(&h).filter_map(|m| m[1].parse().ok()).collect();
+        let days: Vec<u32> = DAYNUM
+            .captures_iter(&h)
+            .filter_map(|m| m[1].parse().ok())
+            .collect();
         let span = day_span(&h);
         if days.is_empty() || span.is_empty() {
             continue;
         }
-        let pairs: Vec<(u32, usize)> = if days.len() == span.len() { days.into_iter().zip(span).collect() } else { days.into_iter().map(|d| (d, span[0])).collect() };
+        let pairs: Vec<(u32, usize)> = if days.len() == span.len() {
+            days.into_iter().zip(span).collect()
+        } else {
+            days.into_iter().map(|d| (d, span[0])).collect()
+        };
         for (d, i) in pairs {
             if i < DAYS {
                 out.entry(d).or_insert(i);
@@ -215,7 +255,15 @@ pub fn format_precip(text: &str) -> String {
         return precip_replace(text);
     }
     bs.iter()
-        .map(|(h, its)| format!("* {}{}", precip_replace(h), its.iter().map(|a| format!("- {}", precip_replace(a.trim_start_matches('-').trim()))).collect::<String>()))
+        .map(|(h, its)| {
+            format!(
+                "* {}{}",
+                precip_replace(h),
+                its.iter()
+                    .map(|a| format!("- {}", precip_replace(a.trim_start_matches('-').trim())))
+                    .collect::<String>()
+            )
+        })
         .collect::<Vec<_>>()
         .join("\r\n")
 }
@@ -225,8 +273,17 @@ fn xml_tag(xml: &str, tag: &str) -> Option<String> {
     let s = xml.find(&open)? + open.len();
     let e = xml[s..].find(&format!("</{tag}>"))? + s;
     let raw = &xml[s..e];
-    let raw = raw.strip_prefix("<![CDATA[").and_then(|r| r.strip_suffix("]]>")).unwrap_or(raw);
-    Some(raw.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&"))
+    let raw = raw
+        .strip_prefix("<![CDATA[")
+        .and_then(|r| r.strip_suffix("]]>"))
+        .unwrap_or(raw);
+    Some(
+        raw.replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
+            .replace("&amp;", "&"),
+    )
 }
 
 /// 일자별 통보문 본문 · 그 날 예상 강수량 줄 — 서버판 _통보문조각(강수 줄은 맑은 고딕 10pt)
@@ -238,8 +295,14 @@ pub struct DayParts {
 
 pub fn fill(ctx: &mut Ctx, v: &mut Values) -> DayParts {
     let none = || "none".to_string();
-    let url = format!("{}/api/typ02/openApi/VilageFcstMsgService/getWthrSituation?pageNo=1&numOfRows=10&dataType=XML&stnId=159&authKey=", kma::HOST);
-    let parsed = kma::get_text(ctx.fetch, &url).and_then(|x| xml_tag(&x, "wfSv1")).map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+    let url = format!(
+        "{}/api/typ02/openApi/VilageFcstMsgService/getWthrSituation?pageNo=1&numOfRows=10&dataType=XML&stnId=159&authKey=",
+        kma::HOST
+    );
+    let parsed = kma::get_text(ctx.fetch, &url)
+        .and_then(|x| xml_tag(&x, "wfSv1"))
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty());
     let Some(text) = parsed else {
         for k in ["종합", "동네예보 통보문"] {
             v.insert(k.into(), none());
@@ -254,7 +317,10 @@ pub fn fill(ctx: &mut Ctx, v: &mut Values) -> DayParts {
         (Some(p), true) => {
             let s = p + "□ (종합)".len();
             match text[s..].find('○') {
-                Some(c) => (text[s..s + c].trim().to_string(), text[s + c..].trim().to_string()),
+                Some(c) => (
+                    text[s..s + c].trim().to_string(),
+                    text[s + c..].trim().to_string(),
+                ),
                 None => (text[s..].trim().to_string(), String::new()),
             }
         }
@@ -270,11 +336,32 @@ pub fn fill(ctx: &mut Ctx, v: &mut Values) -> DayParts {
     v.insert("종합".into(), summary);
     v.insert("동네예보 통보문".into(), clean_detail(&detail));
     for i in 0..DAYS {
-        let body = if days[i].is_empty() { none() } else { days[i].clone() };
-        v.insert(format!("동네예보 통보문{}", i + 1), if lines[i].is_empty() { body } else { String::new() });
+        let body = if days[i].is_empty() {
+            none()
+        } else {
+            days[i].clone()
+        };
+        v.insert(
+            format!("동네예보 통보문{}", i + 1),
+            if lines[i].is_empty() {
+                body
+            } else {
+                String::new()
+            },
+        );
     }
-    v.insert("강수량".into(), if precip.is_empty() || precip == "none" { none() } else { format_precip(&precip) });
-    DayParts { days: days.map(|d| if d.is_empty() { none() } else { d }), precip: lines }
+    v.insert(
+        "강수량".into(),
+        if precip.is_empty() || precip == "none" {
+            none()
+        } else {
+            format_precip(&precip)
+        },
+    );
+    DayParts {
+        days: days.map(|d| if d.is_empty() { none() } else { d }),
+        precip: lines,
+    }
 }
 
 // ── 자연재난 보고서의 기상전망(_natural_report.기상전망 · 전망줄들 · 머리표다시 · 예상강수량글) ──
@@ -296,7 +383,13 @@ pub fn tidy(t: &str) -> String {
     P_ULSAN.replace_all(&t, "").trim().to_string()
 }
 
-const NAMES: [(i64, &str); 5] = [(-1, "어제"), (0, "오늘"), (1, "내일"), (2, "모레"), (3, "글피")];
+const NAMES: [(i64, &str); 5] = [
+    (-1, "어제"),
+    (0, "오늘"),
+    (1, "내일"),
+    (2, "모레"),
+    (3, "글피"),
+];
 fn day_name(n: i64) -> Option<&'static str> {
     NAMES.iter().find(|x| x.0 == n).map(|x| x.1)
 }
@@ -305,13 +398,30 @@ fn day_name(n: i64) -> Option<&'static str> {
 pub fn reheader(h: &str, issued: chrono::NaiveDate, base: chrono::NaiveDate) -> String {
     use chrono::Datelike;
     let d = day_span(h);
-    let (Some(a), Some(b)) = (d.first(), d.last()) else { return h.to_string() };
-    let (first, last) = (issued + chrono::Duration::days(*a as i64), issued + chrono::Duration::days(*b as i64));
-    let (n1, n2) = (day_name((first - base).num_days()), day_name((last - base).num_days()));
-    let (Some(n1), Some(n2)) = (n1, n2) else {
-        return format!("{}.{}.", first.month(), first.day()) + &if first == last { String::new() } else { format!("~{}.{}.", last.month(), last.day()) };
+    let (Some(a), Some(b)) = (d.first(), d.last()) else {
+        return h.to_string();
     };
-    let front = if first == last { n1.to_string() } else { format!("{n1}~{n2}") };
+    let (first, last) = (
+        issued + chrono::Duration::days(*a as i64),
+        issued + chrono::Duration::days(*b as i64),
+    );
+    let (n1, n2) = (
+        day_name((first - base).num_days()),
+        day_name((last - base).num_days()),
+    );
+    let (Some(n1), Some(n2)) = (n1, n2) else {
+        return format!("{}.{}.", first.month(), first.day())
+            + &if first == last {
+                String::new()
+            } else {
+                format!("~{}.{}.", last.month(), last.day())
+            };
+    };
+    let front = if first == last {
+        n1.to_string()
+    } else {
+        format!("{n1}~{n2}")
+    };
     let back = match h.split_once(',') {
         Some((_, r)) => r.trim().to_string(),
         None if first == last => format!("{}일", first.day()),
@@ -322,15 +432,33 @@ pub fn reheader(h: &str, issued: chrono::NaiveDate, base: chrono::NaiveDate) -> 
 
 /// 통보문을 받아 줄로 — 못 받으면 빈 것
 pub fn outlook(ctx: &mut Ctx, base: chrono::NaiveDate) -> Outlook {
-    let url = format!("{}/api/typ02/openApi/VilageFcstMsgService/getWthrSituation?pageNo=1&numOfRows=10&dataType=XML&stnId=159&authKey=", kma::HOST);
-    let Some(xml) = kma::get_text(ctx.fetch, &url) else { return Outlook::default() };
-    let issue = xml_tag(&xml, "tmFc").map(|t| t.trim().to_string()).unwrap_or_default();
-    let Some(text) = xml_tag(&xml, "wfSv1").map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) else { return Outlook { issue, ..Default::default() } };
+    let url = format!(
+        "{}/api/typ02/openApi/VilageFcstMsgService/getWthrSituation?pageNo=1&numOfRows=10&dataType=XML&stnId=159&authKey=",
+        kma::HOST
+    );
+    let Some(xml) = kma::get_text(ctx.fetch, &url) else {
+        return Outlook::default();
+    };
+    let issue = xml_tag(&xml, "tmFc")
+        .map(|t| t.trim().to_string())
+        .unwrap_or_default();
+    let Some(text) = xml_tag(&xml, "wfSv1")
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+    else {
+        return Outlook {
+            issue,
+            ..Default::default()
+        };
+    };
     let (summary, mut detail) = match (text.find("□ (종합)"), text.contains('○')) {
         (Some(p), true) => {
             let s = p + "□ (종합)".len();
             match text[s..].find('○') {
-                Some(c) => (text[s..s + c].trim().to_string(), text[s + c..].trim().to_string()),
+                Some(c) => (
+                    text[s..s + c].trim().to_string(),
+                    text[s + c..].trim().to_string(),
+                ),
                 None => (text[s..].trim().to_string(), String::new()),
             }
         }
@@ -342,9 +470,13 @@ pub fn outlook(ctx: &mut Ctx, base: chrono::NaiveDate) -> Outlook {
         detail = detail[..i].trim().to_string();
     }
     let detail = clean_detail(&detail);
-    let issued = chrono::NaiveDate::parse_from_str(issue.get(..8).unwrap_or(""), "%Y%m%d").unwrap_or(base);
+    let issued =
+        chrono::NaiveDate::parse_from_str(issue.get(..8).unwrap_or(""), "%Y%m%d").unwrap_or(base);
     let mut lines = vec![];
-    let s = WS.replace_all(&tidy(&fcst_replace(&summary)), " ").trim().to_string();
+    let s = WS
+        .replace_all(&tidy(&fcst_replace(&summary)), " ")
+        .trim()
+        .to_string();
     if !s.is_empty() && s != "none" {
         lines.push(format!("(종합) {s}"));
     }
@@ -352,11 +484,19 @@ pub fn outlook(ctx: &mut Ctx, base: chrono::NaiveDate) -> Outlook {
         for (h, b) in items(&detail) {
             let b = tidy(&b);
             if !b.is_empty() {
-                lines.push(if h.is_empty() { b } else { format!("({}) {b}", reheader(&h, issued, base)) });
+                lines.push(if h.is_empty() {
+                    b
+                } else {
+                    format!("({}) {b}", reheader(&h, issued, base))
+                });
             }
         }
     }
-    Outlook { issue, lines, precip }
+    Outlook {
+        issue,
+        lines,
+        precip,
+    }
 }
 
 static PAREN1: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\(([^)]*)\)").unwrap());
@@ -372,7 +512,10 @@ pub fn precip_sentence(raw: &str) -> String {
             continue;
         }
         if s.starts_with('*') {
-            let p = PAREN1.captures(s).map(|c| c[1].to_string()).unwrap_or_default();
+            let p = PAREN1
+                .captures(s)
+                .map(|c| c[1].to_string())
+                .unwrap_or_default();
             items.push((p, vec![], s.contains("소나기")));
             cur = Some(items.len() - 1);
         } else if s.starts_with('-')
@@ -389,24 +532,43 @@ pub fn precip_sentence(raw: &str) -> String {
                 s = c[2].to_string();
             }
             if let Some((a, b)) = s.split_once(':') {
-                items[i].1.push((a.trim().to_string(), b.trim().to_string()));
+                items[i]
+                    .1
+                    .push((a.trim().to_string(), b.trim().to_string()));
             }
         }
     }
     let mut parts = vec![];
     for (period, pairs, shower) in items {
-        let gn: Vec<_> = pairs.iter().filter(|(a, _)| ["경남", "경상남도", "도내"].iter().any(|k| a.contains(k))).collect();
+        let gn: Vec<_> = pairs
+            .iter()
+            .filter(|(a, _)| ["경남", "경상남도", "도내"].iter().any(|k| a.contains(k)))
+            .collect();
         if gn.is_empty() {
             continue;
         }
-        let val = if gn.len() == 1 { gn[0].1.clone() } else { gn.iter().map(|(a, v)| format!("{} {v}", tidy(a).replace("경상남도", "경남"))).collect::<Vec<_>>().join(", ") };
+        let val = if gn.len() == 1 {
+            gn[0].1.clone()
+        } else {
+            gn.iter()
+                .map(|(a, v)| format!("{} {v}", tidy(a).replace("경상남도", "경남")))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
         parts.push((period + if shower { ", 소나기" } else { "" }, val));
     }
     if parts.is_empty() {
         return "예상강수량 없음".into();
     }
-    let first = if parts[0].0.is_empty() { format!("예상강수량 : {}", parts[0].1) } else { format!("예상강수량({}) : {}", parts[0].0, parts[0].1) };
-    std::iter::once(first).chain(parts[1..].iter().map(|(p, v)| format!("({p}) {v}"))).collect::<Vec<_>>().join(", ")
+    let first = if parts[0].0.is_empty() {
+        format!("예상강수량 : {}", parts[0].1)
+    } else {
+        format!("예상강수량({}) : {}", parts[0].0, parts[0].1)
+    };
+    std::iter::once(first)
+        .chain(parts[1..].iter().map(|(p, v)| format!("({p}) {v}")))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 #[cfg(test)]

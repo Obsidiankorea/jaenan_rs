@@ -20,10 +20,13 @@ const DEFAULT: &str = "http://112.100.10.186:8080";
 static REACH: Mutex<Option<(std::time::Instant, bool)>> = Mutex::new(None);
 
 pub fn base() -> String {
-    std::env::var("BANGJAE_URL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| {
-        let k = home::key("BANGJAE_BASE");
-        if k.is_empty() { DEFAULT.into() } else { k }
-    })
+    std::env::var("BANGJAE_URL")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| {
+            let k = home::key("BANGJAE_BASE");
+            if k.is_empty() { DEFAULT.into() } else { k }
+        })
 }
 
 /// 스방 서버에 닿나(행망 PC 인가)
@@ -40,10 +43,27 @@ pub fn reachable() -> bool {
         return v;
     }
     let b = base();
-    let hostport = b.split("://").nth(1).unwrap_or(&b).split('/').next().unwrap_or("").to_string();
-    let hp = if hostport.contains(':') { hostport } else { format!("{hostport}:80") };
+    let hostport = b
+        .split("://")
+        .nth(1)
+        .unwrap_or(&b)
+        .split('/')
+        .next()
+        .unwrap_or("")
+        .to_string();
+    let hp = if hostport.contains(':') {
+        hostport
+    } else {
+        format!("{hostport}:80")
+    };
     use std::net::ToSocketAddrs;
-    let ok = hp.to_socket_addrs().ok().and_then(|mut a| a.next()).is_some_and(|a| std::net::TcpStream::connect_timeout(&a, std::time::Duration::from_millis(1500)).is_ok());
+    let ok = hp
+        .to_socket_addrs()
+        .ok()
+        .and_then(|mut a| a.next())
+        .is_some_and(|a| {
+            std::net::TcpStream::connect_timeout(&a, std::time::Duration::from_millis(1500)).is_ok()
+        });
     *g = Some((std::time::Instant::now(), ok));
     ok
 }
@@ -56,19 +76,46 @@ fn bangjae_dir() -> std::path::PathBuf {
         return d.into();
     }
     let p = home::prefs();
-    let v = p.get("bangjae_dir").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).unwrap_or(r"..\bangjae").replace('\\', std::path::MAIN_SEPARATOR_STR);
+    let v = p
+        .get("bangjae_dir")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(r"..\bangjae")
+        .replace('\\', std::path::MAIN_SEPARATOR_STR);
     let pb = std::path::PathBuf::from(&v);
-    if pb.is_absolute() { pb } else { home::root().join(pb) }
+    if pb.is_absolute() {
+        pb
+    } else {
+        home::root().join(pb)
+    }
 }
 
 #[cfg(windows)]
 fn dpapi(b64: &str) -> Option<String> {
     use base64::Engine;
     use windows_sys::Win32::Security::Cryptography::{CRYPT_INTEGER_BLOB, CryptUnprotectData};
-    let mut data = base64::engine::general_purpose::STANDARD.decode(b64.trim()).ok()?;
-    let inp = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_mut_ptr() };
-    let mut out = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
-    let ok = unsafe { CryptUnprotectData(&inp, std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), std::ptr::null(), 0, &mut out) };
+    let mut data = base64::engine::general_purpose::STANDARD
+        .decode(b64.trim())
+        .ok()?;
+    let inp = CRYPT_INTEGER_BLOB {
+        cbData: data.len() as u32,
+        pbData: data.as_mut_ptr(),
+    };
+    let mut out = CRYPT_INTEGER_BLOB {
+        cbData: 0,
+        pbData: std::ptr::null_mut(),
+    };
+    let ok = unsafe {
+        CryptUnprotectData(
+            &inp,
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+            0,
+            &mut out,
+        )
+    };
     if ok == 0 || out.pbData.is_null() {
         return None;
     }
@@ -104,7 +151,11 @@ fn why(e: &reqwest::Error) -> String {
 /// 본문 앞부분 한 줄(로그용)
 fn peek(body: &str) -> String {
     let t: String = body.split_whitespace().collect::<Vec<_>>().join(" ");
-    if t.is_empty() { "빈 본문".into() } else { t.chars().take(120).collect() }
+    if t.is_empty() {
+        "빈 본문".into()
+    } else {
+        t.chars().take(120).collect()
+    }
 }
 
 /// (아이디, 비밀번호) — 없으면 None
@@ -113,7 +164,9 @@ pub fn credentials() -> Option<(String, String)> {
     if !i.is_empty() && !p.is_empty() {
         return Some((i, p));
     }
-    let d: serde_json::Value = serde_json::from_slice(&std::fs::read(bangjae_dir().join("bangjae_account.json")).ok()?).ok()?;
+    let d: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(bangjae_dir().join("bangjae_account.json")).ok()?)
+            .ok()?;
     let uid = d["id"].as_str()?.to_string();
     if let Some(enc) = d["pw_dpapi"].as_str() {
         return dpapi(enc).map(|pw| (uid, pw));
@@ -123,7 +176,10 @@ pub fn credentials() -> Option<(String, String)> {
 
 fn sha1_hex(s: &str) -> String {
     use sha1::{Digest, Sha1};
-    Sha1::digest(s.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+    Sha1::digest(s.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 pub struct Client {
@@ -147,38 +203,89 @@ impl Client {
             .timeout(std::time::Duration::from_secs(30))
             .build()
             .map_err(|e| e.to_string())?;
-        Ok(Self { c, base: b.trim_end_matches('/').to_string(), logged: false })
+        Ok(Self {
+            c,
+            base: b.trim_end_matches('/').to_string(),
+            logged: false,
+        })
     }
 
     async fn login(&mut self) -> Result<(), String> {
         let (uid, pw) = credentials().ok_or("스방 계정이 없다 — api_keys.txt 에 BANGJAE_ID/BANGJAE_PW 를 넣거나 스방 프로그램에서 계정을 저장한다")?;
-        let r = self.c.post(format!("{}/loginProcess", self.base)).json(&serde_json::json!({"USER_ID": uid, "USER_PWD": sha1_hex(&pw)})).send().await.map_err(|e| format!("스방 로그인 실패: {}", why(&e)))?;
+        let r = self
+            .c
+            .post(format!("{}/loginProcess", self.base))
+            .json(&serde_json::json!({"USER_ID": uid, "USER_PWD": sha1_hex(&pw)}))
+            .send()
+            .await
+            .map_err(|e| format!("스방 로그인 실패: {}", why(&e)))?;
         let (st, body) = (r.status(), r.text().await.unwrap_or_default());
-        let d: serde_json::Value = serde_json::from_str(&body).map_err(|_| format!("스방 로그인 응답이 JSON 이 아니다(HTTP {st}: {})", peek(&body)))?;
-        if d["USER_OK"].as_bool() != Some(true) && d["USER_OK"].as_str().is_none_or(|s| s.is_empty() || s == "false") {
-            return Err(if d["IS_LOCK"].as_str().is_some_and(|s| s.eq_ignore_ascii_case("y")) { "스방 로그인 실패가 쌓여 계정이 잠겼다".into() } else { "스방 아이디 또는 비밀번호가 맞지 않는다".into() });
+        let d: serde_json::Value = serde_json::from_str(&body).map_err(|_| {
+            format!(
+                "스방 로그인 응답이 JSON 이 아니다(HTTP {st}: {})",
+                peek(&body)
+            )
+        })?;
+        if d["USER_OK"].as_bool() != Some(true)
+            && d["USER_OK"]
+                .as_str()
+                .is_none_or(|s| s.is_empty() || s == "false")
+        {
+            return Err(
+                if d["IS_LOCK"]
+                    .as_str()
+                    .is_some_and(|s| s.eq_ignore_ascii_case("y"))
+                {
+                    "스방 로그인 실패가 쌓여 계정이 잠겼다".into()
+                } else {
+                    "스방 아이디 또는 비밀번호가 맞지 않는다".into()
+                },
+            );
         }
         self.logged = true;
         Ok(())
     }
 
     /// GET 한 번 → (HTTP 상태, 본문)
-    async fn fetch(&self, url: &str, q: &[(&str, String)]) -> Result<(reqwest::StatusCode, String), String> {
-        let r = self.c.get(url).query(q).send().await.map_err(|e| format!("스방 연결 실패: {}", why(&e)))?;
+    async fn fetch(
+        &self,
+        url: &str,
+        q: &[(&str, String)],
+    ) -> Result<(reqwest::StatusCode, String), String> {
+        let r = self
+            .c
+            .get(url)
+            .query(q)
+            .send()
+            .await
+            .map_err(|e| format!("스방 연결 실패: {}", why(&e)))?;
         Ok((r.status(), r.text().await.unwrap_or_default()))
     }
 
     /// GET — 빈 배열이거나 JSON 이 아니면(로그인 화면) 로그인하고 한 번 더. 그래도 JSON 이 아니면 상태 · 본문 앞부분을 Err 로
-    pub async fn get(&mut self, path: &str, q: &[(&str, String)]) -> Result<Vec<serde_json::Value>, String> {
+    pub async fn get(
+        &mut self,
+        path: &str,
+        q: &[(&str, String)],
+    ) -> Result<Vec<serde_json::Value>, String> {
         let url = format!("{}{path}", self.base);
         let (mut st, mut body) = self.fetch(&url, q).await?;
         let mut out = serde_json::from_str::<serde_json::Value>(&body).ok();
-        if out.as_ref().is_none_or(|v| v.as_array().is_some_and(|a| a.is_empty())) && !self.logged {
+        if out
+            .as_ref()
+            .is_none_or(|v| v.as_array().is_some_and(|a| a.is_empty()))
+            && !self.logged
+        {
             self.login().await?;
             (st, body) = self.fetch(&url, q).await?;
             out = serde_json::from_str(&body).ok();
         }
-        let Some(out) = out else { return Err(format!("스방 응답이 JSON 이 아니다(HTTP {st}: {})", peek(&body))) };
+        let Some(out) = out else {
+            return Err(format!(
+                "스방 응답이 JSON 이 아니다(HTTP {st}: {})",
+                peek(&body)
+            ));
+        };
         Ok(out.as_array().cloned().unwrap_or_default())
     }
 }
@@ -186,17 +293,38 @@ impl Client {
 /// 스방 [보고서 › 기온] 현재기온 — ({시군: ℃}, 쓴 정시). 못 받거나 비면 Err
 pub fn current_temps(at: NaiveDateTime) -> Result<(HashMap<String, f64>, NaiveDateTime), String> {
     if !reachable() {
-        return Err(format!("스방 서버 {} 에 닿지 않는다(행망 밖이거나 방화벽 · 보안 프로그램이 막음)", base()));
+        return Err(format!(
+            "스방 서버 {} 에 닿지 않는다(행망 밖이거나 방화벽 · 보안 프로그램이 막음)",
+            base()
+        ));
     }
     tauri::async_runtime::block_on(async {
         let mut c = Client::new()?;
         let mut t = at.with_minute(0).unwrap().with_second(0).unwrap();
         for _ in 0..3 {
-            let raw = c.get("/dt091/list1", &[("toDate", t.format("%Y%m%d").to_string()), ("toTime", format!("{:02}", t.hour()))]).await?;
+            let raw = c
+                .get(
+                    "/dt091/list1",
+                    &[
+                        ("toDate", t.format("%Y%m%d").to_string()),
+                        ("toTime", format!("{:02}", t.hour())),
+                    ],
+                )
+                .await?;
             let mut v = HashMap::new();
             for o in raw {
-                let name: String = o["org_name"].as_str().unwrap_or("").trim().chars().take(2).collect();
-                let x = o["nowtmpt_val"].as_f64().or_else(|| o["nowtmpt_val"].as_str().and_then(|s| s.trim().parse().ok()));
+                let name: String = o["org_name"]
+                    .as_str()
+                    .unwrap_or("")
+                    .trim()
+                    .chars()
+                    .take(2)
+                    .collect();
+                let x = o["nowtmpt_val"].as_f64().or_else(|| {
+                    o["nowtmpt_val"]
+                        .as_str()
+                        .and_then(|s| s.trim().parse().ok())
+                });
                 if let Some(x) = x {
                     v.insert(name, x);
                 }
@@ -206,7 +334,10 @@ pub fn current_temps(at: NaiveDateTime) -> Result<(HashMap<String, f64>, NaiveDa
             }
             t -= Duration::hours(1);
         }
-        Err(format!("스방 기온 화면이 비어 왔다({}시부터 두 시간 전까지)", at.format("%m.%d. %H")))
+        Err(format!(
+            "스방 기온 화면이 비어 왔다({}시부터 두 시간 전까지)",
+            at.format("%m.%d. %H")
+        ))
     })
 }
 
@@ -224,7 +355,8 @@ pub struct RainReport {
 
 /// 파이썬 float(x) 처럼 — 수 · 수 글자(앞뒤 빈칸 허용)면 값, 아니면 None
 fn num(v: &serde_json::Value) -> Option<f64> {
-    v.as_f64().or_else(|| v.as_str().and_then(|s| s.trim().parse::<f64>().ok()))
+    v.as_f64()
+        .or_else(|| v.as_str().and_then(|s| s.trim().parse::<f64>().ok()))
 }
 
 /// dt090/list3 응답 → [`RainReport`]. 다우지점 순위는 화면 스크립트(dt090Page.do) 규칙 그대로 —
@@ -232,14 +364,22 @@ fn num(v: &serde_json::Value) -> Option<f64> {
 pub fn parse_list3(raw: &[serde_json::Value]) -> RainReport {
     let mut r = RainReport::default();
     for o in raw {
-        let sigun = o["org_name"].as_str().map(str::trim).unwrap_or("").to_string();
+        let sigun = o["org_name"]
+            .as_str()
+            .map(str::trim)
+            .unwrap_or("")
+            .to_string();
         if sigun.is_empty() {
             continue;
         }
         if let Some(v) = num(&o["totalsum"]) {
             r.avg.insert(sigun.clone(), v.max(0.0)); // 누적계 보정으로 음수가 실제로 온다
         }
-        let name = o["rtu_name"].as_str().map(str::trim).unwrap_or("").to_string();
+        let name = o["rtu_name"]
+            .as_str()
+            .map(str::trim)
+            .unwrap_or("")
+            .to_string();
         if let Some(v) = num(&o["rtu_rain_val"])
             && !name.is_empty()
         {
@@ -248,21 +388,36 @@ pub fn parse_list3(raw: &[serde_json::Value]) -> RainReport {
     }
     let mut rank = r.per_sigun.clone();
     rank.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal)); // sort_by 는 안정 정렬
-    r.top = rank.into_iter().filter(|t| !t.1.is_empty() && t.2 > 0.0).take(3).collect();
+    r.top = rank
+        .into_iter()
+        .filter(|t| !t.1.is_empty() && t.2 > 0.0)
+        .take(3)
+        .collect();
     r
 }
 
 /// list3 요청 인자 — 시작은 날짜만(스방 화면도 날짜만 받는다), 끝은 날짜 · 시
 fn list3_query(st: NaiveDateTime, en: NaiveDateTime) -> Vec<(&'static str, String)> {
-    vec![("frDate", st.format("%Y%m%d").to_string()), ("toDate", en.format("%Y%m%d").to_string()), ("toTime", format!("{:02}", en.hour()))]
+    vec![
+        ("frDate", st.format("%Y%m%d").to_string()),
+        ("toDate", en.format("%Y%m%d").to_string()),
+        ("toTime", format!("{:02}", en.hour())),
+    ]
 }
 
-async fn list3_with(c: &mut Client, st: NaiveDateTime, en: NaiveDateTime) -> Result<Vec<serde_json::Value>, String> {
+async fn list3_with(
+    c: &mut Client,
+    st: NaiveDateTime,
+    en: NaiveDateTime,
+) -> Result<Vec<serde_json::Value>, String> {
     c.get("/dt090/list3", &list3_query(st, en)).await
 }
 
 fn not_reachable() -> String {
-    format!("스방 서버 {} 에 닿지 않는다(행망 밖이거나 방화벽 · 보안 프로그램이 막음)", base())
+    format!(
+        "스방 서버 {} 에 닿지 않는다(행망 밖이거나 방화벽 · 보안 프로그램이 막음)",
+        base()
+    )
 }
 
 /// 스방 [보고서 › 강우/강풍] 화면 그대로 — 일일상황보고 '강우/강풍 보고서 기준'. 못 받거나 비어 오면 Err(그때 기상청으로 대신하지 않는 것은 부르는 쪽 몫)
@@ -276,7 +431,11 @@ pub fn rain_report(st: NaiveDateTime, en: NaiveDateTime) -> Result<RainReport, S
     })
 }
 
-async fn rain_report_with(c: &mut Client, st: NaiveDateTime, en: NaiveDateTime) -> Result<RainReport, String> {
+async fn rain_report_with(
+    c: &mut Client,
+    st: NaiveDateTime,
+    en: NaiveDateTime,
+) -> Result<RainReport, String> {
     let raw = list3_with(c, st, en).await?;
     if raw.is_empty() {
         return Err("스방 강우/강풍 보고서가 비어 왔다(로그인 · 점검 확인)".into());
@@ -296,9 +455,17 @@ pub fn sigun_avg(st: NaiveDateTime, en: NaiveDateTime) -> Result<HashMap<String,
     })
 }
 
-async fn sigun_avg_with(c: &mut Client, st: NaiveDateTime, en: NaiveDateTime) -> Result<HashMap<String, f64>, String> {
+async fn sigun_avg_with(
+    c: &mut Client,
+    st: NaiveDateTime,
+    en: NaiveDateTime,
+) -> Result<HashMap<String, f64>, String> {
     let m = parse_list3(&list3_with(c, st, en).await?).avg;
-    if m.is_empty() { Err("스방 평균강수량이 비어 왔다".into()) } else { Ok(m) }
+    if m.is_empty() {
+        Err("스방 평균강수량이 비어 왔다".into())
+    } else {
+        Ok(m)
+    }
 }
 
 #[cfg(test)]
@@ -319,8 +486,16 @@ mod tests {
                     continue;
                 }
                 i += 1;
-                let body = if i == 1 { r#"[{"org_name":"창원시","nowtmpt_val":"3.2"}]"# } else { "<html>차단된 페이지</html>" };
-                let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                let body = if i == 1 {
+                    r#"[{"org_name":"창원시","nowtmpt_val":"3.2"}]"#
+                } else {
+                    "<html>차단된 페이지</html>"
+                };
+                let _ = write!(
+                    s,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
             }
         });
         unsafe {
@@ -347,18 +522,43 @@ mod tests {
     /// tests/test_rain_report_basis.py 강우강풍보고 와 같은 줄 · 같은 답(2026-10-30 06시 실측 화면 규칙)
     #[test]
     fn list3_screen_rule_top3() {
-        let rows = [("창원시", "중리", 0.5, 0.1), ("남해군", "남해", 0.6, 0.3), ("산청군", "지리산", 4.5, 0.8), ("함양군", "평정", 5.5, 3.5), ("거창군", "북상", 4.5, 1.7), ("합천군", "김봉", 2.5, 1.1), ("사천시", "", 0.0, 0.0)];
+        let rows = [
+            ("창원시", "중리", 0.5, 0.1),
+            ("남해군", "남해", 0.6, 0.3),
+            ("산청군", "지리산", 4.5, 0.8),
+            ("함양군", "평정", 5.5, 3.5),
+            ("거창군", "북상", 4.5, 1.7),
+            ("합천군", "김봉", 2.5, 1.1),
+            ("사천시", "", 0.0, 0.0),
+        ];
         let r = super::parse_list3(&list3(&rows));
         let t = |s: &str, n: &str, v: f64| (s.to_string(), n.to_string(), v);
-        assert_eq!(r.top, vec![t("함양군", "평정", 5.5), t("산청군", "지리산", 4.5), t("거창군", "북상", 4.5)]); // 동점은 목록 차례
+        assert_eq!(
+            r.top,
+            vec![
+                t("함양군", "평정", 5.5),
+                t("산청군", "지리산", 4.5),
+                t("거창군", "북상", 4.5)
+            ]
+        ); // 동점은 목록 차례
         assert_eq!(r.avg["함양군"], 3.5);
         assert_eq!(r.avg["사천시"], 0.0);
         assert_eq!(r.per_sigun.len(), 6); // 이름 없는 사천은 시군다우에 없다
-        let r = super::parse_list3(&list3(&[("창원시", "중리", 0.5, 0.1), ("사천시", "", 0.0, 0.0), ("진주시", "x", 0.0, 0.0)]));
+        let r = super::parse_list3(&list3(&[
+            ("창원시", "중리", 0.5, 0.1),
+            ("사천시", "", 0.0, 0.0),
+            ("진주시", "x", 0.0, 0.0),
+        ]));
         assert_eq!(r.top, vec![t("창원시", "중리", 0.5)]); // 비 온 곳이 적으면 적게
         // 음수 기간누적(누적계 보정)은 0 · 수가 아닌 값 · 시군 이름 없는 줄은 건너뜀
-        let r = super::parse_list3(&[serde_json::json!({"org_name": " 김해시 ", "totalsum": "-0.5", "rtu_name": "a", "rtu_rain_val": "x"}), serde_json::json!({"org_name": "", "totalsum": "9"})]);
-        assert_eq!((r.avg.len(), r.avg["김해시"], r.per_sigun.len()), (1, 0.0, 0));
+        let r = super::parse_list3(&[
+            serde_json::json!({"org_name": " 김해시 ", "totalsum": "-0.5", "rtu_name": "a", "rtu_rain_val": "x"}),
+            serde_json::json!({"org_name": "", "totalsum": "9"}),
+        ]);
+        assert_eq!(
+            (r.avg.len(), r.avg["김해시"], r.per_sigun.len()),
+            (1, 0.0, 0)
+        );
     }
 
     /// 가짜 스방 — 요청 인자(시작은 날짜만 · toTime 두 자리)와 비어 온 응답을 실패로 보는지
@@ -374,23 +574,51 @@ mod tests {
                 let mut s = s.unwrap();
                 let mut b = [0u8; 4096];
                 let n = s.read(&mut b).unwrap_or(0);
-                seen2.lock().unwrap().push(String::from_utf8_lossy(&b[..n]).lines().next().unwrap_or("").to_string());
-                let body = if i == 0 { r#"[{"org_name":"함양군","rtu_name":"평정","rtu_rain_val":"5.5","totalsum":"3.5"}]"# } else { "[]" };
-                let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                seen2.lock().unwrap().push(
+                    String::from_utf8_lossy(&b[..n])
+                        .lines()
+                        .next()
+                        .unwrap_or("")
+                        .to_string(),
+                );
+                let body = if i == 0 {
+                    r#"[{"org_name":"함양군","rtu_name":"평정","rtu_rain_val":"5.5","totalsum":"3.5"}]"#
+                } else {
+                    "[]"
+                };
+                let _ = write!(
+                    s,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
             }
         });
         let at = |s: &str| chrono::NaiveDateTime::parse_from_str(s, "%Y%m%d%H%M").unwrap();
         tauri::async_runtime::block_on(async {
             let mut c = super::Client::with_base(&format!("http://127.0.0.1:{port}")).unwrap();
             c.logged = true; // 로그인은 건너뜀(빈 배열이면 로그인하고 한 번 더 — 이미 했다고 친다)
-            let r = super::rain_report_with(&mut c, at("202610290600"), at("202610300600")).await.unwrap();
+            let r = super::rain_report_with(&mut c, at("202610290600"), at("202610300600"))
+                .await
+                .unwrap();
             assert_eq!(r.top, vec![("함양군".to_string(), "평정".to_string(), 5.5)]);
-            let e = super::rain_report_with(&mut c, at("202610290000"), at("202610300700")).await.unwrap_err();
+            let e = super::rain_report_with(&mut c, at("202610290000"), at("202610300700"))
+                .await
+                .unwrap_err();
             assert!(e.contains("비어 왔다"), "{e}");
-            assert!(super::sigun_avg_with(&mut c, at("202610290000"), at("202610300700")).await.is_err());
+            assert!(
+                super::sigun_avg_with(&mut c, at("202610290000"), at("202610300700"))
+                    .await
+                    .is_err()
+            );
         });
         let seen = seen.lock().unwrap();
-        assert_eq!(seen[0], "GET /dt090/list3?frDate=20261029&toDate=20261030&toTime=06 HTTP/1.1");
-        assert_eq!(seen[1], "GET /dt090/list3?frDate=20261029&toDate=20261030&toTime=07 HTTP/1.1");
+        assert_eq!(
+            seen[0],
+            "GET /dt090/list3?frDate=20261029&toDate=20261030&toTime=06 HTTP/1.1"
+        );
+        assert_eq!(
+            seen[1],
+            "GET /dt090/list3?frDate=20261029&toDate=20261030&toTime=07 HTTP/1.1"
+        );
     }
 }

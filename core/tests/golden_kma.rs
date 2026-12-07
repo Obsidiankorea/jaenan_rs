@@ -30,11 +30,17 @@ impl Fetch for Replay {
             return Err(format!("녹화에 없는 주소: {url}"));
         };
         // 파이썬 replay 와 같다 — 여럿이면 차례로 꺼내고 마지막 하나는 남긴다
-        let x = if q.len() > 1 { q.remove(0) } else { q[0].clone() };
+        let x = if q.len() > 1 {
+            q.remove(0)
+        } else {
+            q[0].clone()
+        };
         if x["status"].as_i64() != Some(200) {
             return Err(format!("HTTP {}", x["status"]));
         }
-        base64::engine::general_purpose::STANDARD.decode(x["body"].as_str().unwrap_or("")).map_err(|e| e.to_string())
+        base64::engine::general_purpose::STANDARD
+            .decode(x["body"].as_str().unwrap_or(""))
+            .map_err(|e| e.to_string())
     }
 }
 
@@ -45,7 +51,9 @@ fn recordings() -> Vec<(String, Value)> {
         let n = e.file_name().to_string_lossy().into_owned();
         if n.starts_with("kma_rec_") && n.ends_with(".json.gz") {
             let mut s = String::new();
-            flate2::read::GzDecoder::new(std::fs::File::open(e.path()).unwrap()).read_to_string(&mut s).unwrap();
+            flate2::read::GzDecoder::new(std::fs::File::open(e.path()).unwrap())
+                .read_to_string(&mut s)
+                .unwrap();
             out.push((n, serde_json::from_str(&s).unwrap()));
         }
     }
@@ -61,10 +69,27 @@ fn values_match_python() {
     for (name, rec) in &recs {
         for (kind, min) in [(Kind::Weather, MIN_SAME[0].1), (Kind::Daily, MIN_SAME[1].1)] {
             let want = rec["golden"][kind.name()]["값"].as_object().unwrap();
-            let http: HashMap<String, Vec<Value>> = rec["http"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_array().unwrap().clone())).collect();
-            let mut f = Replay { http, missed: vec![] };
-            let now = chrono::NaiveDateTime::parse_from_str(rec["now"].as_str().unwrap(), "%Y-%m-%dT%H:%M:%S").unwrap();
-            let mut ctx = Ctx { tm: rec["tm"].as_str().unwrap().to_string(), now, kind, fetch: &mut f };
+            let http: HashMap<String, Vec<Value>> = rec["http"]
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(k, v)| (k.clone(), v.as_array().unwrap().clone()))
+                .collect();
+            let mut f = Replay {
+                http,
+                missed: vec![],
+            };
+            let now = chrono::NaiveDateTime::parse_from_str(
+                rec["now"].as_str().unwrap(),
+                "%Y-%m-%dT%H:%M:%S",
+            )
+            .unwrap();
+            let mut ctx = Ctx {
+                tm: rec["tm"].as_str().unwrap().to_string(),
+                now,
+                kind,
+                fetch: &mut f,
+            };
             let got = values(&mut ctx, &Opts::default());
             let (mut same, mut diff, mut miss) = (0, vec![], vec![]);
             for (k, w) in want {
@@ -78,7 +103,13 @@ fn values_match_python() {
                     None => miss.push(k.clone()),
                 }
             }
-            println!("== {name} {} — 같음 {same} / {} · 틀림 {} · 빠짐 {}", kind.name(), want.len(), diff.len(), miss.len());
+            println!(
+                "== {name} {} — 같음 {same} / {} · 틀림 {} · 빠짐 {}",
+                kind.name(),
+                want.len(),
+                diff.len(),
+                miss.len()
+            );
             for d in &diff {
                 println!("{d}");
             }
@@ -93,6 +124,9 @@ fn values_match_python() {
     }
     for (k, same, ndiff, min) in report {
         assert_eq!(ndiff, 0, "{k}: 파이썬과 다른 칸이 있다(위 ✗)");
-        assert!(same >= min, "{k}: 맞춘 칸이 {same} — 전에는 {min} 까지 맞았다");
+        assert!(
+            same >= min,
+            "{k}: 맞춘 칸이 {same} — 전에는 {min} 까지 맞았다"
+        );
     }
 }

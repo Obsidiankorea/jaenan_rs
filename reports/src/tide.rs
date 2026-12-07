@@ -20,10 +20,26 @@ pub struct Station {
     pub cuts: [f64; 4],
 }
 pub const STATIONS: [Station; 4] = [
-    Station { code: "DT_0062", name: "마산", cuts: [162.0, 182.0, 228.0, 280.0] },
-    Station { code: "DT_0029", name: "거제도", cuts: [221.0, 241.0, 265.0, 290.0] },
-    Station { code: "DT_0014", name: "통영", cuts: [280.0, 300.0, 322.0, 345.0] },
-    Station { code: "DT_0016", name: "여수", cuts: [362.0, 382.0, 411.0, 440.0] },
+    Station {
+        code: "DT_0062",
+        name: "마산",
+        cuts: [162.0, 182.0, 228.0, 280.0],
+    },
+    Station {
+        code: "DT_0029",
+        name: "거제도",
+        cuts: [221.0, 241.0, 265.0, 290.0],
+    },
+    Station {
+        code: "DT_0014",
+        name: "통영",
+        cuts: [280.0, 300.0, 322.0, 345.0],
+    },
+    Station {
+        code: "DT_0016",
+        name: "여수",
+        cuts: [362.0, 382.0, 411.0, 440.0],
+    },
 ];
 
 /// 지점 하나의 다음 24시간 최고조위
@@ -45,36 +61,64 @@ impl Peak {
 
 /// 하루 예측 [(시각, cm)]
 fn day(ctx: &mut Ctx, code: &str, d: NaiveDate) -> Result<Vec<(NaiveDateTime, f64)>, String> {
-    let url = format!("{URL}&obsCode={code}&reqDate={}&min=10&numOfRows=144&pageNo=1", d.format("%Y%m%d"));
+    let url = format!(
+        "{URL}&obsCode={code}&reqDate={}&min=10&numOfRows=144&pageNo=1",
+        d.format("%Y%m%d")
+    );
     let b = ctx.fetch.get(&url)?;
-    let j: serde_json::Value = serde_json::from_slice(&b).map_err(|_| "조위 응답이 JSON 이 아님".to_string())?;
+    let j: serde_json::Value =
+        serde_json::from_slice(&b).map_err(|_| "조위 응답이 JSON 이 아님".to_string())?;
     let rc = j["header"]["resultCode"].as_str().unwrap_or("");
     if rc != "00" && rc != "0" {
-        return Err(format!("조위 API {rc}: {}", j["header"]["resultMsg"].as_str().unwrap_or("")));
+        return Err(format!(
+            "조위 API {rc}: {}",
+            j["header"]["resultMsg"].as_str().unwrap_or("")
+        ));
     }
     Ok(j["body"]["items"]["item"]
         .as_array()
         .map(|a| {
             a.iter()
-                .filter_map(|x| Some((NaiveDateTime::parse_from_str(x["obsrvnDt"].as_str()?, "%Y-%m-%d %H:%M").ok()?, x["tdlvHgt"].as_f64()?)))
+                .filter_map(|x| {
+                    Some((
+                        NaiveDateTime::parse_from_str(x["obsrvnDt"].as_str()?, "%Y-%m-%d %H:%M")
+                            .ok()?,
+                        x["tdlvHgt"].as_f64()?,
+                    ))
+                })
                 .collect()
         })
         .unwrap_or_default())
 }
 
 fn lerp_t(a: (NaiveDateTime, f64), b: (NaiveDateTime, f64), c: f64) -> NaiveDateTime {
-    let f = if (b.1 - a.1).abs() < 1e-9 { 0.0 } else { ((c - a.1) / (b.1 - a.1)).clamp(0.0, 1.0) };
+    let f = if (b.1 - a.1).abs() < 1e-9 {
+        0.0
+    } else {
+        ((c - a.1) / (b.1 - a.1)).clamp(0.0, 1.0)
+    };
     a.0 + Duration::seconds(((b.0 - a.0).num_seconds() as f64 * f).round() as i64)
 }
 
 /// 예측 곡선 → 기준부터 24시간 안 가장 높은 만조 · 관심/주의 넘나드는 시각
 pub fn peak_of(st: &Station, pts: &[(NaiveDateTime, f64)], from: NaiveDateTime) -> Option<Peak> {
     let to = from + Duration::hours(24);
-    let i = (1..pts.len().saturating_sub(1)).filter(|&i| pts[i].0 >= from && pts[i].0 <= to && pts[i - 1].1 <= pts[i].1 && pts[i].1 > pts[i + 1].1).max_by(|&a, &b| pts[a].1.partial_cmp(&pts[b].1).unwrap())?;
+    let i = (1..pts.len().saturating_sub(1))
+        .filter(|&i| {
+            pts[i].0 >= from
+                && pts[i].0 <= to
+                && pts[i - 1].1 <= pts[i].1
+                && pts[i].1 > pts[i + 1].1
+        })
+        .max_by(|&a, &b| pts[a].1.partial_cmp(&pts[b].1).unwrap())?;
     // 포물선 꼭짓점(10분 간격)
     let (y0, y1, y2) = (pts[i - 1].1, pts[i].1, pts[i + 1].1);
     let den = y0 - 2.0 * y1 + y2;
-    let dx = if den.abs() < 1e-9 { 0.0 } else { (0.5 * (y0 - y2) / den).clamp(-1.0, 1.0) };
+    let dx = if den.abs() < 1e-9 {
+        0.0
+    } else {
+        (0.5 * (y0 - y2) / den).clamp(-1.0, 1.0)
+    };
     let h = y1 - 0.25 * (y0 - y2) * dx;
     let step = (pts[i + 1].0 - pts[i].0).num_seconds() as f64;
     let t = pts[i].0 + Duration::seconds((dx * step).round() as i64);
@@ -99,7 +143,13 @@ pub fn peak_of(st: &Station, pts: &[(NaiveDateTime, f64)], from: NaiveDateTime) 
             cross[3 - k] = Some(lerp_t(pts[j], pts[j + 1], c));
         }
     }
-    Some(Peak { name: st.name.into(), t, h: h.round(), cuts: st.cuts, cross })
+    Some(Peak {
+        name: st.name.into(),
+        t,
+        h: h.round(),
+        cuts: st.cuts,
+        cross,
+    })
 }
 
 /// 네 지점 — 못 받은 지점은 빠진다. (봉우리들, 실패 까닭들)
@@ -117,7 +167,11 @@ pub fn peaks(ctx: &mut Ctx, from: NaiveDateTime) -> (Vec<Peak>, Vec<String>) {
         pts.sort_by_key(|p| p.0);
         match peak_of(st, &pts, from) {
             Some(p) => out.push(p),
-            None => errs.push(format!("{}: {}", st.name, bad.unwrap_or_else(|| "예측 없음".into()))),
+            None => errs.push(format!(
+                "{}: {}",
+                st.name,
+                bad.unwrap_or_else(|| "예측 없음".into())
+            )),
         }
     }
     (out, errs)
@@ -125,7 +179,10 @@ pub fn peaks(ctx: &mut Ctx, from: NaiveDateTime) -> (Vec<Peak>, Vec<String>) {
 
 /// 달 나이(일, 0 = 삭) — 2000-01-06 18:14 UTC 삭 기준, 삭망월 29.530588853일
 pub fn moon_age(t: NaiveDateTime) -> f64 {
-    let base = NaiveDate::from_ymd_opt(2000, 1, 7).unwrap().and_hms_opt(3, 14, 0).unwrap(); // KST
+    let base = NaiveDate::from_ymd_opt(2000, 1, 7)
+        .unwrap()
+        .and_hms_opt(3, 14, 0)
+        .unwrap(); // KST
     let d = (t - base).num_seconds() as f64 / 86400.0;
     d.rem_euclid(29.530588853)
 }
@@ -137,7 +194,10 @@ pub fn spring_now(t: NaiveDateTime) -> Option<(NaiveDate, NaiveDate)> {
         let off = age - syz;
         if (-1.0..=3.0).contains(&off) {
             let s = t - Duration::seconds((off * 86400.0) as i64);
-            return Some(((s - Duration::days(1)).date(), (s + Duration::days(3)).date()));
+            return Some((
+                (s - Duration::days(1)).date(),
+                (s + Duration::days(3)).date(),
+            ));
         }
     }
     None
@@ -145,17 +205,30 @@ pub fn spring_now(t: NaiveDateTime) -> Option<(NaiveDate, NaiveDate)> {
 
 fn md_wd(t: NaiveDateTime) -> String {
     let t = t + Duration::seconds(30); // hm 과 같은 반올림 — 23:59:40 은 다음 날
-    format!("{}.{}({})", t.month(), t.day(), WD[t.weekday().num_days_from_monday() as usize])
+    format!(
+        "{}.{}({})",
+        t.month(),
+        t.day(),
+        WD[t.weekday().num_days_from_monday() as usize]
+    )
 }
 /// 'HH:MM' — 가장 가까운 분으로
 fn hm(t: Option<NaiveDateTime>) -> String {
-    t.map(|t| t + Duration::seconds(30)).map(|t| format!("{:02}:{:02}", t.hour(), t.minute())).unwrap_or_else(|| "-".into())
+    t.map(|t| t + Duration::seconds(30))
+        .map(|t| format!("{:02}:{:02}", t.hour(), t.minute()))
+        .unwrap_or_else(|| "-".into())
 }
 
 /// '대조기 고조정보 : 대조기 해당없음' · '대조기 고조정보 : 대조기(7.19.~7.23., 계산)'
 pub fn title(t: NaiveDateTime) -> String {
     match spring_now(t) {
-        Some((a, b)) => format!("대조기 고조정보 : 대조기({}.{}.~{}.{}., 달 나이로 계산)", a.month(), a.day(), b.month(), b.day()),
+        Some((a, b)) => format!(
+            "대조기 고조정보 : 대조기({}.{}.~{}.{}., 달 나이로 계산)",
+            a.month(),
+            a.day(),
+            b.month(),
+            b.day()
+        ),
         None => "대조기 고조정보 : 대조기 해당없음".into(),
     }
 }
@@ -163,8 +236,40 @@ pub fn title(t: NaiveDateTime) -> String {
 /// 표 — 원본(2026-07-18 회의)과 같은 두 줄 머리 12칸
 pub fn grid(peaks: &[Peak]) -> Grid {
     let mut g = vec![
-        vec!["지역", "최고조위", "", "고조정보(4단계) 발생 예상 시간", "", "", "", "", "4단계 고조정보 기준", "", "", ""].into_iter().map(String::from).collect::<Vec<_>>(),
-        vec!["", "일시", "높이", "관심\n시작", "주의\n시작", "최고조위", "주의\n종료", "관심\n종료", "관심", "주의", "경계", "위험"].into_iter().map(String::from).collect(),
+        vec![
+            "지역",
+            "최고조위",
+            "",
+            "고조정보(4단계) 발생 예상 시간",
+            "",
+            "",
+            "",
+            "",
+            "4단계 고조정보 기준",
+            "",
+            "",
+            "",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect::<Vec<_>>(),
+        vec![
+            "",
+            "일시",
+            "높이",
+            "관심\n시작",
+            "주의\n시작",
+            "최고조위",
+            "주의\n종료",
+            "관심\n종료",
+            "관심",
+            "주의",
+            "경계",
+            "위험",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect(),
     ];
     let mut fills = vec![];
     for p in peaks {
@@ -183,7 +288,13 @@ pub fn grid(peaks: &[Peak]) -> Grid {
             format!("{}", p.cuts[2]),
             format!("{}", p.cuts[3]),
         ]);
-        let stage_rgb: [Option<[u8; 3]>; 5] = [None, Some([222, 235, 247]), Some([255, 242, 204]), Some([252, 213, 180]), Some([255, 199, 206])];
+        let stage_rgb: [Option<[u8; 3]>; 5] = [
+            None,
+            Some([222, 235, 247]),
+            Some([255, 242, 204]),
+            Some([252, 213, 180]),
+            Some([255, 199, 206]),
+        ];
         let mut f = vec![None; 12];
         f[2] = stage_rgb[st];
         f[5] = stage_rgb[st];
@@ -211,11 +322,31 @@ mod tests {
     fn peak_and_cross() {
         // 마산 2026-07-18~19 예측(10분, 공공데이터포털 실제 응답) — 원본 회의 자료: 22:04 · 22:59 · 00:01(191) · 00:58 · 01:40
         let raw = [
-            ("2026-07-18 21:40", 150.5), ("2026-07-18 21:50", 155.3), ("2026-07-18 22:00", 159.8), ("2026-07-18 22:10", 164.1), ("2026-07-18 22:20", 168.2),
-            ("2026-07-18 22:30", 172.1), ("2026-07-18 22:40", 175.7), ("2026-07-18 22:50", 179.0), ("2026-07-18 23:00", 182.0), ("2026-07-18 23:10", 184.6),
-            ("2026-07-18 23:20", 186.9), ("2026-07-18 23:30", 188.7), ("2026-07-18 23:40", 190.1), ("2026-07-18 23:50", 191.0), ("2026-07-19 00:00", 191.4),
-            ("2026-07-19 00:10", 191.2), ("2026-07-19 00:20", 190.4), ("2026-07-19 00:30", 189.0), ("2026-07-19 00:40", 187.0), ("2026-07-19 00:50", 184.3),
-            ("2026-07-19 01:00", 181.0), ("2026-07-19 01:10", 177.0), ("2026-07-19 01:20", 172.4), ("2026-07-19 01:30", 167.3), ("2026-07-19 01:40", 161.6),
+            ("2026-07-18 21:40", 150.5),
+            ("2026-07-18 21:50", 155.3),
+            ("2026-07-18 22:00", 159.8),
+            ("2026-07-18 22:10", 164.1),
+            ("2026-07-18 22:20", 168.2),
+            ("2026-07-18 22:30", 172.1),
+            ("2026-07-18 22:40", 175.7),
+            ("2026-07-18 22:50", 179.0),
+            ("2026-07-18 23:00", 182.0),
+            ("2026-07-18 23:10", 184.6),
+            ("2026-07-18 23:20", 186.9),
+            ("2026-07-18 23:30", 188.7),
+            ("2026-07-18 23:40", 190.1),
+            ("2026-07-18 23:50", 191.0),
+            ("2026-07-19 00:00", 191.4),
+            ("2026-07-19 00:10", 191.2),
+            ("2026-07-19 00:20", 190.4),
+            ("2026-07-19 00:30", 189.0),
+            ("2026-07-19 00:40", 187.0),
+            ("2026-07-19 00:50", 184.3),
+            ("2026-07-19 01:00", 181.0),
+            ("2026-07-19 01:10", 177.0),
+            ("2026-07-19 01:20", 172.4),
+            ("2026-07-19 01:30", 167.3),
+            ("2026-07-19 01:40", 161.6),
             ("2026-07-19 01:50", 155.5),
         ];
         let pts: Vec<(NaiveDateTime, f64)> = raw.iter().map(|(a, b)| (t(a), *b)).collect();

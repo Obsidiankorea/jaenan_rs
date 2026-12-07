@@ -16,13 +16,18 @@ const SHIPPED: &str = "shipped.txt";
 const KEEP: [&str; 3] = ["api_keys.txt", "main_prefs.json", "emergency_prefs.json"];
 
 fn app_dir() -> PathBuf {
-    std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_default()
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf))
+        .unwrap_or_default()
 }
 
 /// Velopack 으로 설치된 exe 인가(…\current\ 이고 위에 Update.exe)
 pub fn installed() -> bool {
     let a = app_dir();
-    a.file_name().is_some_and(|n| n.eq_ignore_ascii_case("current")) && a.parent().is_some_and(|p| p.join("Update.exe").is_file())
+    a.file_name()
+        .is_some_and(|n| n.eq_ignore_ascii_case("current"))
+        && a.parent().is_some_and(|p| p.join("Update.exe").is_file())
 }
 
 fn carry_dir(app: &Path) -> PathBuf {
@@ -41,13 +46,21 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 fn rel(p: &Path, base: &Path) -> String {
-    p.strip_prefix(base).unwrap_or(p).to_string_lossy().replace('\\', "/")
+    p.strip_prefix(base)
+        .unwrap_or(p)
+        .to_string_lossy()
+        .replace('\\', "/")
 }
 
 /// 앱 폴더에서 넘겨받을 파일(상대 경로). 목록(shipped.txt)이 없으면 KEEP 만 — 모르는 것을 함부로 옮기지 않는다
 pub fn to_keep(app: &Path) -> Vec<String> {
     let shipped: Option<std::collections::HashSet<String>> =
-        std::fs::read_to_string(app.join(SHIPPED)).ok().map(|t| t.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect());
+        std::fs::read_to_string(app.join(SHIPPED)).ok().map(|t| {
+            t.lines()
+                .map(|l| l.trim().to_string())
+                .filter(|l| !l.is_empty())
+                .collect()
+        });
     let mut all = vec![];
     walk(app, &mut all);
     all.iter()
@@ -106,7 +119,9 @@ pub fn after_update() {
 pub fn startup() {
     let v = velopack::VelopackApp::build();
     #[cfg(windows)] // 업데이트 고리는 윈도에만 있다(맥 개발 빌드도 컴파일되게)
-    let v = v.on_before_update_fast_callback(|_| before_update()).on_after_update_fast_callback(|_| after_update());
+    let v = v
+        .on_before_update_fast_callback(|_| before_update())
+        .on_after_update_fast_callback(|_| after_update());
     let mut v = v;
     v.run();
     if installed() {
@@ -117,16 +132,27 @@ pub fn startup() {
 static READY: Mutex<Option<(velopack::UpdateManager, velopack::UpdateInfo)>> = Mutex::new(None);
 
 fn manager() -> Result<velopack::UpdateManager, String> {
-    let r = match std::env::var("GISANG_UPDATE_SOURCE").ok().filter(|s| !s.trim().is_empty()) {
-        Some(dir) => velopack::UpdateManager::new(velopack::sources::FileSource::new(dir.trim()), None, None),
-        None => velopack::UpdateManager::new(velopack::sources::GithubSource::new(RELEASE_REPO, None, false), None, None),
+    let r = match std::env::var("GISANG_UPDATE_SOURCE")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+    {
+        Some(dir) => {
+            velopack::UpdateManager::new(velopack::sources::FileSource::new(dir.trim()), None, None)
+        }
+        None => velopack::UpdateManager::new(
+            velopack::sources::GithubSource::new(RELEASE_REPO, None, false),
+            None,
+            None,
+        ),
     };
     r.map_err(|e| e.to_string())
 }
 
 /// 지금 판(설치판이면 Velopack 판 번호)
 pub fn current_version() -> Option<String> {
-    installed().then(|| manager().ok().map(|m| m.get_current_version_as_string())).flatten()
+    installed()
+        .then(|| manager().ok().map(|m| m.get_current_version_as_string()))
+        .flatten()
 }
 
 /// → {state: none | ready | not-installed | error, ver, here, err}. 새 판이 있으면 받아 둔다(바뀌는 것은 다음 켤 때 · apply)
@@ -140,7 +166,8 @@ pub fn check_and_download() -> serde_json::Value {
         let here = um.get_current_version_as_string();
         match um.check_for_updates().map_err(|e| e.to_string())? {
             velopack::UpdateCheck::UpdateAvailable(info) => {
-                um.download_updates(&info, None).map_err(|e| e.to_string())?;
+                um.download_updates(&info, None)
+                    .map_err(|e| e.to_string())?;
                 let ver = info.TargetFullRelease.Version.clone();
                 *READY.lock().unwrap() = Some((um, *info));
                 Ok(json!({"state": "ready", "ver": ver, "here": here}))
@@ -153,7 +180,9 @@ pub fn check_and_download() -> serde_json::Value {
 
 /// 받아 둔 새 판으로 바꾸고 다시 켠다(이 프로그램은 끝난다)
 pub fn apply() -> bool {
-    let Some((um, info)) = READY.lock().unwrap().take() else { return false };
+    let Some((um, info)) = READY.lock().unwrap().take() else {
+        return false;
+    };
     um.apply_updates_and_restart(&info).is_ok()
 }
 
@@ -166,10 +195,20 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("template")).unwrap();
         std::fs::create_dir_all(d.join("logs")).unwrap();
-        for f in ["기상보고서.exe", "template/a.template", "api_keys.txt", "main_prefs.json", "logs/x.csv"] {
+        for f in [
+            "기상보고서.exe",
+            "template/a.template",
+            "api_keys.txt",
+            "main_prefs.json",
+            "logs/x.csv",
+        ] {
             std::fs::write(d.join(f), "x").unwrap();
         }
-        std::fs::write(d.join(SHIPPED), "기상보고서.exe\ntemplate/a.template\napi_keys.txt\n").unwrap();
+        std::fs::write(
+            d.join(SHIPPED),
+            "기상보고서.exe\ntemplate/a.template\napi_keys.txt\n",
+        )
+        .unwrap();
         let mut k = to_keep(&d);
         k.sort();
         assert_eq!(k, ["api_keys.txt", "logs/x.csv", "main_prefs.json"]);

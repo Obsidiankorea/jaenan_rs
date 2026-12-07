@@ -50,9 +50,15 @@ fn slots(k: Kind, now: NaiveDateTime, n: usize) -> Vec<String> {
 
 /// 지금 나와 있을 가장 최신 발표 (시각, PDF 주소) — 받지 않는다
 pub fn latest(k: Kind) -> (String, String) {
-    let now = Local::now().naive_local().with_second(0).unwrap_or_else(|| Local::now().naive_local());
+    let now = Local::now()
+        .naive_local()
+        .with_second(0)
+        .unwrap_or_else(|| Local::now().naive_local());
     let tm = slots(k, now, 1).pop().unwrap_or_default();
-    let url = format!("https://www.weather.go.kr/w/repositary/xml/fct/rpt_wid_{}_{tm}_{STN}.pdf", k.code());
+    let url = format!(
+        "https://www.weather.go.kr/w/repositary/xml/fct/rpt_wid_{}_{tm}_{STN}.pdf",
+        k.code()
+    );
     (tm, url)
 }
 
@@ -62,9 +68,18 @@ mod t {
     #[test]
     fn slot_order() {
         let at = |s| NaiveDateTime::parse_from_str(s, "%Y%m%d%H%M").unwrap();
-        assert_eq!(slots(Kind::Day, at("202611271430"), 3), ["202611271100", "202611270500", "202611261700"]);
-        assert_eq!(slots(Kind::Day, at("202611270300"), 2), ["202611261700", "202611261100"]);
+        assert_eq!(
+            slots(Kind::Day, at("202611271430"), 3),
+            ["202611271100", "202611270500", "202611261700"]
+        );
+        assert_eq!(
+            slots(Kind::Day, at("202611270300"), 2),
+            ["202611261700", "202611261100"]
+        );
         assert_eq!(slots(Kind::Day, at("202611271700"), 1), ["202611271700"]);
-        assert_eq!(slots(Kind::Week, at("202611271430"), 3), ["202611270600", "202611261800", "202611260600"]);
+        assert_eq!(
+            slots(Kind::Week, at("202611271430"), 3),
+            ["202611270600", "202611261800", "202611260600"]
+        );
     }
 }

@@ -30,7 +30,8 @@ pub fn dir() -> PathBuf {
     home::root().join("samples")
 }
 
-const CLOUD: &str = "https://github.com/Obsidiankorea/jaenan-report-release/releases/download/samples/";
+const CLOUD: &str =
+    "https://github.com/Obsidiankorea/jaenan-report-release/releases/download/samples/";
 
 /// 녹화 파일이 없으면 클라우드에서 받는다 → 받았으면 Some(크기 KB)
 pub async fn ensure(file: &str) -> Result<Option<usize>, String> {
@@ -41,11 +42,18 @@ pub async fn ensure(file: &str) -> Result<Option<usize>, String> {
     if p.is_file() {
         return Ok(None);
     }
-    let r = crate::server::client(120).get(format!("{CLOUD}{file}")).send().await.map_err(|e| format!("샘플을 받지 못함 — {e}"))?;
+    let r = crate::server::client(120)
+        .get(format!("{CLOUD}{file}"))
+        .send()
+        .await
+        .map_err(|e| format!("샘플을 받지 못함 — {e}"))?;
     if !r.status().is_success() {
         return Err(format!("샘플을 받지 못함 — HTTP {}", r.status().as_u16()));
     }
-    let b = r.bytes().await.map_err(|e| format!("샘플을 받지 못함 — {e}"))?;
+    let b = r
+        .bytes()
+        .await
+        .map_err(|e| format!("샘플을 받지 못함 — {e}"))?;
     if !b.starts_with(&[0x1f, 0x8b]) {
         return Err("샘플을 받지 못함 — gz 파일이 아님".into());
     }
@@ -58,14 +66,19 @@ pub async fn ensure(file: &str) -> Result<Option<usize>, String> {
 
 /// 기능 키 하나의 샘플 목록(받아 두지 않은 것도 — 누를 때 받는다)
 pub fn list(key: &str) -> Vec<Value> {
-    let Ok(b) = std::fs::read(dir().join("index.json")) else { return vec![] };
+    let Ok(b) = std::fs::read(dir().join("index.json")) else {
+        return vec![];
+    };
     let all: Vec<Value> = serde_json::from_slice(&b).unwrap_or_default();
-    all.into_iter().filter(|x| x["job"].as_str() == Some(key) && x["file"].as_str().is_some()).collect()
+    all.into_iter()
+        .filter(|x| x["job"].as_str() == Some(key) && x["file"].as_str().is_some())
+        .collect()
 }
 
 /// 지금 시각 — 재생 중이면 녹화 때
 pub fn now() -> chrono::NaiveDateTime {
-    ON.with(|o| o.borrow().as_ref().map(|r| r.now)).unwrap_or_else(|| chrono::Local::now().naive_local())
+    ON.with(|o| o.borrow().as_ref().map(|r| r.now))
+        .unwrap_or_else(|| chrono::Local::now().naive_local())
 }
 
 pub fn active() -> bool {
@@ -81,11 +94,19 @@ pub fn get(url: &str) -> Option<Result<Vec<u8>, String>> {
             r.missed.push(url.to_string());
             return Some(Err("샘플 녹화에 없는 자료".into()));
         };
-        let x = if q.len() > 1 { q.remove(0) } else { q[0].clone() };
+        let x = if q.len() > 1 {
+            q.remove(0)
+        } else {
+            q[0].clone()
+        };
         if x["status"].as_i64() != Some(200) {
             return Some(Err(format!("HTTP {}", x["status"])));
         }
-        Some(base64::engine::general_purpose::STANDARD.decode(x["body"].as_str().unwrap_or("")).map_err(|e| e.to_string()))
+        Some(
+            base64::engine::general_purpose::STANDARD
+                .decode(x["body"].as_str().unwrap_or(""))
+                .map_err(|e| e.to_string()),
+        )
     })
 }
 
@@ -95,14 +116,33 @@ pub fn run<T>(file: &str, f: impl FnOnce(&str) -> T) -> Result<(T, usize), Strin
         return Err("샘플 이름이 잘못됨".into());
     }
     let mut s = String::new();
-    flate2::read::GzDecoder::new(std::fs::File::open(dir().join(file)).map_err(|e| format!("샘플이 없습니다 — {e}"))?)
-        .read_to_string(&mut s)
-        .map_err(|e| format!("샘플을 못 읽음 — {e}"))?;
+    flate2::read::GzDecoder::new(
+        std::fs::File::open(dir().join(file)).map_err(|e| format!("샘플이 없습니다 — {e}"))?,
+    )
+    .read_to_string(&mut s)
+    .map_err(|e| format!("샘플을 못 읽음 — {e}"))?;
     let rec: Value = serde_json::from_str(&s).map_err(|e| format!("샘플을 못 읽음 — {e}"))?;
-    let now = chrono::NaiveDateTime::parse_from_str(rec["now"].as_str().unwrap_or(""), "%Y-%m-%dT%H:%M:%S").map_err(|_| "샘플 시각이 없음".to_string())?;
+    let now = chrono::NaiveDateTime::parse_from_str(
+        rec["now"].as_str().unwrap_or(""),
+        "%Y-%m-%dT%H:%M:%S",
+    )
+    .map_err(|_| "샘플 시각이 없음".to_string())?;
     let tm = rec["tm"].as_str().unwrap_or("").to_string();
-    let http = rec["http"].as_object().map(|m| m.iter().map(|(k, v)| (k.clone(), v.as_array().cloned().unwrap_or_default())).collect()).unwrap_or_default();
-    ON.with(|o| *o.borrow_mut() = Some(Rec { http, now, missed: vec![] }));
+    let http = rec["http"]
+        .as_object()
+        .map(|m| {
+            m.iter()
+                .map(|(k, v)| (k.clone(), v.as_array().cloned().unwrap_or_default()))
+                .collect()
+        })
+        .unwrap_or_default();
+    ON.with(|o| {
+        *o.borrow_mut() = Some(Rec {
+            http,
+            now,
+            missed: vec![],
+        })
+    });
     let out = f(&tm);
     let missed = ON.with(|o| o.borrow_mut().take().map(|r| r.missed.len()).unwrap_or(0));
     Ok((out, missed))
