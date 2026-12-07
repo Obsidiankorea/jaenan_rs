@@ -249,6 +249,7 @@ pub fn alert_struct(codes: &[String], al: &[(String, Alert)]) -> Option<AlertTab
 }
 
 /// '※ 기타특보현황 : 풍랑주의보(1개소), 폭염주의보(18개 시군)' — 강조하지 않은 특보 개수만 한 줄(build_alert_note one_line)
+#[allow(clippy::type_complexity)]
 pub fn alert_note(codes: &[String], al: &[(String, Alert)]) -> String {
     let sel: BTreeSet<String> = codes.iter().map(|c| code_name(c)).collect();
     let mut items: Vec<((String, String), (BTreeSet<String>, BTreeSet<String>))> = vec![];
@@ -372,14 +373,14 @@ pub fn forecast_table(
     for t in &times {
         let mins = (*t - tmfc).num_seconds() as f64 / 60.0;
         let lh = 1.max((mins / 60.0).ceil() as i64);
-        if !by_lead.contains_key(&lh) {
+        if let std::collections::btree_map::Entry::Vacant(e) = by_lead.entry(lh) {
             let q = tmfc.with_minute(0)? + Duration::hours(lh);
             let g = vsrt_grid(
                 ctx,
                 &tmfc.format("%Y%m%d%H%M").to_string(),
                 &q.format("%Y%m%d%H%M").to_string(),
             );
-            by_lead.insert(lh, g);
+            e.insert(g);
         }
         lead_of.push(lh);
     }
@@ -456,6 +457,7 @@ fn cell_num(s: &str) -> Option<f64> {
 }
 
 /// 예측 표 줄 — 비 오는 읍면동만, 시군 강수 순위, 시군당 per · 모두 max(forecast_to_df · _group_forecast)
+#[allow(clippy::type_complexity)]
 fn forecast_rows(f: &Forecast, per: usize, max: usize) -> Vec<Vec<String>> {
     let mut by: Vec<(String, Vec<&(String, String, Vec<f64>, f64)>)> = vec![];
     for p in f.points.iter().filter(|p| p.3 > 0.0) {
@@ -905,8 +907,8 @@ fn write_struct(doc: &mut Doc, t: &TableAt, s: &Struct) -> Result<(), String> {
     if s.vmerge.contains(&1) {
         doc.set_cell_text(t, 0, TOTAL_COL, &s.top[TOTAL_COL as usize])?;
     }
-    for c in ts..=te {
-        doc.set_cell_text(t, 1, c as u16, &s.sub[c])?;
+    for (c, sub) in s.sub.iter().enumerate().take(te + 1).skip(ts) {
+        doc.set_cell_text(t, 1, c as u16, sub)?;
     }
     let mut fmts = vec![];
     for (ri, row) in s.data.iter().enumerate() {

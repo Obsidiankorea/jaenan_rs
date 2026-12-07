@@ -503,6 +503,7 @@ static PAREN1: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\(([^)]*)\)").unw
 static LEAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\(([^)]*)\)\s*(.*)$").unwrap());
 
 /// '* 예상 강수량(18~19일) / - 경상남도: 10~60mm …' → '예상강수량(18~19일) : 10~60mm, (20일) 5~30mm'(경남 줄만)
+#[allow(clippy::type_complexity)]
 pub fn precip_sentence(raw: &str) -> String {
     let mut items: Vec<(String, Vec<(String, String)>, bool)> = vec![];
     let mut cur: Option<usize> = None;

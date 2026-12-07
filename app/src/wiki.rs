@@ -865,7 +865,7 @@ pub fn start(app: tauri::AppHandle) {
         loop {
             // 폴더 출처 — 위키 폴더가 git 사본이면 켤 때 · 5분마다 `git pull --ff-only`(NAS · 기상 서버가 꺼져 있어도 GitHub 에서 바로)
             let p = home::prefs();
-            if source(&p) == "folder" && n % 10 == 0 {
+            if source(&p) == "folder" && n.is_multiple_of(10) {
                 let dir = PathBuf::from(wiki_dir(&p));
                 if dir.join(".git").exists() {
                     let r = tauri::async_runtime::spawn_blocking(move || git_pull(&dir))
@@ -893,10 +893,10 @@ pub fn start(app: tauri::AppHandle) {
                 }
             }
             n += 1;
-            if changed || n % 10 == 0 {
-                if let Ok(st) = update().await {
-                    changed |= st["same"] != json!(true);
-                }
+            if (changed || n.is_multiple_of(10))
+                && let Ok(st) = update().await
+            {
+                changed |= st["same"] != json!(true);
             }
             if changed {
                 let _ = app.emit("ev", json!({"t": "wiki"}));

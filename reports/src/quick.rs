@@ -773,6 +773,7 @@ fn forecast_png(f: &Forecast, max_rows: usize) -> Result<Vec<u8>, String> {
 // ── 공용 그리기(휴대폰 화면 — CSS px × 배율) ───────────────────────────────
 
 /// 둥근 네모 채우기(가장자리 부드럽게) · 알파
+#[allow(clippy::too_many_arguments)]
 fn rrect(c: &mut Canvas, x0: f32, y0: f32, x1: f32, y1: f32, r: f32, col: Rgb, a: f32) {
     let r = r.min((x1 - x0) / 2.0).min((y1 - y0) / 2.0).max(0.0);
     for y in y0.floor() as i32..y1.ceil() as i32 {
@@ -792,6 +793,7 @@ fn rrect(c: &mut Canvas, x0: f32, y0: f32, x1: f32, y1: f32, r: f32, col: Rgb, a
 }
 
 /// 둥근 테두리(굵기 lw, 바깥으로)
+#[allow(clippy::too_many_arguments)]
 fn rring(c: &mut Canvas, x0: f32, y0: f32, x1: f32, y1: f32, r: f32, lw: f32, col: Rgb) {
     let (ro, ri) = (r + lw, r);
     for y in (y0 - lw).floor() as i32..(y1 + lw).ceil() as i32 {
@@ -1020,7 +1022,7 @@ impl GifArgs {
         let vsrt = source.starts_with("vsrt");
         // 파이썬 `int(x or d)` — 0 · 빈 값은 기본값
         let or = |k: &str, d: f64| match pf(p, k, d) {
-            x if x == 0.0 => d,
+            0.0 => d,
             x => x,
         };
         let pbox = |k: &str| {
@@ -1850,7 +1852,7 @@ fn pal(dark: bool) -> Pal {
 fn cmm(v: Option<f64>, d: usize) -> String {
     match v {
         None => "–".into(),
-        Some(x) if x == 0.0 => "0".into(),
+        Some(0.0) => "0".into(),
         Some(x) if x < 100.0 => format!("{x:.d$}"),
         Some(x) => format!("{x:.0}"),
     }
@@ -3501,6 +3503,7 @@ mod combo_pick_tests {
         }
     }
     /// 창원 30 · 20(대표 0), 진주 5, 통영 0(대표), 김해 0.5 — 예상은 통영만 4
+    #[allow(clippy::type_complexity)]
     fn data() -> (Vec<Stn>, Vec<((String, String), f64)>) {
         let sts = vec![
             s("창원", "가", false, 30.0, 2.0),

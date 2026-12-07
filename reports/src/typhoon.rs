@@ -127,8 +127,7 @@ pub fn pick(
         }
     }
     lst.into_iter()
-        .filter(|x| x.now)
-        .last()
+        .rfind(|x| x.now)
         .ok_or_else(|| "현재 태풍이 없어서 만들 수 없습니다".into())
 }
 
@@ -586,6 +585,7 @@ impl Canvas {
         s.chars().map(|c| sf.h_advance(sf.glyph_id(c)) as f64).sum()
     }
     /// 글 — ha: 'l' · 'c' · 'r', va: 't' · 'c' · 'b'. 크기는 점(pt)
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn text(
         &mut self,
         s: &str,

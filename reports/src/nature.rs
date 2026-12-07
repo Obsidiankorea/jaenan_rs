@@ -198,6 +198,7 @@ fn region_table(ctx: &mut Ctx, t: NaiveDateTime) -> Option<HashMap<String, (Stri
 }
 
 /// 시작 현황 + 기간 동안 발표 · 변경 · 해제 명령(특보이력_발표)
+#[allow(clippy::type_complexity)]
 fn history_cmds(
     ctx: &mut Ctx,
     start: NaiveDateTime,
@@ -384,6 +385,7 @@ pub fn group_history(lines: &[Hist]) -> Vec<Group> {
 }
 
 /// 끝 시각 '(기상특보)' 자리 — '호우특보 없음' / '호우주의보(사천, 고성)' / 조회 실패(현재특보글)
+#[allow(clippy::type_complexity)]
 pub fn now_alert_text(now: &Option<Vec<Row>>, kinds: &[String], end: NaiveDateTime) -> String {
     let Some(rows) = now else {
         return "조회 실패 — 기상청(날씨누리 특보)에서 직접 확인".into();
@@ -926,6 +928,7 @@ pub struct Item {
     pub subs: Vec<String>,
 }
 
+#[derive(Default)]
 pub struct MeetingArgs {
     pub title: Option<String>,
     pub start: Option<NaiveDateTime>,
@@ -943,24 +946,6 @@ pub struct MeetingArgs {
     pub place: Option<String>,
     pub chair: Option<String>,
     pub attend: Option<String>,
-}
-impl Default for MeetingArgs {
-    fn default() -> Self {
-        Self {
-            title: None,
-            start: None,
-            end: None,
-            kinds: vec![],
-            focus: vec![],
-            actions: vec![],
-            sets: HashMap::new(),
-            river_url: None,
-            view: ViewArgs::default(),
-            place: None,
-            chair: None,
-            attend: None,
-        }
-    }
 }
 
 /// 상황판단회의 개최 문단 — 사유(특보 첫 줄) · 일시 · 장소 · 회의주재 · 참석대상(2026-07-18 회의 원본 꼴)

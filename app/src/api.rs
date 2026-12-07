@@ -52,7 +52,7 @@ struct Inner {
     maximized: bool,
 }
 
-fn arg<'a>(a: &'a [Value], i: usize) -> &'a Value {
+fn arg(a: &[Value], i: usize) -> &Value {
     a.get(i).unwrap_or(&Value::Null)
 }
 fn s(v: &Value) -> String {

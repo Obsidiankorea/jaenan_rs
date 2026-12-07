@@ -125,7 +125,7 @@ pub struct Alert {
 pub type Alerts = Vec<(String, Alert)>;
 
 fn strip_sg(s: &str) -> String {
-    s.replace('시', "").replace('군', "")
+    s.replace(['시', '군'], "")
 }
 
 /// 세부구역 표시명(wrg.세부구역명)
@@ -903,6 +903,7 @@ impl Canvas {
         self.fill(x1 - h, y0 - h, x1 + h, y1 + h, c, 1.0);
     }
     /// 가로 점선
+    #[allow(clippy::too_many_arguments)]
     pub fn hdash(&mut self, x0: f32, x1: f32, y: f32, c: [u8; 3], a: f32, on: f32, off: f32) {
         let mut x = x0;
         while x < x1 {

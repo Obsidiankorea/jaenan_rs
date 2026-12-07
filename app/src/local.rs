@@ -807,6 +807,7 @@ fn list(a: &serde_json::Value, k: &str) -> Vec<String> {
 }
 
 /// 그림 · 글 작업(4단계 — 카톡보고 · 특보이미지(+3일 기온표) · 태풍 4기관 브리핑)을 이 PC 에서. 옮기지 않은 작업이면 None
+#[allow(clippy::type_complexity)]
 pub fn pics(
     job: &str,
     tm: &str,

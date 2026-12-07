@@ -101,6 +101,7 @@ pub struct TempData {
     pub days: Vec<NaiveDate>,
     pub tomorrow: Option<NaiveDate>,
     pub winter: bool,
+    #[allow(clippy::type_complexity)]
     pub rows: Vec<(&'static str, Vec<Option<f64>>, Option<f64>)>,
     pub extras: Vec<(String, f64)>,
 }

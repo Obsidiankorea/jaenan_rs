@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 pub const RELEASE_REPO: &str = "https://github.com/Obsidiankorea/jaenan-report-release";
+#[cfg_attr(not(windows), allow(dead_code))] // 업데이트 고리(윈도)만 부른다
 const SHIPPED: &str = "shipped.txt";
 const KEEP: [&str; 3] = ["api_keys.txt", "main_prefs.json", "emergency_prefs.json"];
 
@@ -53,6 +54,7 @@ fn rel(p: &Path, base: &Path) -> String {
 }
 
 /// 앱 폴더에서 넘겨받을 파일(상대 경로). 목록(shipped.txt)이 없으면 KEEP 만 — 모르는 것을 함부로 옮기지 않는다
+#[cfg_attr(not(windows), allow(dead_code))] // 업데이트 고리(윈도)만 부른다
 pub fn to_keep(app: &Path) -> Vec<String> {
     let shipped: Option<std::collections::HashSet<String>> =
         std::fs::read_to_string(app.join(SHIPPED)).ok().map(|t| {
@@ -74,6 +76,7 @@ pub fn to_keep(app: &Path) -> Vec<String> {
 }
 
 /// (옛 판에서, 바꾸기 직전) 넘겨받을 파일을 설치 폴더 밖 _carry 에 맡긴다
+#[cfg_attr(not(windows), allow(dead_code))] // 업데이트 고리(윈도)만 부른다
 pub fn before_update() {
     let app = app_dir();
     let c = carry_dir(&app);

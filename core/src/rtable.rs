@@ -188,9 +188,9 @@ fn lag_log(
             } else {
                 ""
             };
-            let _ = write!(
+            let _ = writeln!(
                 fp,
-                "{head}{},{win},{},{},{},{},{},{},{}\n",
+                "{head}{},{win},{},{},{},{},{},{},{}",
                 at.format("%Y-%m-%d %H:%M"),
                 st.len(),
                 g(lag.first()),
@@ -366,9 +366,9 @@ pub fn build(
     }
     need.extend(indiv.iter().map(|h| tmof(*h)));
     for k in need {
-        if !snaps.contains_key(&k) {
-            let s = snapshot(ctx, &k);
-            snaps.insert(k, s);
+        if let std::collections::hash_map::Entry::Vacant(e) = snaps.entry(k) {
+            let s = snapshot(ctx, e.key());
+            e.insert(s);
         }
     }
     let prev_snaps: Vec<Snap> = prev_days
@@ -474,9 +474,9 @@ pub fn build(
         match &c.kind {
             Kind::Hr1(h) => {
                 let k = tmof(*h);
-                if !snaps.contains_key(&k) {
-                    let s = snapshot(ctx, &k);
-                    snaps.insert(k, s);
+                if let std::collections::hash_map::Entry::Vacant(e) = snaps.entry(k) {
+                    let s = snapshot(ctx, e.key());
+                    e.insert(s);
                 }
             }
             Kind::Hr1Abs(k) if !snaps.contains_key(k) => {

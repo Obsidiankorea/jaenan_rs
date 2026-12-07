@@ -48,7 +48,7 @@ const CMD: usize = 8;
 const ED: usize = 9;
 
 fn strip_sigun(s: &str) -> String {
-    s.replace('시', "").replace('군', "")
+    s.replace(['시', '군'], "")
 }
 fn sea(s: &str) -> bool {
     SEA.iter().any(|k| s.contains(k))
@@ -599,7 +599,7 @@ pub fn report_lines(lines: &[String], base_tm: &str, o: TextOpts) -> Vec<Vec<Run
     let names: Vec<String> = groups.keys().map(|k| k.1.clone()).collect();
     let mut gs: Vec<((String, String, String), Vec<Row>)> = groups.into_iter().collect();
     let mut order: Vec<String> = names.clone();
-    order.sort_by(|a, b| sort_key(&names, a).cmp(&sort_key(&names, b)));
+    order.sort_by_key(|a| sort_key(&names, a));
     let ord = |a: &str| order.iter().position(|x| x == a).unwrap_or(999);
     gs.sort_by(|a, b| (ord(&a.0.1), &a.0.2).cmp(&(ord(&b.0.1), &b.0.2)));
     // 발효 예정 안내 — {특보명: 글}
@@ -731,6 +731,43 @@ pub fn report_lines(lines: &[String], base_tm: &str, o: TextOpts) -> Vec<Vec<Run
     }
     out.extend(pre);
     out
+}
+
+/// 보고서 [특보] 칸 — 원문을 받아(보고서 기준 일시가 '지금' 뒤면 지금 것) 복원 · 글까지
+pub fn fill(ctx: &mut crate::Ctx, v: &mut crate::Values, o: TextOpts) -> Vec<Vec<Run>> {
+    let tm: String = ctx.tm.chars().take(12).collect();
+    let now = ctx.now.format("%Y%m%d%H%M").to_string();
+    let q = if tm > now { String::new() } else { tm.clone() };
+    let url = |t: &str| {
+        format!(
+            "{}/api/typ01/url/wrn_now_data.php?fe=f&tm={t}&disp=0&help=0&authKey=",
+            crate::kma::HOST
+        )
+    };
+    let Some(text) = crate::kma::get_text(ctx.fetch, &url(&q)) else {
+        v.insert("특보".into(), "none".into());
+        return vec![];
+    };
+    let mut lines = data_lines(&text);
+    let base = if q.is_empty() { now } else { q };
+    for (before, keys) in pending(&lines, &base) {
+        if let Some(t) = crate::kma::get_text(ctx.fetch, &url(&before)) {
+            lines.extend(restore(&data_lines(&t), &keys, &base));
+        }
+    }
+    let rl = report_lines(&lines, &tm, o);
+    v.insert(
+        "특보".into(),
+        if rl.is_empty() {
+            NONE_TEXT.into()
+        } else {
+            rl.iter()
+                .map(|l| concat(l))
+                .collect::<Vec<_>>()
+                .join("\r\n")
+        },
+    );
+    rl
 }
 
 #[cfg(test)]
@@ -867,41 +904,4 @@ mod tests {
             report_text(&[issued], tm, TextOpts::default())
         );
     }
-}
-
-/// 보고서 [특보] 칸 — 원문을 받아(보고서 기준 일시가 '지금' 뒤면 지금 것) 복원 · 글까지
-pub fn fill(ctx: &mut crate::Ctx, v: &mut crate::Values, o: TextOpts) -> Vec<Vec<Run>> {
-    let tm: String = ctx.tm.chars().take(12).collect();
-    let now = ctx.now.format("%Y%m%d%H%M").to_string();
-    let q = if tm > now { String::new() } else { tm.clone() };
-    let url = |t: &str| {
-        format!(
-            "{}/api/typ01/url/wrn_now_data.php?fe=f&tm={t}&disp=0&help=0&authKey=",
-            crate::kma::HOST
-        )
-    };
-    let Some(text) = crate::kma::get_text(ctx.fetch, &url(&q)) else {
-        v.insert("특보".into(), "none".into());
-        return vec![];
-    };
-    let mut lines = data_lines(&text);
-    let base = if q.is_empty() { now } else { q };
-    for (before, keys) in pending(&lines, &base) {
-        if let Some(t) = crate::kma::get_text(ctx.fetch, &url(&before)) {
-            lines.extend(restore(&data_lines(&t), &keys, &base));
-        }
-    }
-    let rl = report_lines(&lines, &tm, o);
-    v.insert(
-        "특보".into(),
-        if rl.is_empty() {
-            NONE_TEXT.into()
-        } else {
-            rl.iter()
-                .map(|l| concat(l))
-                .collect::<Vec<_>>()
-                .join("\r\n")
-        },
-    );
-    rl
 }

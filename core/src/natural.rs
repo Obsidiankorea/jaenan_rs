@@ -64,7 +64,7 @@ pub fn detail_name(up: &str, reg: &str) -> String {
     if parent == "고성" {
         return parent;
     }
-    reg.replace('시', "").replace('군', "")
+    reg.replace(['시', '군'], "")
 }
 
 /// 그 시각 경남 발효 현황 → {(특보, 수준코드, 구역코드): 행} (차례 유지 위해 BTreeMap 대신 Vec). 조회 실패면 None

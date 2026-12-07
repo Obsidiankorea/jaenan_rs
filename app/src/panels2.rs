@@ -448,10 +448,10 @@ async fn receive_settings(u: &str) -> Value {
     if em.is_empty() && la.is_empty() {
         return json!([false, "서버에 받은 설정이 없습니다"]);
     }
-    if !em.is_empty() {
-        if let Err(e) = em_write(em.clone()) {
-            return json!([false, e]);
-        }
+    if !em.is_empty()
+        && let Err(e) = em_write(em.clone())
+    {
+        return json!([false, e]);
     }
     let n_la = la.len();
     if let Err(e) = panels::save(la) {

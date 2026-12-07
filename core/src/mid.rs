@@ -186,12 +186,16 @@ pub fn run(ctx: &mut Ctx) -> Mid {
         if !(4..=10).contains(&n) {
             continue;
         }
-        let lo = (!mins.is_empty())
-            .then(|| (mins.iter().cloned().fold(f64::INFINITY, f64::min) as i64).to_string())
-            .unwrap_or_else(|| "none".into());
-        let hi = (!maxs.is_empty())
-            .then(|| (maxs.iter().cloned().fold(f64::NEG_INFINITY, f64::max) as i64).to_string())
-            .unwrap_or_else(|| "none".into());
+        let lo = if mins.is_empty() {
+            "none".into()
+        } else {
+            (mins.iter().cloned().fold(f64::INFINITY, f64::min) as i64).to_string()
+        };
+        let hi = if maxs.is_empty() {
+            "none".into()
+        } else {
+            (maxs.iter().cloned().fold(f64::NEG_INFINITY, f64::max) as i64).to_string()
+        };
         m.c.insert(n, (lo, hi));
     }
     m

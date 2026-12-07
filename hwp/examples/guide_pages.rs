@@ -9,21 +9,20 @@ fn main() {
         serde_json::from_str(&d.core.get_memo_list_json()).unwrap_or_default();
     for m in memos.iter_mut() {
         let (s, p) = (m["sectionIndex"].as_u64(), m["paraIndex"].as_u64());
-        if let (Some(s), Some(p)) = (s, p) {
-            if let Some(para) = d
+        if let (Some(s), Some(p)) = (s, p)
+            && let Some(para) = d
                 .core
                 .document()
                 .sections
                 .get(s as usize)
                 .and_then(|x| x.paragraphs.get(p as usize))
-            {
-                m["anchor"] = serde_json::json!(
-                    para.text
-                        .chars()
-                        .filter(|c| !('\u{E000}'..='\u{F8FF}').contains(c))
-                        .collect::<String>()
-                );
-            }
+        {
+            m["anchor"] = serde_json::json!(
+                para.text
+                    .chars()
+                    .filter(|c| !('\u{E000}'..='\u{F8FF}').contains(c))
+                    .collect::<String>()
+            );
         }
     }
     let memos = serde_json::to_string(&memos).unwrap();

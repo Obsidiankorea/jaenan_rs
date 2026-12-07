@@ -194,10 +194,7 @@ impl Doc {
     pub fn rich(&mut self, name: &str, runs: &[Run]) -> Result<usize> {
         let text: String = runs.iter().map(|r| r.text.as_str()).collect();
         let mut n = 0;
-        loop {
-            let Some(f) = self.fields().into_iter().filter(|f| f.name == name).nth(n) else {
-                break;
-            };
+        while let Some(f) = self.fields().into_iter().filter(|f| f.name == name).nth(n) {
             let l = &f.location;
             let (s, p) = (l.section_index, l.para_index);
             let path = l.cell_path();
@@ -644,7 +641,7 @@ impl Doc {
         let mut rows: std::collections::BTreeMap<u16, Vec<u32>> = Default::default();
         for c in &tb.cells {
             if c.row_span == 1 && c.col_span == 1 {
-                rows.entry(c.row).or_default().push(c.width as u32);
+                rows.entry(c.row).or_default().push(c.width);
             }
         }
         rows.values()

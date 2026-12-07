@@ -504,12 +504,7 @@ pub fn title_winter5(fc: &Forecast, t: NaiveDateTime) -> String {
         fc.get(&(*d, "min")).is_some_and(|m| !m.is_empty())
             || fc.get(&(*d, "max")).is_some_and(|m| !m.is_empty())
     };
-    let last = dates
-        .iter()
-        .copied()
-        .filter(have)
-        .last()
-        .unwrap_or(dates[2]);
+    let last = dates.iter().copied().rfind(have).unwrap_or(dates[2]);
     format!("{} 기상 전망 보고", title_days(dates[0], last))
 }
 pub fn title_outlook(t: NaiveDateTime) -> String {
@@ -779,6 +774,7 @@ pub fn new_snow(
 }
 
 /// 단기예보 분포도 3시간 칸 — 오늘 00~03시부터 days×8칸 [(제목, 그림|None)] · 발표 시각. 지난 칸 · 못 받은 칸은 None(회색)
+#[allow(clippy::type_complexity)]
 pub fn dist_cells(
     ctx: &mut Ctx,
     t: NaiveDateTime,
@@ -1682,8 +1678,11 @@ pub fn rainfc(ctx: &mut Ctx, env: &Env, a: &RainFcArgs, out: &Path) -> Result<()
 
 // ── 현재기온 출처(스방) ──────────────────────────────────────────────────
 
+/// 스방 현재기온 덮어쓰기 — ({시군: ℃}, 쓴 정시)
+type TempOverride = Option<(Vec<(&'static str, f64)>, String)>;
+
 thread_local! {
-    static TEMP_OVERRIDE: std::cell::RefCell<Option<(Vec<(&'static str, f64)>, String)>> = const { std::cell::RefCell::new(None) };
+    static TEMP_OVERRIDE: std::cell::RefCell<TempOverride> = const { std::cell::RefCell::new(None) };
 }
 
 /// 스방 [보고서 › 기온] 현재기온({시군: ℃}, 쓴 정시 'YYYYMMDDHHMM') — 18개 시군이 다 있을 때만 쓴다(climate.현재기온).

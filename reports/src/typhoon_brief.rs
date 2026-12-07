@@ -62,6 +62,7 @@ pub fn area(lat: f64, lon: f64, r: f64, ed: Option<&str>, er: Option<f64>) -> Ve
 }
 
 /// 볼록 껍질(파이썬 껍질 — 단조 사슬)
+#[allow(clippy::type_complexity)]
 pub fn hull(pts: &[(f64, f64)]) -> Vec<(f64, f64)> {
     let mut p: Vec<(f64, f64)> = pts.to_vec();
     p.sort_by(|a, b| a.partial_cmp(b).unwrap());

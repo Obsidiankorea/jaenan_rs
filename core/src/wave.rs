@@ -62,7 +62,6 @@ pub fn fill(ctx: &mut Ctx, v: &mut Values) {
     let heads: Vec<&str> = h
         .strip_prefix('#')
         .unwrap_or(h)
-        .trim()
         .split_whitespace()
         .collect();
     let col = |n: &str| heads.iter().position(|x| *x == n);
