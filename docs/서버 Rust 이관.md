@@ -1,7 +1,7 @@
 ---
 tags: [재난상황보고서, 서버, rust, 이관]
 aliases: [서버 이관, gn-report-server, 보고서 서버 Rust]
-updated: 2026-12-08
+updated: 2026-12-09
 ---
 # 서버 Rust 이관 — 보고서 서버(`jaenan-weather` :8765)를 파이썬 없이
 
@@ -39,7 +39,7 @@ updated: 2026-12-08
 | `GET·PUT /api/data-source` · `POST /api/data-source/check` | 자료 받는 곳(`auto` · `server` · `kma`) 보기 · 바꾸기 · 두 갈래 연결 확인(토큰). 화면 `/ui/source.html` | (새로 — 파이썬 판에 없음) | 작음 | 있음(`core::source`) | 있음 |
 | `GET /api/river` | 하천 수위 표 행(지도 서버 → 홍수통제소) | `app.py:340-345`, `river.py` 185줄 | 작음 | 일부(`nature::meeting` 이 이 주소를 부른다) | 있음(`river.rs`) |
 | `GET /api/phrases/meeting` | 상황판단회의 Ⅱ장 문구 후보(`template/상황판단회의_문구.json`) | `app.py:338-339`, `jobs.py:702-707` | 작음 | 필요 없음 | 있음 |
-| `GET /api/logos` · `/api/logos/img` · `PUT /api/logos/selected` · `POST /api/logos` | 로고 목록 · 미리보기 · 고르기 · 올리기(PNG · JPG · WEBP → PNG) | `app.py:370-380,601-619`, `logos.py` | 작음 | 일부(`image` — png · jpeg 만, webp 없음) | 일부(WEBP 올리기 막음 — `image` webp 기능 필요) |
+| `GET /api/logos` · `/api/logos/img` · `PUT /api/logos/selected` · `POST /api/logos` | 로고 목록 · 미리보기 · 고르기 · 올리기(PNG · JPG · WEBP → PNG) | `app.py:370-380,601-619`, `logos.py` | 작음 | 있음(`image` — png · jpeg · webp 기능) | 있음(`logos.rs` — PNG · JPG · WEBP 를 PNG 로, 2000px 넘으면 줄인다) |
 | `GET /api/bot` · `POST /api/bot/update` | 텔레그램 봇 상태 · 중계(relay) 받기 | `app.py:327-330,475-499`, `telegram_bot.py` 649줄 | 큼 | 없음 | 있음(`telegram.rs` — relay 중복 막기 sqlite) |
 | 텔레그램 봇(롱 폴링) | `/움짤` · `/종합` … 정해진 명령 → `/api/run` 과 같은 만들기 | `telegram_bot.py` | 큼 | 없음 | 있음(`telegram.rs`) |
 | `/watch` · `/watch/app.js` · `/watch/style.css` | 감시 화면(`server/static`) | `watch_web.py:9-16` | 작음 | 필요 없음 | 있음 |
@@ -62,7 +62,7 @@ updated: 2026-12-08
 | `weather` | 기상상황보고 HWP | `jobs.py:283-296,328-389,626-687` | `core::full` + `reports::situation` + 날씨누리 지도 | 있음 | 있음 |
 | `daily` | 일일상황보고 HWP | `jobs.py:298-312,391-489` | `core::full` + `reports::situation` + `daily_daw_kma` | 있음(스방 셋은 도커에서 못 받음 — 기상청) | 있음(스방 셋은 알리고 기상청 · 비움 — 파이썬과 같다) |
 | `wait1700=1` | 17시 발표 전이면 `{waiting:true}` | `jobs.py:314-343` | — | 없음(통보문 · 단기 발표 시각 보기만 새로) | 있음 |
-| `alert_compact` · `alert_compact_n` | [특보] 칸 줄 접기 | `jobs.py:344` | — | 없음(core 에 접기 없음 — PC 판도 아직) | 없음(로그에 알리고 접지 않음) |
+| `alert_compact` · `alert_compact_n` | [특보] 칸 지역 축약 — 빠진 육상 구역이 n개(기본 5) 이하면 `전 시군 (제외 : 함양^서북부^, 거창^북부^)`(해상 특보는 그대로) — PC 판 `hwp_alert_compact` · `hwp_alert_compact_threshold` | `jobs.py:344`, `kma_data_processor._maybe_compact_regions` | `core::alerts::TextOpts::compact` | 있음 | 있음 |
 | `alert_pre=1` | [특보] 칸에 예비특보 줄(`<호우예비특보2개시군> … 예상 8/16 오후(12~18시)`, 기본 끔 — 끄면 예비특보 줄은 하나도 없다) — PC 판 설정 `alert_pre_weather` · `alert_pre_daily` | `jobs.py`(`kp.ALERT_PRE`) | `core::alerts::TextOpts::pre` | 있음 | 있음 |
 | `nature` | 호우 대처상황 HWP | `jobs.py:492-620` | `reports::nature::nature` | 있음 | 있음 |
 | `meeting` | 상황판단회의 HWP(POST 본문 문구) | `jobs.py:697-1000` | `reports::nature::meeting` | 있음 | 있음(하천 수위는 지도 서버 `/api/river`) |
@@ -75,10 +75,10 @@ updated: 2026-12-08
 | `alert` | 특보 지도 모자이크 PNG | `jobs.py:165-184`, `main.run_alert_image_task` | `reports::alert_img::make` | 있음 | 있음 |
 | `temp` | 3일 기온표 PNG | `jobs.py:204-208`, `daily_temp.py` | `reports::temp_table::make` | 있음 | 있음 |
 | `rain` · `forecast` | 실측 · 예측 3/6 PNG | `jobs.py:154-162`, `emergency/dialog.py` | `reports::quick::{rain_with,forecast_with}` | 있음 | 있음 |
-| `combo` | 강수현황 종합 PNG(`pages` · `theme`) | `jobs.py:142-151`, `emergency/combo*.py`(크로미움으로 HTML 찍기) | `reports::quick::combo` — **크로미움 없이 직접 그린다** | 일부(다우지점 단위 · 2장 모양은 PC 판도 아직) | 있음(`pages` · `theme`) |
+| `combo` | 강수현황 종합 PNG(`pages` · `theme`) | `jobs.py:142-151`, `emergency/combo*.py`(크로미움으로 HTML 찍기) | `reports::quick::combo` — **크로미움 없이 직접 그린다** | 있음(단위 `combo_unit` 시군별 · 시군별 N개소 · 다우지점 순위, 1~2장 나누기 — 서버 설정 `emergency_prefs.json` 의 `combo_*`) | 있음(`pages` · `theme`) |
 | `gif` | 강수 예측 움짤 GIF | `jobs.py:136-139`, `emergency/rain_gif.py` | `reports::quick::gif_with` | 있음 | 있음 |
 | `sample=YYYYMMDDHHMM` | 저장본(`template/samples/긴급`)으로 재현 | `jobs.py:1068-1071`, `emergency/sample_cache.py` | — (Rust 샘플은 `samples/*.json.gz` 녹화 — 꼴이 다르다) | 없음 | 있음(`sample.rs` — 색인의 url 로 찾는다, 없으면 평소대로 받는다) |
-| `basis` · `notice` 응답 | 쓴 자료의 발표 시각 · 알릴 말 | `jobs.py:821-850` | — | 없음(`warn` 은 지키미가 낸다) | 일부(`notice` · `warn` 있음, `basis` 는 빈 목록) |
+| `basis` · `notice` 응답 | 쓴 자료의 발표 시각 `[{name, at}]` · 알릴 말 | `jobs.py:821-850`, `climate.py:_기준` | `reports::Basis` — `nature::{nature, meeting}` · `climate::{cold, snow, winter}` 가 돌려준다 | 있음 | 있음(PC 앱은 [자료 기준] 창) |
 | pyhwpx 길(`넣는길` = pyhwpx_report) | 풍수해보고를 한글 COM 으로 | `jobs.py:514-519` | — | — | **버림** |
 
 ## Rust 서버 짜임 (`server`, 상자 `gn-report-server`)
@@ -194,13 +194,28 @@ updated: 2026-12-08
 ### 남은 것
 | 무엇 | 왜 | 크기 |
 |---|---|---|
-| `basis`(쓴 자료의 발표 시각 — nature · meeting) | 보고서 함수(`reports::nature`)가 그 시각들을 밖으로 내지 않는다 — 함수에 돌려줄 칸을 더해야 한다(PC 판과 같이 고침) | 작음 · 중 |
-| `alert_compact`(특보 줄 접기) | `core::alerts` 에 접기가 없다(PC 판도 아직) — 지금은 로그에 알리고 접지 않는다 | 작음 |
-| 로고 WEBP 올리기 | `image` 상자 webp 기능을 켜야 한다(새 상자는 아니고 기능) — 정할 것 | 아주 작음 |
-| 종합 2장 · 다우지점 단위 모양 | `reports::quick::combo` 가 PC 판에서도 서버 기본(1장 · 시군)만 같게 그린다 | 중 |
 | 한파 · 대설 · 기상전망 현재기온 `temp_src=bangjae` | 스방은 도커에서 안 닿는다 — 기상청 AWS 로 하고 로그에 적는다(파이썬 서버판도 결국 같았다) | — |
 | 위키 고치기 요청 텔레그램 알림 | 파이썬 판도 `telegram_notify.py` 원본이 없어 꺼져 있었다 — 로그만 | — |
+| 종합 2장 · 단위 모양을 파이썬 그림과 눈으로 견주기 | 코드 · 시험(나누기 `split_pages`, 여섯 가지 끝까지 그리기 `combo_units_pages`)은 있다. 녹화가 비 없는 날이라 2장이 실제로 나뉘는 그림은 비 오는 날 NAS 에서 본다 | — |
 | NAS 실제 확인 | 기상청 · 지도 서버 · 텔레그램 · `/wiki_src` 는 언레이드에서만 — [[#배포 메모 (Dockerfile)]] | — |
+
+2026-12-09 에 닫은 것: `basis`(풍수해보고 · 상황판단회의 · 한파 · 대설 · 기상전망) · `alert_compact` · 로고 WEBP · 종합 단위/2장(이미 있던 것 — 표를 바로잡음) ·
+[[#시간 예산 · 단계]]. 스방 수집기(bangjae)는 옮기지 않는다(2026-12-04 사용자 결정).
+
+## 시간 예산 · 단계
+
+멈춘 보고서가 98% 에 박혀 있지 않게(사용자 말: 호우 대처상황보고 사흘 기간이 8분) — 무엇이 오래 걸리는지 보이고, 예산을 넘기면 끊는다.
+
+- **단계**: 보고서 코드가 `jaenan_core::steps::step("특보 이력")` 으로 알린다(스레드에 건 함수 — 서버 `jobs::run`, PC 앱 `api.rs` `StepLog`).
+  지금 넣은 곳: 풍수해보고 · 상황판단회의(특보 이력 · 풍속 · 분포도 · 시군 강우 · 강수 표 · 그림 · 통보문 · 산사태/조위 · 하천 · 한글 채우기),
+  `core::full`(기온 · 통보문 · 강수량 · 단기/중기 · 파고 · 특보), 서버 기상/일일(다우지점 · 날씨누리 지도 · 한글 채우기). 나머지 보고서는 '만들기' 한 단계.
+- **보기**: `GET /api/progress` 작업마다 `step {name, sec}`(지금 단계) · `steps [{name, sec, done}]` · `cancelled`. 결과 JSON 에 `steps`.
+  로그 — 도는 동안 30초마다 `[서버] nature 도는 중 95초 · 단계 특보 이력 12.3초 · 강수 표 40.1초(도는 중) · 받은 자료 812건(실패 3) · 마지막 자료 매분 강수(2초 전)`,
+  10초 넘긴 단계는 끝날 때 한 줄, 끝 줄 `… 끝 412.3초 · 파일 1 · 단계 …`. 자료 이름만 — 키 · 주소는 싣지 않는다.
+  PC 앱은 진행 칸 글이 단계 이름, 끝나면 `[단계] …` 로그 줄.
+- **시간 예산**: `GN_REPORT_TIMEOUT`(분, `900s` 처럼 초도 — 기본 **15분**, 차례 기다림은 빼고 만들기부터). 넘으면 작업에 '멈춤' 표시 →
+  받기(`JobFetch`)가 더 부르지 않고 바로 실패해 일꾼이 곧 끝나고(막는 스레드라 바로 끊지는 못한다 — 끝나면 작업 폴더를 치운다),
+  진행 목록에서 빠지며 `시간 초과 — 15분이 넘어 멈췄습니다('강수 표' 단계) …` 로 실패(오류 로그에 단계별 시간). 바깥 한도는 예산 + 30분(기다림).
 
 ## 저장소 나누기
 
@@ -232,6 +247,7 @@ updated: 2026-12-08
 
 - **없는 것**: python · node · rhwp 실행 파일 · `@rhwp/core`(wasm) · 크로미움. 한글 파일은 `hwp`(rhwp 상자), 종합 · 움짤은 `reports::quick` 이 직접 그린다 — 헤드리스 크로미움이 필요 없다.
 - **글꼴**: 나눔고딕(`/usr/share/fonts/truetype/nanum`) — 그림 글자(ab_glyph). 이모지 글꼴은 안 쓴다(크로미움이 없으니).
+- **시간 예산**: `GN_REPORT_TIMEOUT`(기본 15분) — [[#시간 예산 · 단계]].
 - **파일 자리**(환경변수, 이미지에 기본값): `JAENAN_ROOT=/app`(그 아래 `template/`, `samples` 는 `sample=` 재현용) · `GN_STATIC=/app/server/static` · `GN_WEBUI=/app/webui/static` · `OUTPUT_DIR=/output` · `CONFIG_DIR=/config`.
 - **키**: `-v <api_keys.txt>:/app/api_keys.txt:ro` — `keys.rs` 가 `<뿌리>/api_keys.txt` 를 읽는다. 지도 서버는 그 파일의 `GN_URL`(운영 `http://172.17.0.1:8002`) · `GN_API_KEY`. 감시는 `GN_MONITOR_URL`(deploy.sh 가 `http://host.docker.internal:8002` 로 넘긴다).
 - **같은 config 파일**: `server_token.txt` · `emergency_prefs.json` · `launcher_prefs.json` · `bot_prefs.json` · `bot_seen.json` · `telegram_bot_token.txt` · `telegram_receiver.json` · `telegram_relay.sqlite3` · `settings_meta.json` · `requests.json` · `logo.json` · `logos/` · `watch_service.json` · `watch_state.sqlite3` · `watch_media/` · `wiki/` · `wiki_requests/` · `wiki_admins.json` · `wiki_admin_secret` · `wiki_upload_token.txt` — 꼴이 같아 파이썬 판 ↔ Rust 판을 오가도 산다.

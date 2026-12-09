@@ -20,6 +20,8 @@
 - 배포(언레이드 Tower): `main` 에 push 하면 1분 갱신(`deploy/unraid/updater.sh`)이 이미지를 다시 만들어 `jaenan-weather-rs` 를 갈아 끼운다
   (만들던 보고서를 기다리고, `/health` 가 안 뜨면 앞 이미지로 되돌린다). 지금은 파이썬 판(:8765) 옆 :8766 — 갈아타기 · 되돌리기는 [docs/DEPLOY.md](docs/DEPLOY.md).
   `Dockerfile` 은 뿌리(빌드 문맥 = 저장소 뿌리), 서버만 만든다(`-p gn-report-server`).
+- 보고서 단계: 오래 걸리는 보고서는 `jaenan_core::steps::step("이름")` 으로 단계를 알린다 — 서버 `/api/progress` · 로그 · PC 진행 칸이 단계별 시간을 보이고,
+  서버는 `GN_REPORT_TIMEOUT`(기본 15분)을 넘기면 그 단계 이름으로 실패시킨다. 쓴 자료의 발표 시각은 `reports::Basis` 로 돌려준다(응답 `basis`).
 - 윈도 설치 묶음(Velopack, packId `JaenanGisang`): `deploy/windows/pack.ps1` · 손으로만 도는 `.github/workflows/windows.yml` — [docs/WINDOWS.md](docs/WINDOWS.md).
 - 문서: `docs/` — 옵시디언 스타일(앞머리 · `[[링크]]` · 콜아웃). 서버 이관 기록 [docs/서버 Rust 이관.md](docs/서버%20Rust%20이관.md), PC 앱 계획 · 검증은
   `docs/Rust 리빌드 계획.md` · `docs/Rust 판 검증.md` · `docs/Rust 판 행망 시험 결과.md`.

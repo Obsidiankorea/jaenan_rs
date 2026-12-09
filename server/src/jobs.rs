@@ -3,7 +3,7 @@
 //! - 인자는 정의된 것만, 꼴을 맞춰서([`pick`]) — 범위 밖 · 모르는 인자는 버리고 기본값으로 만든다
 //! - 그림 설정은 서버 설정 폴더의 `emergency_prefs.json`(긴급보고서) · `launcher_prefs.json`(특보 옵션) — PC 가 보낸 것
 //! - 다우지점 · 강수량은 늘 기상청(스방은 내부망이라 도커에서 안 닿는다) — 스방 선택이 오면 알리고 파이썬 판과 같이 한다
-//! - 옮기지 않은 것(`sample=` 저장본 재현)은 [`JobError::NotPorted`] → 501
+//! - 작업표에 있으나 만들 길이 없는 것은 [`JobError::NotPorted`] → 501(지금은 없다 — 23개 모두 만든다)
 
 use crate::conf::Conf;
 use crate::fetch::{JobFetch, Net, Progress};
