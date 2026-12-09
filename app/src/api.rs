@@ -697,6 +697,50 @@ async fn wait17(mut say: impl FnMut(String)) -> (bool, String) {
     (false, last)
 }
 
+/// 이 PC 에서 만드는 보고서의 단계(`jaenan_core::steps`) — 진행 칸 글로 바로 보이고, 끝나면 단계별 시간 한 줄
+#[derive(Clone, Default)]
+struct StepLog(std::sync::Arc<Mutex<Vec<(String, std::time::Instant)>>>);
+
+impl StepLog {
+    /// 일꾼 스레드에 걸 함수 — 단계를 적고 화면 진행 칸(step)에 보낸다
+    fn hook(&self, app: &AppHandle, jid: u64) -> impl FnMut(&str) + 'static {
+        let (me, app) = (self.clone(), app.clone());
+        move |s: &str| {
+            if let Ok(mut v) = me.0.lock() {
+                v.push((s.to_string(), std::time::Instant::now()));
+            }
+            let _ = app.emit("ev", json!({"t": "job", "id": jid, "step": s}));
+        }
+    }
+
+    /// '[단계] 특보 이력 12.3초 · 강수 표 40.1초' — 1초 못 되는 단계는 뺀다. 단계가 없으면 None
+    fn line(&self) -> Option<String> {
+        let v = self.0.lock().ok()?;
+        step_line(&v, std::time::Instant::now())
+    }
+}
+
+fn step_line(v: &[(String, std::time::Instant)], end: std::time::Instant) -> Option<String> {
+    let parts: Vec<String> = v
+        .iter()
+        .enumerate()
+        .filter_map(|(i, (n, t))| {
+            let d = v.get(i + 1).map_or(end, |x| x.1).duration_since(*t);
+            (d.as_secs_f64() >= 1.0).then(|| format!("{n} {:.1}초", d.as_secs_f64()))
+        })
+        .collect();
+    (!v.is_empty()).then(|| {
+        format!(
+            "[단계] {}",
+            if parts.is_empty() {
+                "모두 1초 안".into()
+            } else {
+                parts.join(" · ")
+            }
+        )
+    })
+}
+
 async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String, opts: Value) {
     let wait = task == "wait17";
     let name = if wait {
@@ -796,8 +840,10 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
     fn wrap<T>(
         smp: &Option<String>,
         tm: &str,
+        steps: impl FnMut(&str) + 'static,
         f: impl FnOnce(&str) -> T,
     ) -> Result<(T, usize), String> {
+        let _w = jaenan_core::steps::watch(steps); // 보고서 단계 → 진행 칸 글 · 단계별 시간
         match smp {
             Some(file) => crate::sample::run(file, f),
             None => Ok((f(tm), 0)),
@@ -818,6 +864,7 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
         }
     }
 
+    let steps = StepLog::default(); // 이 PC 에서 만드는 보고서의 단계 · 시간(서버 길은 서버 로그)
     let result: Result<(Vec<PathBuf>, Value), String> = async {
         let (job, extra) = job_of(&key, &task)
             .ok_or_else(|| format!("{NOT_YET} — '{name}' 은 이 PC 길(한글 · 스방)만 있습니다"))?;
@@ -829,8 +876,9 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
                 jaenan_core::Kind::Daily
             };
             let (tm, sm) = (dt.clone(), smp.clone());
+            let hook = steps.hook(&app, jid);
             let (r, missed) = tauri::async_runtime::spawn_blocking(move || {
-                wrap(&sm, &tm, |t| crate::local::situation(kind, t))
+                wrap(&sm, &tm, hook, |t| crate::local::situation(kind, t))
             })
             .await
             .map_err(|e| e.to_string())??;
@@ -860,9 +908,10 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
         }
         if task == key || matches!(job, "forecast" | "rain" | "combo" | "gif") {
             let (job2, tm, a) = (job.to_string(), dt.clone(), Value::Object(args.clone()));
+            let hook = steps.hook(&app, jid);
             let (pr, missed) = tauri::async_runtime::spawn_blocking({
                 let (j, t, a, sm) = (job2.clone(), tm.clone(), a.clone(), smp.clone());
-                move || wrap(&sm, &t, |t| crate::local::pics(&j, t, &a))
+                move || wrap(&sm, &t, hook, |t| crate::local::pics(&j, t, &a))
             })
             .await
             .map_err(|e| e.to_string())??;
@@ -891,8 +940,9 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
                 return Ok((files, json!({"basis": [], "warn": [], "base": dt})));
             }
             let sm = smp.clone();
+            let hook = steps.hook(&app, jid);
             let (cr, missed) = tauri::async_runtime::spawn_blocking(move || {
-                wrap(&sm, &tm, |t| crate::local::climate(&job2, t, &a))
+                wrap(&sm, &tm, hook, |t| crate::local::climate(&job2, t, &a))
             })
             .await
             .map_err(|e| e.to_string())??;
@@ -904,11 +954,17 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
             }
             if let Some(r) = cr {
                 let (file, lines) = r?;
+                // 쓴 자료의 발표 · 기준 시각(풍수해보고 · 상황판단회의 — local.rs 가 '[기준] 이름 — 시각' 줄로) → [자료 기준] 창
+                let basis: Vec<Value> = lines
+                    .iter()
+                    .filter_map(|l| l.strip_prefix("[기준] ")?.split_once(" — "))
+                    .map(|(n, a)| json!({"name": n, "at": a}))
+                    .collect();
                 for l in lines {
                     push(&mut log, l);
                 }
                 push(&mut log, format!("만듦 {}", file.display()));
-                return Ok((vec![file], json!({"basis": [], "warn": [], "base": dt})));
+                return Ok((vec![file], json!({"basis": basis, "warn": [], "base": dt})));
             }
         }
         if smp.is_some() {
@@ -965,6 +1021,9 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
     }
     .await;
 
+    if let Some(l) = steps.line() {
+        push(&mut log, l); // '[단계] 특보 이력 12.3초 · …' — 무엇이 오래 걸렸나
+    }
     let took = t0.elapsed().as_secs();
     match result {
         Ok((files, r)) => {
@@ -1232,6 +1291,23 @@ fn recent_files(dirs: &[PathBuf], n: usize, depth: usize) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 단계 한 줄 — 다음 단계(마지막은 끝)까지가 그 단계 시간, 1초 못 되는 것은 뺀다
+    #[test]
+    fn step_line_times() {
+        use std::time::{Duration, Instant};
+        let t = Instant::now();
+        let v = vec![
+            ("준비".to_string(), t),
+            ("특보 이력".to_string(), t + Duration::from_millis(300)),
+            ("강수 표".to_string(), t + Duration::from_millis(12_600)),
+        ];
+        assert_eq!(
+            step_line(&v, t + Duration::from_millis(52_700)).unwrap(),
+            "[단계] 특보 이력 12.3초 · 강수 표 40.1초"
+        );
+        assert!(step_line(&[], t).is_none());
+    }
 
     /// 같이 도는 보고서가 같은 이름을 동시에 골라도 겹치지 않는다
     #[test]

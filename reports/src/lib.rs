@@ -26,6 +26,22 @@ use jaenan_hwp::{Doc, Fit, Run};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+/// 보고서가 쓴 자료의 발표 · 기준 시각 하나 — 서버 응답 `basis` 의 `{name, at}`(jobs._기준).
+/// 보고서 창 '자세히'가 띄운다(예: `동네예보 통보문` · `12.08. 17:00 발표`)
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Basis {
+    pub name: String,
+    pub at: String,
+}
+impl Basis {
+    pub fn new(name: impl Into<String>, at: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            at: at.into(),
+        }
+    }
+}
+
 // ── 서식 — 실린 것 · 내 서식(직접 고친 사본) ─────────────────────────────
 
 /// 직접 고친 서식 사본 폴더(앱 폴더 안). 설치 묶음에 없는 파일이라 업데이트 때 넘겨받는다(app `update.rs` shipped.txt)

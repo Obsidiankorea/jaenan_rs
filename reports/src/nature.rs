@@ -11,6 +11,7 @@ use crate::put::{self, Pic, PicFit};
 use crate::table::{self, Grid};
 use chrono::{Datelike, Duration, NaiveDateTime, Timelike};
 use jaenan_core::natural::{self, Row};
+use jaenan_core::steps::step;
 use jaenan_core::{Ctx, SIGUN, alerts, kma, rtable};
 use jaenan_hwp::{Doc, ParaRun, Run};
 use std::collections::{BTreeMap, HashMap};
@@ -648,9 +649,57 @@ fn plain(t: &str) -> Run {
 }
 
 /// 3시간 강수량 분포도(사흘, 칸 폭 꽉) — 분포도그림
-fn dist_map(ctx: &mut Ctx, end: NaiveDateTime, days: i64) -> Option<Vec<u8>> {
-    let (cells, _) = climate::dist_cells(ctx, end, "R06", "3", days);
-    climate::grid_image(&cells, 8, 150, None).ok()
+fn dist_map(ctx: &mut Ctx, end: NaiveDateTime, days: i64) -> (Option<Vec<u8>>, NaiveDateTime) {
+    let (cells, issue) = climate::dist_cells(ctx, end, "R06", "3", days);
+    (climate::grid_image(&cells, 8, 150, None).ok(), issue)
+}
+
+/// 쓴 기상청 자료의 시각 — 특보 훑기 · 통보문 · 분포도 · (풍수해보고만) 강우(jobs.자연기준)
+fn nature_basis(
+    ctx: &Ctx,
+    (start, end): (NaiveDateTime, NaiveDateTime),
+    groups: &[Group],
+    issue: Option<NaiveDateTime>,
+    dist: Option<NaiveDateTime>,
+    rain: Option<&Option<rtable::Table>>,
+) -> Vec<crate::Basis> {
+    let m = |t: NaiveDateTime| t.format("%m.%d. %H:%M").to_string();
+    let last = groups.iter().filter_map(|g| g.fc).max();
+    let mut out = vec![
+        crate::Basis::new(
+            "특보",
+            format!(
+                "{} ~ {} 훑음{}",
+                m(start),
+                m(now_min(ctx, end)),
+                match last {
+                    Some(t) => format!(" · 마지막 발표 {}", natural::short_time(t)),
+                    None => " · 기간 중 발표 없음".into(),
+                }
+            ),
+        ),
+        crate::Basis::new(
+            "동네예보 통보문",
+            issue.map_or_else(|| "발표 시각 모름".into(), |t| format!("{} 발표", m(t))),
+        ),
+    ];
+    if let Some(t) = dist {
+        out.push(crate::Basis::new(
+            "단기예보 3시간 강수량 분포도",
+            t.format("%m.%d. %H시 발표").to_string(),
+        ));
+    }
+    if let Some(tb) = rain {
+        let mut at = format!("{} ~ {}", m(start), m(end));
+        if let Some(t) = tb {
+            at += " · 시·군별 표 기상청 AWS";
+            if t.latest - end > Duration::minutes(15) {
+                at += &format!(" · 강수 표는 {} 기준(지금 자료)", m(t.latest));
+            }
+        }
+        out.push(crate::Basis::new("강우(기상청 AWS 대표지점)", at));
+    }
+    out
 }
 
 /// 통보문 줄(기상전망줄)
@@ -760,19 +809,31 @@ fn wind_wanted(kinds: &[String]) -> bool {
 }
 
 /// 호우 대처상황 보고 — 특보 이력 · 기상전망 · 강우 현황 · 그림 넷 · 특보 이력 표 · 시군별 강우량 표
-pub fn nature(ctx: &mut Ctx, env: &Env, a: &NatureArgs, out: &Path) -> Result<(), String> {
+/// 돌려주는 것: 쓴 자료의 발표 · 기준 시각([`crate::Basis`] — 서버 응답 `basis`)
+pub fn nature(
+    ctx: &mut Ctx,
+    env: &Env,
+    a: &NatureArgs,
+    out: &Path,
+) -> Result<Vec<crate::Basis>, String> {
     let (start, end) = period(ctx, a.start, a.end)?;
+    step("특보 이력");
     let hist = history(ctx, start, end, &a.wrn);
     let wind_on = wind_wanted(&a.wrn);
+    step("풍속");
     let wind = if wind_on {
         wind_max(ctx, start, end)
     } else {
         None
     };
-    let dist = dist_map(ctx, end, a.dist_days.clamp(1, 3));
+    step("3시간 강수량 분포도");
+    let (dist, dist_issue) = dist_map(ctx, end, a.dist_days.clamp(1, 3));
+    step("시군 강우");
     let (vals, avg) = climate::sigun_rain(ctx, start, end);
+    step("시군별 강수 표");
     let tb = climate::rain_table(ctx, &env.root, start, end);
     let basis = now_min(ctx, end);
+    step("그림(특보 · 누적강수 · 레이더)");
     let pic_alert = climate::alert_map_at(ctx, basis, "128.25", "35.4", 95, 1);
     let pic_acc = climate::acc_rain_map(ctx, start, end, &a.view.acc_view);
     let pic_radar = climate::radar(
@@ -781,7 +842,8 @@ pub fn nature(ctx: &mut Ctx, env: &Env, a: &NatureArgs, out: &Path) -> Result<()
         "cmp=HSR&qcd=HSLP&obs=ECHD&acc=",
         &climate::radar_zoom(&a.view.radar_view),
     );
-    let (lines, precip, _) = outlook_lines(ctx, end);
+    step("통보문");
+    let (lines, precip, issue) = outlook_lines(ctx, end);
 
     let mut g: BTreeMap<String, String> = BTreeMap::new();
     g.insert("제목".into(), title_text(start, end, &a.kind, &a.tail));
@@ -822,11 +884,20 @@ pub fn nature(ctx: &mut Ctx, env: &Env, a: &NatureArgs, out: &Path) -> Result<()
             });
         }
     }
+    step("한글 채우기");
     let mut doc = Doc::open_path(crate::tpl(
         &env.root,
         "template/서버/풍수해/01_자연재난과호우.template",
     ))?;
     let names = doc.field_names();
+    let basis = nature_basis(
+        ctx,
+        (start, end),
+        &group_history(&hist.lines),
+        issue,
+        dist.is_some().then_some(dist_issue),
+        Some(&tb),
+    );
     match dist {
         Some(p) => pics.push(Pic {
             field: "분포도".into(),
@@ -916,7 +987,8 @@ pub fn nature(ctx: &mut Ctx, env: &Env, a: &NatureArgs, out: &Path) -> Result<()
     for (f, t) in EXAMPLES {
         let _ = doc.replace_all(f, t);
     }
-    std::fs::write(out, doc.export_hwp()?).map_err(|e| e.to_string())
+    std::fs::write(out, doc.export_hwp()?).map_err(|e| e.to_string())?;
+    Ok(basis)
 }
 
 // ── 상황판단회의 ───────────────────────────────────────────────────────────
@@ -1453,7 +1525,13 @@ fn meeting_region_runs(g: &[Group]) -> Vec<Run> {
 }
 
 /// 상황판단회의 — 기상전망 · 3시간 강수량 분포도 · 특보 표 첫 줄 · 강우 · 순간최대 풍속 표 · 하천 수위 · 받은 항목(중점유의사항 · 조치계획 …)
-pub fn meeting(ctx: &mut Ctx, env: &Env, a: &MeetingArgs, out: &Path) -> Result<(), String> {
+/// 돌려주는 것: 쓴 자료의 발표 · 기준 시각([`crate::Basis`])
+pub fn meeting(
+    ctx: &mut Ctx,
+    env: &Env,
+    a: &MeetingArgs,
+    out: &Path,
+) -> Result<Vec<crate::Basis>, String> {
     let kinds: Vec<String> = {
         let k: Vec<String> = a
             .kinds
@@ -1473,19 +1551,25 @@ pub fn meeting(ctx: &mut Ctx, env: &Env, a: &MeetingArgs, out: &Path) -> Result<
         "template/서버/풍수해/02_상황판단회의.template",
     ))?;
     let names = doc.field_names();
+    step("특보 이력");
     let hist = history(ctx, start, end, &kinds);
+    step("풍속");
     let wind = if names.contains("표_풍속") || wind_wanted(&kinds) {
         wind_max(ctx, start, end)
     } else {
         None
     };
-    let dist = if names.contains("분포도") {
+    step("3시간 강수량 분포도");
+    let (dist, dist_issue) = if names.contains("분포도") {
         dist_map(ctx, end, 3)
     } else {
-        None
+        (None, end)
     };
+    step("시군 강우");
     let (vals, avg) = climate::sigun_rain(ctx, start, end);
+    step("통보문");
     let (lines, precip, issue) = outlook_lines(ctx, end);
+    step("산사태 · 조위");
     // 산사태(산림청 지금 판) · 조위(해양조사원 예측 — 호우 · 태풍 · 풍랑일 때)
     let slide = (names.contains("산사태그림") || names.contains("산사태위험도"))
         .then(|| crate::slide::slide_map(ctx, &env.root));
@@ -1546,6 +1630,14 @@ pub fn meeting(ctx: &mut Ctx, env: &Env, a: &MeetingArgs, out: &Path) -> Result<
     );
     g.extend(outlook_cells(&lines));
     let groups = group_history(&hist.lines);
+    let basis = nature_basis(
+        ctx,
+        (start, end),
+        &groups,
+        issue,
+        dist.is_some().then_some(dist_issue),
+        None,
+    );
     let st = |t: Option<NaiveDateTime>| t.map(natural::short_time).unwrap_or_else(|| "-".into());
     match groups.first() {
         Some(h) => {
@@ -1598,6 +1690,7 @@ pub fn meeting(ctx: &mut Ctx, env: &Env, a: &MeetingArgs, out: &Path) -> Result<
             g.insert("산사태위험도".into(), BLANK.into());
         }
     }
+    step("하천 수위");
     let river = if names.iter().any(|k| k.starts_with("현수위")) {
         a.river_url.as_deref().and_then(|u| river_rows(ctx, u))
     } else {
@@ -1606,6 +1699,7 @@ pub fn meeting(ctx: &mut Ctx, env: &Env, a: &MeetingArgs, out: &Path) -> Result<
     g.extend(river_fields(&river));
 
     let mut pics = vec![];
+    step("한글 채우기");
     if names.contains("로고")
         && let Some(l) = &env.logo
     {
@@ -1762,5 +1856,6 @@ pub fn meeting(ctx: &mut Ctx, env: &Env, a: &MeetingArgs, out: &Path) -> Result<
     }
     let g: BTreeMap<String, String> = g.into_iter().filter(|(k, _)| names.contains(k)).collect();
     fill_text(&mut doc, &g)?;
-    std::fs::write(out, doc.export_hwp()?).map_err(|e| e.to_string())
+    std::fs::write(out, doc.export_hwp()?).map_err(|e| e.to_string())?;
+    Ok(basis)
 }

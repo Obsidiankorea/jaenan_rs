@@ -27,6 +27,8 @@ pub use jaenan_core::source::item as label;
 pub const CAP_S: u64 = 30;
 pub const BREAK_N: u32 = 6;
 pub const SLOW_S: u64 = 420;
+/// 시간 예산을 넘겨 멈춘 작업의 받기가 내는 까닭
+pub const CANCELLED: &str = "시간 초과로 멈춘 작업 — 더 받지 않음";
 
 /// 서버 하나에 하나 — 연결 · 지도 서버 주소와 열쇠 · 기상청 자리 · 자료 받는 곳
 pub struct Net {
@@ -311,6 +313,18 @@ pub fn raw_key(path: &str, params: &[(String, String)]) -> String {
     source::raw_key(path, params)
 }
 
+/// 보고서 단계 하나(`jaenan_core::steps::step`) — 이름 · 시작 · 걸린 시간(끝났으면)
+#[derive(Debug)]
+pub struct StepRec {
+    pub name: String,
+    pub t0: Instant,
+    pub took: Option<Duration>,
+}
+
+fn secs1(d: Duration) -> f64 {
+    (d.as_secs_f64() * 10.0).round() / 10.0
+}
+
 /// 진행 — `/api/progress` 가 읽는다(작업마다 하나)
 #[derive(Debug)]
 pub struct Progress {
@@ -324,6 +338,10 @@ pub struct Progress {
     pub basis: Vec<serde_json::Value>,
     /// 갈래별 받은 수 [지도 서버, 기상청 직접]
     pub tracks: [u32; 2],
+    /// 지나온 단계 — 마지막 것이 지금 단계(끝나지 않았으면 `took` 이 None)
+    pub steps: Vec<StepRec>,
+    /// 시간 예산을 넘겨 멈추라 — 받기([`JobFetch`])가 더 부르지 않고 바로 실패한다
+    pub cancelled: bool,
 }
 
 impl Progress {
@@ -340,16 +358,83 @@ impl Progress {
             last: None,
             basis: vec![],
             tracks: [0, 0],
+            steps: vec![],
+            cancelled: false,
+        }
+    }
+
+    /// 새 단계 — 앞 단계를 닫고 그 (이름, 걸린 시간)을 돌려준다
+    pub fn step(&mut self, name: &str) -> Option<(String, Duration)> {
+        let prev = self.end_step();
+        self.steps.push(StepRec {
+            name: name.into(),
+            t0: Instant::now(),
+            took: None,
+        });
+        prev
+    }
+
+    /// 지금 단계를 닫는다(끝 · 멈춤)
+    pub fn end_step(&mut self) -> Option<(String, Duration)> {
+        let s = self.steps.last_mut().filter(|s| s.took.is_none())?;
+        let d = s.t0.elapsed();
+        s.took = Some(d);
+        Some((s.name.clone(), d))
+    }
+
+    /// 지금(또는 마지막) 단계 이름 — 없으면 '시작 전'
+    pub fn step_name(&self) -> String {
+        self.steps
+            .last()
+            .map(|s| s.name.clone())
+            .unwrap_or_else(|| "시작 전".into())
+    }
+
+    /// 단계마다 [{name, sec, done}] — sec 는 끝난 것은 걸린 시간, 도는 것은 지금까지
+    pub fn steps_json(&self) -> Vec<serde_json::Value> {
+        self.steps
+            .iter()
+            .map(|s| {
+                serde_json::json!({"name": s.name, "sec": secs1(s.took.unwrap_or_else(|| s.t0.elapsed())), "done": s.took.is_some()})
+            })
+            .collect()
+    }
+
+    /// 로그 한 줄 — '특보 이력 12.3초 · 강수 표 40.1초(도는 중)'. 1초 못 되는 단계는 뺀다
+    pub fn steps_line(&self) -> String {
+        let v: Vec<String> = self
+            .steps
+            .iter()
+            .filter_map(|s| {
+                let d = s.took.unwrap_or_else(|| s.t0.elapsed());
+                (d.as_secs_f64() >= 1.0 || s.took.is_none()).then(|| {
+                    format!(
+                        "{} {}초{}",
+                        s.name,
+                        secs1(d),
+                        if s.took.is_none() { "(도는 중)" } else { "" }
+                    )
+                })
+            })
+            .collect();
+        if v.is_empty() {
+            "-".into()
+        } else {
+            v.join(" · ")
         }
     }
 
     pub fn json(&self) -> serde_json::Value {
+        let cur = self.steps.last().filter(|s| s.took.is_none());
         serde_json::json!({
             "running": true,
             "job": self.job,
             "elapsed": self.t0.elapsed().as_secs(),
             "calls": self.stat.iter().map(|(k, (ok, fail, _))| serde_json::json!({"label": k, "ok": ok, "fail": fail})).collect::<Vec<_>>(),
             "last": self.last.as_ref().map(|(l, t)| serde_json::json!({"label": l, "ago": t.elapsed().as_secs()})),
+            "step": cur.map(|s| serde_json::json!({"name": s.name, "sec": secs1(s.t0.elapsed())})),
+            "steps": self.steps_json(),
+            "cancelled": self.cancelled,
             "basis": self.basis,
             "tracks": {"server": self.tracks[0], "kma": self.tracks[1]},
             "받은때": self.got_at,
@@ -473,6 +558,9 @@ impl JobFetch {
         if let Some(b) = self.replay.as_mut().and_then(|r| r.get(url)) {
             return Ok(b); // 저장본
         }
+        if self.progress.lock().is_ok_and(|p| p.cancelled) {
+            return Err(CANCELLED.into()); // 시간 예산을 넘겨 멈춘 작업 — 남은 단계가 빨리 끝나게
+        }
         let net = self.net.clone();
         if !source::governed(url) {
             let url = net.fill_keys(url)?;
@@ -520,6 +608,9 @@ impl jaenan_core::Fetch for JobFetch {
     fn get(&mut self, url: &str) -> Result<Vec<u8>, String> {
         if let Some(b) = self.memo.get(url) {
             return Ok(b.clone()); // 한 번 만드는 동안 같은 주소는 한 번만
+        }
+        if self.progress.lock().is_ok_and(|p| p.cancelled) {
+            return Err(CANCELLED.into()); // 같이 받기 자리도 잡지 않는다(다른 작업이 이 실패를 나눠 받지 않게)
         }
         // 산사태 그림은 x-anal 이 같이 와야 해서 나눠 받지 않는다
         if self.replay.is_some() || !self.share || url.starts_with(source::SLIDE_IMG) {
@@ -576,6 +667,41 @@ mod tests {
             ("tm1".into(), "1".into()),
         ];
         assert_eq!(raw_key("/p", &q), "/p?help=1&tm1=1&tm2=2");
+    }
+
+    /// 단계 — 새 단계가 앞 단계를 닫고, 진행 JSON 에 지금 단계 · 단계마다 시간, 멈추면 받기가 바로 실패
+    #[test]
+    fn steps_and_cancel() {
+        use jaenan_core::Fetch;
+        let p = Arc::new(Mutex::new(Progress::new("nature")));
+        assert_eq!(p.lock().unwrap().step_name(), "시작 전");
+        assert!(p.lock().unwrap().step("특보 이력").is_none());
+        let prev = p.lock().unwrap().step("강수 표").unwrap();
+        assert_eq!(prev.0, "특보 이력");
+        let j = p.lock().unwrap().json();
+        assert_eq!(j["step"]["name"], "강수 표");
+        assert_eq!(j["steps"].as_array().unwrap().len(), 2);
+        assert_eq!(j["steps"][0]["done"], true);
+        assert_eq!(j["steps"][1]["done"], false);
+        assert!(
+            p.lock()
+                .unwrap()
+                .steps_line()
+                .ends_with("강수 표 0초(도는 중)")
+        );
+        p.lock().unwrap().end_step();
+        assert!(p.lock().unwrap().json()["step"].is_null());
+        // 멈춘 작업 — 바깥을 부르지 않고 바로 실패(주소는 닿지 않는 곳이어도 상관없다)
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let net = Arc::new(Net::new(&Keys::from_pairs(&[]), 1, rt.handle().clone()));
+        p.lock().unwrap().cancelled = true;
+        let mut f = JobFetch::new(net, p.clone());
+        assert_eq!(
+            f.get("https://apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php?authKey=")
+                .unwrap_err(),
+            CANCELLED
+        );
+        assert_eq!(f.calls, 0);
     }
 
     #[test]

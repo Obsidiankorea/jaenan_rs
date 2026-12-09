@@ -20,6 +20,7 @@ pub mod rain;
 pub mod rtable;
 pub mod short;
 pub mod source;
+pub mod steps;
 pub mod temps;
 pub mod wave;
 
@@ -118,14 +119,19 @@ pub fn values(ctx: &mut Ctx, o: &Opts) -> Values {
 pub fn full(ctx: &mut Ctx, o: &Opts) -> Full {
     let mut v = Values::new();
     dates::fill(ctx, &mut v);
+    steps::step("기온");
     let temp_subs = temps::fill(ctx, &mut v);
+    steps::step("통보문");
     let notice = notice::fill(ctx, &mut v);
+    steps::step("강수량");
     rain::fill_with(ctx, &mut v, o.precip_start.as_deref(), o.rain.as_ref());
+    steps::step("단기 · 중기예보");
     let mut md = mid::run(ctx); // 파이썬은 create_weather_summary 안(단기보다 먼저)
     let sh = short::run(ctx);
     short::fill(&sh, &mut v);
     mid::apply_plus4(&mut md, &sh);
     mid::fill(&md, &mut v);
+    steps::step("파고 · 관측 기온");
     wave::fill(ctx, &mut v);
     // 관측으로 덮기(파이썬 차례: 오전은 create_weather_summary 안, 오후 · +0cc 는 단기기온 뒤)
     if !ctx.kind.skip("오전오후최저최고") {
@@ -152,6 +158,7 @@ pub fn full(ctx: &mut Ctx, o: &Opts) -> Full {
     } else {
         v.insert("+0cc".into(), "none".into());
     }
+    steps::step("특보");
     let alert_lines = alerts::fill(ctx, &mut v, o.alerts);
     let mut weather_raw = BTreeMap::new();
     for (d, wg) in sh.wg.iter().enumerate() {

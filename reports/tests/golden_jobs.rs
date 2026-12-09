@@ -254,9 +254,28 @@ fn report() {
 
 #[test]
 fn nature() {
+    let mut basis = vec![];
     check("nature_202611261700", |ctx, env, out| {
-        jaenan_reports::nature::nature(ctx, env, &Default::default(), out)
+        basis = jaenan_reports::nature::nature(ctx, env, &Default::default(), out)?;
+        Ok(())
     });
+    // 응답 basis — 쓴 자료의 시각(jobs.자연기준 차례)
+    let names: Vec<&str> = basis.iter().map(|b| b.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "특보",
+            "동네예보 통보문",
+            "단기예보 3시간 강수량 분포도",
+            "강우(기상청 AWS 대표지점)"
+        ],
+        "{basis:?}"
+    );
+    assert!(
+        basis[0].at.starts_with("11.25. 00:00 ~ 11.26. 17:00 훑음"),
+        "{basis:?}"
+    );
+    assert!(basis[1].at.ends_with(" 발표"), "{basis:?}");
 }
 
 #[test]
@@ -275,6 +294,6 @@ fn meeting() {
             "조위현황",
         ],
         &["결정 항목", "지역"],
-        |ctx, env, out| jaenan_reports::nature::meeting(ctx, env, &a, out),
+        |ctx, env, out| jaenan_reports::nature::meeting(ctx, env, &a, out).map(|_| ()),
     );
 }

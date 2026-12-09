@@ -18,8 +18,25 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-pub const TIMEOUT: Duration = Duration::from_secs(1800);
+/// 기다림까지 친 바깥 한도 = 시간 예산(`GN_REPORT_TIMEOUT`) + 이만큼(차례 기다림). 만들기 자체는 예산이 먼저 멈춘다
+pub const WAIT_EXTRA: Duration = Duration::from_secs(1800);
 pub const WORK_DIR: &str = ".work";
+/// 도는 보고서의 진행 한 줄을 로그에 남기는 간격
+pub const PROGRESS_LOG: Duration = Duration::from_secs(30);
+
+/// 진행 한 줄 — '단계 특보 이력 12.3초 · 강수 표 40.1초(도는 중) · 부른 주소 812 · 마지막 자료 기상특보(2초 전)'
+fn progress_line(p: &Progress) -> String {
+    let calls: u32 = p.stat.values().map(|s| s.0 + s.1).sum();
+    let fails: u32 = p.stat.values().map(|s| s.1).sum();
+    format!(
+        "단계 {} · 받은 자료 {calls}건(실패 {fails}){}",
+        p.steps_line(),
+        p.last
+            .as_ref()
+            .map(|(l, t)| format!(" · 마지막 자료 {l}({}초 전)", t.elapsed().as_secs()))
+            .unwrap_or_default()
+    )
+}
 
 #[derive(Clone, Debug)]
 pub enum RunError {
@@ -220,7 +237,11 @@ impl Queue {
         let me = self.clone();
         let (j, k) = (job.to_string(), key.clone());
         let fut = async move { me.run_once(&j, args, &k).await };
-        let r = tokio::time::timeout(TIMEOUT, cell.get_or_init(|| fut)).await;
+        let r = tokio::time::timeout(
+            self.conf.report_timeout + WAIT_EXTRA,
+            cell.get_or_init(|| fut),
+        )
+        .await;
         if mine && let Ok(mut inf) = self.inflight.lock() {
             inf.remove(&key);
         }
@@ -265,25 +286,78 @@ impl Queue {
             self.mask(&serde_json::Value::Object(args.clone()).to_string())
         );
         let j = job.to_string();
-        let r = tokio::task::spawn_blocking(move || jobs::run(&j, &args, &env)).await;
+        let mut h = tokio::task::spawn_blocking(move || jobs::run(&j, &args, &env));
+        // 시간 예산(GN_REPORT_TIMEOUT) — 넘으면 멈추라 표시하고(받기가 바로 실패해 일꾼이 곧 끝난다) 단계 이름과 함께 실패로.
+        // 그동안 PROGRESS_LOG 마다 진행 한 줄(단계 · 부른 수 · 마지막 자료 — 키 · 주소는 싣지 않는다)
+        let budget = self.conf.report_timeout;
+        let deadline = tokio::time::Instant::now() + budget;
+        let mut tick =
+            tokio::time::interval_at(tokio::time::Instant::now() + PROGRESS_LOG, PROGRESS_LOG);
+        let r = loop {
+            tokio::select! {
+                r = &mut h => break Some(r),
+                _ = tokio::time::sleep_until(deadline) => break None,
+                _ = tick.tick() => {
+                    if let Ok(p) = progress.lock() {
+                        tracing::info!("[서버] {job} 도는 중 {}초 · {}", p.t0.elapsed().as_secs(), progress_line(&p));
+                    }
+                }
+            }
+        };
         if let Ok(mut rr) = self.running.lock() {
             rr.retain(|p| !Arc::ptr_eq(p, &progress));
         }
-        let (warn, basis) = progress
+        let Some(r) = r else {
+            let (step, line) = progress
+                .lock()
+                .map(|mut p| {
+                    p.cancelled = true;
+                    let step = p.step_name();
+                    let line = progress_line(&p);
+                    p.end_step();
+                    (step, line)
+                })
+                .unwrap_or_default();
+            let mins = budget.as_secs().div_ceil(60);
+            tracing::error!("[서버] {job} 시간 초과({mins}분) — '{step}' 단계에서 멈춤 · {line}");
+            // 일꾼 스레드는 막는 일이라 끊을 수 없다 — 끝나면(받기가 바로 실패하니 곧) 작업 폴더를 치운다
+            let j = job.to_string();
+            tokio::spawn(async move {
+                let _ = h.await;
+                let _ = std::fs::remove_dir_all(&work);
+                tracing::info!("[서버] {j} 멈춘 일꾼이 끝남");
+            });
+            return Err(RunError::Failed(format!(
+                "시간 초과 — {mins}분이 넘어 멈췄습니다('{step}' 단계). 기상청 · 지도 서버가 느리면 기간을 줄이거나 잠시 뒤 다시 눌러 주세요"
+            )));
+        };
+        let (warn, basis, step, steps, steps_line) = progress
             .lock()
-            .map(|p| (p.warn(), p.basis.clone()))
+            .map(|mut p| {
+                let step = p.step_name();
+                p.end_step();
+                (
+                    p.warn(),
+                    p.basis.clone(),
+                    step,
+                    p.steps_json(),
+                    p.steps_line(),
+                )
+            })
             .unwrap_or_default();
         let out = match r {
             Err(e) => {
                 let _ = std::fs::remove_dir_all(&work);
+                tracing::error!("[서버] {job} 일꾼 멈춤 — '{step}' 단계 · 단계 {steps_line}");
                 return Err(RunError::Failed(if e.is_panic() {
-                    "보고서 일꾼이 멈췄습니다(panic) — 다시 눌러 주세요".into()
+                    format!("보고서 일꾼이 멈췄습니다(panic, '{step}' 단계) — 다시 눌러 주세요")
                 } else {
                     "보고서 일꾼이 끊겼습니다".into()
                 }));
             }
             Ok(Err(e)) => {
                 let _ = std::fs::remove_dir_all(&work);
+                tracing::warn!("[서버] {job} 실패 — '{step}' 단계 · 단계 {steps_line}");
                 return Err(match e {
                     JobError::Waiting(s) => RunError::Waiting(self.mask(&s)),
                     JobError::NotPorted(s) => RunError::NotPorted(s),
@@ -298,6 +372,12 @@ impl Queue {
                 crate::fetch::warn_line(&warn)
             );
         }
+        let mut basis = basis;
+        basis.extend(
+            out.basis
+                .iter()
+                .map(|b| json!({"name": b.name, "at": self.mask(&b.at)})),
+        );
         let names = self.move_out(job, &out.files);
         let _ = std::fs::remove_dir_all(&work);
         let log: Vec<String> = out
@@ -309,10 +389,13 @@ impl Queue {
         let tail = log.len().saturating_sub(15);
         let took = (t0.elapsed().as_secs_f64() * 10.0).round() / 10.0;
         let res = json!({
-            "ok": !names.is_empty(), "job": job, "names": names, "took": took, "base": out.base, "basis": basis,
+            "ok": !names.is_empty(), "job": job, "names": names, "took": took, "base": out.base, "basis": basis, "steps": steps,
             "warn": warn, "notice": out.notice.iter().map(|l| self.mask(l)).collect::<Vec<_>>(), "log": log[tail..].to_vec(),
         });
-        tracing::info!("[서버] {job} 끝 {took}초 · 파일 {}", names.len());
+        tracing::info!(
+            "[서버] {job} 끝 {took}초 · 파일 {} · 단계 {steps_line}",
+            names.len()
+        );
         if !names.is_empty()
             && let Ok(mut c) = self.cache.lock()
         {
@@ -548,6 +631,45 @@ mod pipeline {
         }
         assert_eq!(app.queue.busy.load(Ordering::SeqCst), 0);
         assert!(app.queue.progress().is_empty());
+    }
+
+    /// 시간 예산 — 지도 서버가 느리면 예산에서 멈추고 단계 이름과 함께 실패, 진행 목록에서 빠진다(98% 에 박혀 있지 않게)
+    #[tokio::test(flavor = "multi_thread")]
+    async fn over_budget_fails_with_step() {
+        let fake = Router::new()
+            .route(
+                "/api/kma/pass",
+                get(|| async {
+                    tokio::time::sleep(Duration::from_secs(2)).await; // 느린 지도 서버
+                    (
+                        axum::http::StatusCode::BAD_GATEWAY,
+                        [("X-GN-Kma-Fail", "1")],
+                        "fail",
+                    )
+                }),
+            )
+            .fallback(|| async { axum::http::StatusCode::NOT_FOUND });
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let gn = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, fake).await.unwrap() });
+        let mut c = crate::store::tests::conf("budget");
+        c.root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+        c.report_timeout = Duration::from_millis(500);
+        let keys = crate::keys::Keys::from_pairs(&[("GN_URL", &gn), ("GN_API_KEY", "gk")]);
+        let app = crate::App::new(c, keys, tokio::runtime::Handle::current());
+        let a: Map<String, Value> = serde_json::from_value(json!({"tm": "202612071700"})).unwrap();
+        let t0 = Instant::now();
+        let r = app.queue.make("temp", a).await;
+        assert!(t0.elapsed() < Duration::from_secs(2), "{:?}", t0.elapsed());
+        match r {
+            Err(RunError::Failed(e)) => {
+                assert!(e.starts_with("시간 초과"), "{e}");
+                assert!(e.contains("'만들기' 단계"), "{e}");
+            }
+            r => panic!("{r:?}"),
+        }
+        assert!(app.queue.progress().is_empty());
+        assert_eq!(app.queue.busy.load(Ordering::SeqCst), 0);
     }
 }
 

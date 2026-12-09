@@ -430,6 +430,7 @@ pub fn climate(
             acc_view: pv("nature_acc_view", "127.8,35.9,2"),
             radar_view: pv("nature_radar_view", "2,43,32"),
         };
+        let mut basis: Vec<jaenan_reports::Basis> = vec![]; // 쓴 자료의 발표 · 기준 시각(풍수해보고 · 상황판단회의)
         let made = match job {
             "cold" => c::cold(
                 &mut ctx,
@@ -474,7 +475,7 @@ pub fn climate(
                 if let Some(v) = num(args, "dist_days") {
                     a.dist_days = (v as i64).clamp(1, 3);
                 }
-                n::nature(&mut ctx, &env, &a, &out)
+                n::nature(&mut ctx, &env, &a, &out).map(|b| basis = b)
             }
             "meeting" => {
                 use jaenan_reports::nature as n;
@@ -542,7 +543,7 @@ pub fn climate(
                     chair: s("chair"),
                     attend: s("attend"),
                 };
-                n::meeting(&mut ctx, &env, &a, &out)
+                n::meeting(&mut ctx, &env, &a, &out).map(|b| basis = b)
             }
             "typhoon" | "typhoon_meeting" => {
                 let a = jaenan_reports::typhoon::TyphoonArgs {
@@ -583,6 +584,11 @@ pub fn climate(
         for x in f.summary() {
             log.push(format!("⚠️ 기상청 못 받음 — {x}"));
         }
+        log.extend(
+            basis
+                .iter()
+                .map(|b| format!("[기준] {} — {}", b.name, b.at)),
+        );
         made?;
         Ok((out, log))
     })())

@@ -13,6 +13,9 @@ use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+/// 이 초를 넘긴 단계는 끝날 때 로그에 남긴다
+const SLOW_STEP_S: u64 = 10;
+
 /// 이름 → (설명, 받는 인자) — `GET /api/jobs`
 pub const JOBS: [(&str, &str, &str); 23] = [
     (
@@ -330,6 +333,8 @@ pub struct Outcome {
     pub notice: Vec<String>,
     /// 기준 시각 YYYYMMDDHHMM(tm 인자, 없으면 None = 지금)
     pub base: Option<String>,
+    /// 쓴 자료의 발표 · 기준 시각(응답 `basis`, jobs.기준들) — 지금은 풍수해보고 · 상황판단회의
+    pub basis: Vec<jaenan_reports::Basis>,
 }
 
 #[derive(Debug)]
@@ -372,6 +377,17 @@ pub fn run(job: &str, args: &Map<String, Value>, env: &Env) -> Result<Outcome, J
         None => None,
     };
     jaenan_core::temps::take_notes(); // 같은 일꾼 스레드에 지난 작업이 남긴 것
+    // 보고서 단계(`jaenan_core::steps::step`) → 진행(`/api/progress` steps · 큐의 진행 로그). 오래 걸린 단계는 끝날 때 로그 한 줄
+    let _steps = {
+        let (p, j) = (env.progress.clone(), job.to_string());
+        jaenan_core::steps::watch(move |name| {
+            let prev = p.lock().ok().and_then(|mut p| p.step(name));
+            if let Some((s, d)) = prev.filter(|(_, d)| d.as_secs() >= SLOW_STEP_S) {
+                tracing::info!("[서버] {j} — '{s}' {:.1}초 걸림", d.as_secs_f64());
+            }
+        })
+    };
+    jaenan_core::steps::step("준비");
     let mut picked = pick(job, args);
     if let Some((d, _)) = &replay {
         picked.insert("tm".into(), d.clone().into());
@@ -391,6 +407,7 @@ pub fn run(job: &str, args: &Map<String, Value>, env: &Env) -> Result<Outcome, J
         ..Default::default()
     };
     std::fs::create_dir_all(&env.work).map_err(|e| e.to_string())?;
+    jaenan_core::steps::step("만들기"); // 보고서가 제 단계를 알리지 않으면 이 이름 하나로
     let r = match job {
         "weather" | "daily" => situation(job, &picked, now, &mut f, env, &mut o),
         "gif" | "combo" | "rain" | "forecast" | "alert" | "alertimg" | "kakao" | "temp"
@@ -624,6 +641,7 @@ fn situation(
         fetch: f,
     };
     let full = jaenan_core::full(&mut ctx, &ko);
+    jaenan_core::steps::step("다우지점");
     let daw = if kind == Kind::Daily && !daw_blank {
         jaenan_reports::daily_daw_kma(
             &mut ctx,
@@ -634,6 +652,7 @@ fn situation(
     } else {
         vec![]
     };
+    jaenan_core::steps::step("날씨누리 특보 지도");
     let maps = if kind == Kind::Weather {
         let net = &env.net;
         let (m, line) = net.handle.block_on(jaenan_core::source::nuri_maps(
@@ -665,6 +684,7 @@ fn situation(
     let name = kind.name();
     let out = env.work.join(format!("{name}_{tm}.hwp"));
     let tpl = jaenan_reports::template_of(job).ok_or_else(|| format!("{job} 서식이 없습니다"))?;
+    jaenan_core::steps::step("한글 채우기");
     let made = jaenan_reports::situation(&ctx, &full, &root.join(tpl), &out, &wo)?;
     o.log.push(format!(
         "[서버] 날씨 아이콘 {} · 지도 {} · 조각 글자 {:?}{}",
@@ -867,7 +887,7 @@ fn hangul(
             if let Some(v) = num(a, "dist_days") {
                 na.dist_days = (v as i64).clamp(1, 3);
             }
-            n::nature(&mut ctx, &cenv, &na, &out)
+            n::nature(&mut ctx, &cenv, &na, &out).map(|b| o.basis.extend(b))
         }
         "meeting" => {
             use jaenan_reports::nature as n;
@@ -909,7 +929,7 @@ fn hangul(
                     .map(crate::jobs::as_text)
                     .filter(|v| !v.is_empty()),
             };
-            n::meeting(&mut ctx, &cenv, &ma, &out)
+            n::meeting(&mut ctx, &cenv, &ma, &out).map(|b| o.basis.extend(b))
         }
         _ => {
             let ta = jaenan_reports::typhoon::TyphoonArgs {

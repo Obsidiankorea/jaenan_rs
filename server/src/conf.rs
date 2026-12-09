@@ -13,6 +13,7 @@
 //! | `GN_WEBUI` | PC 화면 파일 폴더(`/ui/…`) | `<뿌리>/webui/static` |
 //! | `CACHE_SEC` · `REPORT_WORKERS` · `KMA_CONCURRENCY` | 캐시 초 · 동시 보고서 · 기상청 동시 호출 | 120 · 3 · 3 |
 //! | `GN_MONITOR_URL` | 감시가 읽는 지도 서버 | `http://host.docker.internal:8002` |
+//! | `GN_REPORT_TIMEOUT` | 보고서 하나의 시간 예산(분, `900s` 처럼 초도) — 넘으면 멈추고 단계 이름과 함께 실패 | 15분 |
 
 use std::path::{Path, PathBuf};
 
@@ -36,6 +37,8 @@ pub struct Conf {
     pub workers: usize,
     pub kma_slots: usize,
     pub monitor_url: String,
+    /// 보고서 하나의 시간 예산(`GN_REPORT_TIMEOUT`) — 차례 기다림은 빼고 만들기부터 잰다
+    pub report_timeout: std::time::Duration,
 }
 
 fn env(k: &str) -> Option<String> {
@@ -43,6 +46,21 @@ fn env(k: &str) -> Option<String> {
         .ok()
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty())
+}
+
+/// `GN_REPORT_TIMEOUT` — '15' = 15분, '900s' = 900초, '15m' = 15분. 잘못 · 0 이면 기본 15분
+pub fn timeout_of(v: Option<&str>) -> std::time::Duration {
+    let v = v.unwrap_or("").trim().to_ascii_lowercase();
+    let secs = if let Some(s) = v.strip_suffix('s') {
+        s.trim().parse::<u64>().ok()
+    } else {
+        v.trim_end_matches('m')
+            .trim()
+            .parse::<u64>()
+            .ok()
+            .map(|m| m * 60)
+    };
+    std::time::Duration::from_secs(secs.filter(|s| *s > 0).unwrap_or(15 * 60))
 }
 
 fn num(k: &str, d: usize) -> usize {
@@ -95,6 +113,7 @@ impl Conf {
             kma_slots: num("KMA_CONCURRENCY", 3),
             monitor_url: env("GN_MONITOR_URL")
                 .unwrap_or_else(|| "http://host.docker.internal:8002".into()),
+            report_timeout: timeout_of(env("GN_REPORT_TIMEOUT").as_deref()),
             emergency_prefs,
             root,
             config,
@@ -108,5 +127,21 @@ impl Conf {
                 .map(|s| s.trim().to_string())
                 .unwrap_or_default()
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn report_timeout() {
+        assert_eq!(timeout_of(None), Duration::from_secs(900));
+        assert_eq!(timeout_of(Some("20")), Duration::from_secs(1200));
+        assert_eq!(timeout_of(Some("20m")), Duration::from_secs(1200));
+        assert_eq!(timeout_of(Some(" 90s ")), Duration::from_secs(90));
+        assert_eq!(timeout_of(Some("0")), Duration::from_secs(900));
+        assert_eq!(timeout_of(Some("x")), Duration::from_secs(900));
     }
 }
