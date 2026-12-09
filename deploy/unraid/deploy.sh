@@ -97,7 +97,7 @@ WIKI_V=()
 [ -d "$WIKI_SRC" ] && WIKI_V=(-v "$WIKI_SRC:/wiki_src:ro")
 run() {
   docker rm -f "$NAME" >/dev/null 2>&1 || true
-  docker run -d --name "$NAME" --restart always --memory 2g -p "$PORT:8765" \
+  docker run -d --name "$NAME" --restart always --memory "${MEMORY:-6g}" -p "$PORT:8765" \
     -e TZ=Asia/Seoul \
     --add-host host.docker.internal:host-gateway \
     -e GN_MONITOR_URL="${GN_MONITOR_URL:-http://host.docker.internal:8002}" \

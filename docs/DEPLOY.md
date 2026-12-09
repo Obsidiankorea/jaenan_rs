@@ -31,7 +31,7 @@ export PY=/mnt/user/appdata/jaenan-weather       # 파이썬 판 폴더(키 · �
 > 봇 · 감시는 갈아탄 뒤에 파이썬 판 설정으로 Rust 판이 이어받는다.
 
 `deploy.sh` 가 하는 일: 받기(ff-only) → 이미지 빌드(`jaenan-weather-rs:<해시>`, 빌드 문맥 = 저장소 뿌리) → 만들던 보고서가 끝나길(`/health` 의 `busy`, 최대 20분) 기다림 →
-컨테이너 갈아 끼움(`--restart always` · `--memory 2g`) → 30초 안에 `/health` 가 `"engine":"rust"` 로 답하는지 → **안 되면 앞 이미지로 스스로 되돌린다**.
+컨테이너 갈아 끼움(`--restart always` · `--memory 6g` (환경변수 MEMORY 로 바꿈)) → 30초 안에 `/health` 가 `"engine":"rust"` 로 답하는지 → **안 되면 앞 이미지로 스스로 되돌린다**.
 `updater.sh` 는 1분마다 GitHub `main` 을 보고 바뀌었으면 `deploy.sh`(글 · `.github` · 윈도 묶음만 바뀌면 건너뛴다, 같은 판은 한 번만 해 본다).
 
 ## 0. 먼저(개발 PC — claude-dev)
