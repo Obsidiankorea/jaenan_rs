@@ -163,3 +163,39 @@ fn combo() {
     assert_eq!(v.len(), 1, "종합 한 장");
     check_png("combo", "종합", v.into_iter().next().unwrap(), &rec);
 }
+
+/// 종합 2장 · 단위(시군별 N개소 · 다우지점 순위) — 같은 녹화로 끝까지 그린다. 비 없는 시각('전부 · 0mm')이라 한 장에 다 들어간다 —
+/// 장 수는 고른 수 이하, 모두 휴대폰 화면 크기 · 이름이 다르다. 2장 나누기 자체는 quick.rs `split_pages` 가 본다
+#[test]
+fn combo_units_pages() {
+    for unit in ["sigun", "sigun_daw", "daw"] {
+        for pages in [1, 2] {
+            let a = quick::ComboArgs {
+                unit: unit.into(),
+                scope: "all".into(),
+                wet_mm: 0.0,
+                daw_n: 0,
+                per_sigun: 3,
+                pages,
+                ..Default::default()
+            };
+            let (_, r) = run("combo_202611261700", |ctx| quick::combo(ctx, &root(), &a));
+            let v = r.unwrap_or_else(|e| panic!("{unit} {pages}장: {e}"));
+            assert!(
+                (1..=pages as usize).contains(&v.len()),
+                "{unit} {pages}장 → {}장",
+                v.len()
+            );
+            for (n, png) in &v {
+                assert_eq!(size(png), (1080, 2340), "{unit} {pages}장 {n}");
+            }
+            let mut names: Vec<&String> = v.iter().map(|x| &x.0).collect();
+            names.dedup();
+            assert_eq!(names.len(), v.len(), "{unit}: 이름이 겹침");
+            println!(
+                "  {unit} {pages}장 → {:?}",
+                v.iter().map(|x| &x.0).collect::<Vec<_>>()
+            );
+        }
+    }
+}
