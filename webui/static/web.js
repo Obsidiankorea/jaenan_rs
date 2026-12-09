@@ -61,6 +61,18 @@
     setTimeout(poll, document.hidden ? Math.max(wait, 5000) : wait);
   };
   poll();
+  // 테마 — gisang.day(모니터링) 테마를 따른다. 보고서 창(iframe)이면 바깥 화면의 data-theme, 따로 열었으면 같은 곳의 gn-theme.
+  // 모니터링은 어둡게 · 회색 · 밝게, 이 화면은 어둡게("") · 밝게 — 회색은 어둡게로. 웹에서는 이 화면의 테마 고르기(설정 판)가 없다
+  const outer = () => { try { return window.parent !== window ? window.parent.document.documentElement : null; } catch { return null; } };
+  const theme = () => {
+    let t = outer()?.dataset.theme;
+    if (!t) { try { t = localStorage.getItem("gn-theme"); } catch {} }
+    document.documentElement.dataset.theme = t === "light" ? "light" : "";
+  };
+  theme();
+  document.addEventListener("DOMContentLoaded", theme, { once: true });   // app.js 가 저장해 둔 PC 테마로 덮은 뒤 다시
+  if (outer()) new MutationObserver(theme).observe(outer(), { attributes: true, attributeFilter: ["data-theme"] });
+  window.addEventListener("storage", e => { if (e.key === "gn-theme") theme(); });
   const ready = () => window.dispatchEvent(new Event("pywebviewready"));
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ready, { once: true });
   else ready();
