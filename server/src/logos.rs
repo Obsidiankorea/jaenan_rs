@@ -114,10 +114,10 @@ pub fn add(c: &Conf, bytes: &[u8], name: &str) -> Result<String, String> {
     }
     let fmt = image::guess_format(bytes)
         .map_err(|_| "그림 파일(PNG · JPG · WEBP)이 아닙니다".to_string())?;
-    if fmt == image::ImageFormat::WebP {
-        return Err("WEBP 는 아직 받지 못합니다 — PNG · JPG 로 올려 주세요".into());
-    }
-    if !matches!(fmt, image::ImageFormat::Png | image::ImageFormat::Jpeg) {
+    if !matches!(
+        fmt,
+        image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP
+    ) {
         return Err("PNG · JPG · WEBP 만 올릴 수 있습니다".into());
     }
     let mut im = image::load_from_memory_with_format(bytes, fmt)
@@ -160,5 +160,26 @@ mod tests {
         assert_eq!(chosen(&c), "새 로고");
         assert!(choose(&c, "없음").is_err());
         assert!(path(&c).unwrap().ends_with("새 로고.png"));
+    }
+
+    /// JPG · WEBP 도 받아 PNG 로 둔다(image 상자 jpeg · webp 기능)
+    #[test]
+    fn jpg_and_webp_become_png() {
+        let c = crate::store::tests::conf("logo-fmt");
+        let im = image::DynamicImage::new_rgb8(6, 3);
+        for (fmt, name) in [
+            (image::ImageFormat::Jpeg, "가.jpg"),
+            (image::ImageFormat::WebP, "나.webp"),
+        ] {
+            let mut b = vec![];
+            im.write_to(&mut std::io::Cursor::new(&mut b), fmt).unwrap();
+            let n = add(&c, &b, name).unwrap();
+            let saved = std::fs::read(c.logo_dir.join(format!("{n}.png"))).unwrap();
+            assert_eq!(
+                image::guess_format(&saved).unwrap(),
+                image::ImageFormat::Png
+            );
+            assert_eq!(image::load_from_memory(&saved).unwrap().width(), 6);
+        }
     }
 }
