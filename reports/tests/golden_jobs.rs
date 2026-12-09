@@ -161,22 +161,32 @@ fn check_except(
 
 #[test]
 fn cold() {
+    let mut basis = vec![];
     check("cold_202611261700", |ctx, env, out| {
-        climate::cold(ctx, env, &climate::ColdArgs::default(), out)
+        basis = climate::cold(ctx, env, &climate::ColdArgs::default(), out)?;
+        Ok(())
     });
+    // 응답 basis — climate.한파 `_기준` 차례
+    let names: Vec<&str> = basis.iter().map(|b| b.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["현재기온(기상청 AWS)", "단기예보 기온"],
+        "{basis:?}"
+    );
+    assert!(basis[0].at.ends_with("시 정시"), "{basis:?}");
 }
 
 #[test]
 fn snow() {
     check("snow_202611261700", |ctx, env, out| {
-        climate::snow(ctx, env, &climate::TitleArgs::default(), out)
+        climate::snow(ctx, env, &climate::TitleArgs::default(), out).map(|_| ())
     });
 }
 
 #[test]
 fn winter() {
     check("winter_202611261700", |ctx, env, out| {
-        climate::winter(ctx, env, &climate::TitleArgs::default(), out)
+        climate::winter(ctx, env, &climate::TitleArgs::default(), out).map(|_| ())
     });
 }
 

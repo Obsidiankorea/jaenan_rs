@@ -531,11 +531,17 @@ pub struct ColdArgs {
 }
 
 /// 한파 — 특보 표 · 기상상황(예보 기온 범위) · 현재기온 + 내일 · 모레 최저 · 그림 셋(특보 · 기온 분포 · 위성)
-pub fn cold(ctx: &mut Ctx, env: &Env, a: &ColdArgs, out: &Path) -> Result<(), String> {
+/// 돌려주는 것: 쓴 자료의 시각(현재기온 · 단기예보 기온 — climate.한파 `_기준`)
+pub fn cold(
+    ctx: &mut Ctx,
+    env: &Env,
+    a: &ColdArgs,
+    out: &Path,
+) -> Result<Vec<crate::Basis>, String> {
     let t = base_time(ctx);
     let tm = t.format("%Y%m%d%H%M").to_string();
     let st = alert_status(ctx, t);
-    let (fc, _issue) = forecast_temps(ctx);
+    let (fc, issue) = forecast_temps(ctx);
     let (now_t, used) = current_temps(ctx);
     let cold: Vec<_> = st
         .as_ref()
@@ -636,6 +642,34 @@ pub fn cold(ctx: &mut Ctx, env: &Env, a: &ColdArgs, out: &Path) -> Result<(), St
         pics,
         vec![],
         out,
+    )?;
+    Ok(vec![temp_basis(&used), fc_basis(issue)])
+}
+
+/// 현재기온 기준 — '현재기온(기상청 AWS)' · '11.26. 09시 정시'(바꿔 넣은 값이면 스방 · 기상서버)
+fn temp_basis(used: &Option<String>) -> crate::Basis {
+    let src = if TEMP_OVERRIDE.with(|t| t.borrow().is_some()) {
+        "스방 · 기상서버"
+    } else {
+        "기상청 AWS"
+    };
+    crate::Basis::new(
+        format!("현재기온({src})"),
+        match used.as_deref().filter(|u| u.len() >= 10) {
+            Some(u) => format!("{}.{}. {}시 정시", &u[4..6], &u[6..8], &u[8..10]),
+            None => "못 받음".into(),
+        },
+    )
+}
+
+/// 단기예보 기온 발표
+fn fc_basis(issue: Option<NaiveDateTime>) -> crate::Basis {
+    crate::Basis::new(
+        "단기예보 기온",
+        issue.map_or_else(
+            || "못 받음".into(),
+            |t| t.format("%m.%d. %H:%M 발표").to_string(),
+        ),
     )
 }
 
@@ -971,7 +1005,12 @@ impl PipeResize for image::RgbImage {
 }
 
 /// 현재기온 18칸 + '기온기준'(공용)
-fn now_temps(ctx: &mut Ctx, t: NaiveDateTime, g: &mut BTreeMap<String, String>) -> Vec<f64> {
+/// → (값 있는 시군 기온, 쓴 정시 'YYYYMMDDHHMM')
+fn now_temps(
+    ctx: &mut Ctx,
+    t: NaiveDateTime,
+    g: &mut BTreeMap<String, String>,
+) -> (Vec<f64>, Option<String>) {
     let tm = t.format("%Y%m%d%H%M").to_string();
     let (now_t, used) = current_temps(ctx);
     g.insert(
@@ -989,7 +1028,7 @@ fn now_temps(ctx: &mut Ctx, t: NaiveDateTime, g: &mut BTreeMap<String, String>) 
         .map(|s| now_t.iter().find(|x| x.0 == *s).map(|x| x.1))
         .collect();
     row("현재", &cur, 1, g);
-    cur.into_iter().flatten().collect()
+    (cur.into_iter().flatten().collect(), used)
 }
 
 #[derive(Default)]
@@ -1001,12 +1040,18 @@ pub struct TitleArgs {
 }
 
 /// 대설 — 특보 한 줄 · 기상상황 · 현재기온 + 24시간 신적설 · 그림 셋(특보 · 신적설 분포 · 위성) · 붙임 강수형태 분포도(이틀 16칸)
-pub fn snow(ctx: &mut Ctx, env: &Env, a: &TitleArgs, out: &Path) -> Result<(), String> {
+/// 돌려주는 것: 쓴 자료의 시각(현재기온 · 강수형태 분포도 발표)
+pub fn snow(
+    ctx: &mut Ctx,
+    env: &Env,
+    a: &TitleArgs,
+    out: &Path,
+) -> Result<Vec<crate::Basis>, String> {
     let t = base_time(ctx);
     let st = alert_status(ctx, t);
     let (fc, _) = forecast_temps(ctx);
     let mut g: BTreeMap<String, String> = BTreeMap::new();
-    now_temps(ctx, t, &mut g);
+    let (_, used) = now_temps(ctx, t, &mut g);
     let snow = new_snow(ctx, &env.root, t);
     let title = a.title.clone().unwrap_or_else(|| title_snow(&st, t));
     g.insert("제목".into(), title);
@@ -1048,7 +1093,7 @@ pub fn snow(ctx: &mut Ctx, env: &Env, a: &TitleArgs, out: &Path) -> Result<(), S
             .unwrap_or_else(|| "-".into());
         g.insert(format!("적설{}", i + 1), v);
     }
-    let (cells, _issue) = dist_cells(ctx, t, "PTY", "", 2);
+    let (cells, issue) = dist_cells(ctx, t, "PTY", "", 2);
     let mut pics = slots(ctx, t, &a.pics, ["alert", "sd", "sat"], &a.boxes);
     pics.extend(pic(
         "분포도",
@@ -1062,7 +1107,14 @@ pub fn snow(ctx: &mut Ctx, env: &Env, a: &TitleArgs, out: &Path) -> Result<(), S
         pics,
         vec![],
         out,
-    )
+    )?;
+    Ok(vec![
+        temp_basis(&used),
+        crate::Basis::new(
+            "단기예보 강수형태 분포도",
+            issue.format("%m.%d. %H시 발표").to_string(),
+        ),
+    ])
 }
 
 // ── 기상 전망 보고 · 상세 기상 전망 보고 ──────────────────────────────────
@@ -1126,14 +1178,20 @@ fn day_range(fc: &Forecast, d: NaiveDate, mm: &'static str) -> Option<String> {
 }
 
 /// 기상 전망 보고(기후재난) — 통보문 종합 · 특보 · 그림 셋 · 현재기온 + 내일 · 모레 최저/최고
-pub fn winter(ctx: &mut Ctx, env: &Env, a: &TitleArgs, out: &Path) -> Result<(), String> {
+/// 돌려주는 것: 쓴 자료의 시각(현재기온 · 단기예보 기온 · 통보문)
+pub fn winter(
+    ctx: &mut Ctx,
+    env: &Env,
+    a: &TitleArgs,
+    out: &Path,
+) -> Result<Vec<crate::Basis>, String> {
     let t = base_time(ctx);
     let st = alert_status(ctx, t);
-    let (fc, _) = forecast_temps(ctx);
+    let (fc, fc_issue) = forecast_temps(ctx);
     let mut g: BTreeMap<String, String> = BTreeMap::new();
-    let cur = now_temps(ctx, t, &mut g);
+    let (cur, used) = now_temps(ctx, t, &mut g);
     g.remove("기온기준");
-    let (sum, days, _, _) = outlook_parts(ctx, t.date());
+    let (sum, days, _, notice_at) = outlook_parts(ctx, t.date());
     let (d1, d2) = (t.date() + Duration::days(1), t.date() + Duration::days(2));
     g.insert(
         "제목".into(),
@@ -1169,7 +1227,18 @@ pub fn winter(ctx: &mut Ctx, env: &Env, a: &TitleArgs, out: &Path) -> Result<(),
         pics,
         vec![],
         out,
-    )
+    )?;
+    Ok(vec![
+        temp_basis(&used),
+        fc_basis(fc_issue),
+        crate::Basis::new(
+            "동네예보 통보문",
+            notice_at.map_or_else(
+                || "못 받음".into(),
+                |t| t.format("%m.%d. %H:%M 발표").to_string(),
+            ),
+        ),
+    ])
 }
 
 /// 날씨누리 날씨해설(단기 전망) 맨 위 그림 — 부산청 '예상 기온 분포도'. (그림, 발표)(climate.해설그림)

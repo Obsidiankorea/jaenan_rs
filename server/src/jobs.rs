@@ -333,7 +333,7 @@ pub struct Outcome {
     pub notice: Vec<String>,
     /// 기준 시각 YYYYMMDDHHMM(tm 인자, 없으면 None = 지금)
     pub base: Option<String>,
-    /// 쓴 자료의 발표 · 기준 시각(응답 `basis`, jobs.기준들) — 지금은 풍수해보고 · 상황판단회의
+    /// 쓴 자료의 발표 · 기준 시각(응답 `basis`, jobs.기준들) — 풍수해보고 · 상황판단회의 · 한파 · 대설 · 기상전망
     pub basis: Vec<jaenan_reports::Basis>,
 }
 
@@ -838,9 +838,10 @@ fn hangul(
                 boxes: Default::default(),
             },
             &out,
-        ),
-        "snow" => c::snow(&mut ctx, &cenv, &ta, &out),
-        "winter" => c::winter(&mut ctx, &cenv, &ta, &out),
+        )
+        .map(|b| o.basis.extend(b)),
+        "snow" => c::snow(&mut ctx, &cenv, &ta, &out).map(|b| o.basis.extend(b)),
+        "winter" => c::winter(&mut ctx, &cenv, &ta, &out).map(|b| o.basis.extend(b)),
         "winter5" => c::winter5(&mut ctx, &cenv, &ta, &out),
         "outlook" => c::outlook(&mut ctx, &cenv, &ta, &out),
         "rainfc" => c::rainfc(

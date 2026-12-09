@@ -430,7 +430,7 @@ pub fn climate(
             acc_view: pv("nature_acc_view", "127.8,35.9,2"),
             radar_view: pv("nature_radar_view", "2,43,32"),
         };
-        let mut basis: Vec<jaenan_reports::Basis> = vec![]; // 쓴 자료의 발표 · 기준 시각(풍수해보고 · 상황판단회의)
+        let mut basis: Vec<jaenan_reports::Basis> = vec![]; // 쓴 자료의 발표 · 기준 시각(풍수해보고 · 상황판단회의 · 한파 · 대설 · 기상전망)
         let made = match job {
             "cold" => c::cold(
                 &mut ctx,
@@ -442,9 +442,10 @@ pub fn climate(
                     boxes,
                 },
                 &out,
-            ),
-            "snow" => c::snow(&mut ctx, &env, &ta, &out),
-            "winter" => c::winter(&mut ctx, &env, &ta, &out),
+            )
+            .map(|b| basis = b),
+            "snow" => c::snow(&mut ctx, &env, &ta, &out).map(|b| basis = b),
+            "winter" => c::winter(&mut ctx, &env, &ta, &out).map(|b| basis = b),
             "winter5" => c::winter5(&mut ctx, &env, &ta, &out),
             "outlook" => c::outlook(&mut ctx, &env, &ta, &out),
             "report" => jaenan_reports::emergency::report(&mut ctx, &env, &report_args(args), &out),
