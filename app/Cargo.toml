@@ -17,6 +17,7 @@ tauri-build = { version = "2", features = [] }
 jaenan-core = { path = "../core" }
 jaenan-reports = { path = "../reports" }
 jaenan-hwp = { path = "../hwp" }
+jaenan-ui = { path = "../ui" }
 velopack = "=1.2.161" # 설치판 업데이트 — 파이썬 판(velopack 1.2.161) · vpk 와 같은 판
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"

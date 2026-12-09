@@ -393,225 +393,33 @@ fn open_dir(app: &AppHandle, d: PathBuf) -> Value {
 }
 
 // ── 카드 ────────────────────────────────────────────────────────────
+// 카드 목록 · 작업 이름 · 기억한 옵션은 jaenan-ui(웹 입구와 같은 한 벌). 여기는 이 PC 설정 파일을 읽고 쓰는 것만
 
-/// 파이썬 판 카드 자료(webui/app.py features · SERVER, 서식 자리까지) — `src/cards.json`.
-/// 기능 목록이 바뀌면 다시 뽑는다(docs/Rust 리빌드 계획.md 1단계).
-const CARDS: &str = include_str!("cards.json");
+use jaenan_ui::cards::{card_name, job_of};
 
 fn init() -> Value {
-    let mut c: Value = serde_json::from_str(CARDS).expect("cards.json");
-    // 기능 켜고 끄기(plugins_off)는 옛 런처 몫 — Rust 판엔 그 판이 없으니 끈 카드를 되살릴 길이 없다. 다 보인다(2026-12-05)
-    if let Some(fs) = c["features"].as_array_mut() {
-        for f in fs.iter_mut() {
-            let k = s(&f["key"]);
-            // 서버에서 만드는 카드는 판 없이 바로 ▶(옛 '창 기능' 표시는 뗀다). 대시보드 · 감시는 왼쪽 메뉴 그대로
-            if !matches!(k.as_str(), "dashboard" | "watch") {
-                f["gui"] = json!(false);
-            }
-            if crate::local::LOCAL_JOBS.contains(&k.as_str()) {
-                f["server"] = json!(false); // 이 PC 에서 만든다 — 카드 아래 'rhwp · 이 PC'
-            } else if job_of(&k, &k).is_some() {
-                f["server"] = json!(true); // 카드 아래 'server · 이 PC'(화면은 server 카드처럼 그린다)
-            }
-            let saved = saved_opts(&k); // 지난번 고른 것을 기본으로(서랍이 그대로 보여 준다)
-            for o in f["opts"].as_array_mut().into_iter().flatten() {
-                if let Some(v) = saved.get(&s(&o["k"])) {
-                    o["default"] = v.clone();
-                }
-            }
-            if let Some(ts) = f["tasks"].as_array_mut() {
-                ts.retain(|t| job_of(&k, &s(&t["key"])).is_some());
-            }
-        }
-    }
-    if let Some(ss) = c["server"].as_array_mut() {
-        for f in ss.iter_mut() {
-            let saved = saved_opts(&s(&f["key"]));
-            for o in f["opts"].as_array_mut().into_iter().flatten() {
-                if let Some(v) = saved.get(&s(&o["k"])) {
-                    o["default"] = v.clone();
-                }
-            }
-            if crate::local::LOCAL_JOBS.contains(&s(&f["key"]).as_str()) {
-                f["server"] = json!(false);
-            }
-        }
-    }
+    let (features, server) = jaenan_ui::cards::cards(&home::prefs(), &crate::local::LOCAL_JOBS);
     json!({
         "now": Local::now().format("%Y%m%d%H%M").to_string(),
-        "features": c["features"],
-        "server": c["server"],
+        "features": features,
+        "server": server,
         "version": crate::update::current_version().map(|v| format!("v{v}")).unwrap_or_else(|| format!("Rust {}", env!("CARGO_PKG_VERSION"))),
         "bangjae": crate::bangjae::reachable(), // 행망 — 스방 서버에 닿나(왼쪽 위 '행망' 점)
     })
 }
 
-fn card_name(key: &str, task: &str) -> String {
-    let c: Value = serde_json::from_str(CARDS).unwrap_or_default();
-    for list in ["features", "server"] {
-        for f in c[list].as_array().into_iter().flatten() {
-            if s(&f["key"]) == key {
-                if task != key {
-                    for t in f["tasks"].as_array().into_iter().flatten() {
-                        if s(&t["key"]) == task {
-                            return s(&t["name"]);
-                        }
-                    }
-                }
-                return s(&f["name"]);
-            }
-        }
-    }
-    key.to_string()
-}
-
-/// 카드 · 하위 작업 → 서버 작업 이름과 덧붙일 인자. 서버에 없는 것은 None
-fn job_of(key: &str, task: &str) -> Option<(&'static str, Value)> {
-    Some(match (key, task) {
-        (_, "quickfc3") => ("forecast", json!({"hours": "3"})),
-        (_, "quickfc6") => ("forecast", json!({"hours": "6"})),
-        (_, "quickrain") => ("rain", json!({})),
-        (_, "quickcombo") => ("combo", json!({})),
-        (_, "quickgif") => ("gif", json!({})),
-        (k, t) if k != t => return None, // 06시 입력 · 호우 데모 — 이 PC 한글 길
-        ("weather", _) => ("weather", json!({})),
-        ("daily", _) => ("daily", json!({})),
-        ("nature", _) => ("nature", json!({})),
-        ("emergency", _) => ("report", json!({})),
-        ("alertimg", _) => ("alert", json!({})),
-        ("kakao", _) => ("kakao", json!({})),
-        // 긴급보고서 빠른 단추를 재난상황과 카드로도(2026-11-27) — 설정은 긴급보고서 ⚙ 그대로
-        ("combo", _) => ("combo", json!({})),
-        ("gif", _) => ("gif", json!({})),
-        ("rain", _) => ("rain", json!({})),
-        ("forecast", _) => ("forecast", json!({"hours": "3"})),
-        (k, _) => {
-            let known = [
-                "meeting",
-                "outlook",
-                "rainfc",
-                "typhoon",
-                "typhoon_brief",
-                "winter",
-                "winter5",
-                "cold",
-                "snow",
-            ];
-            (*known.iter().find(|x| **x == k)?, json!({}))
-        }
-    })
-}
-
-/// 기능 ⚙ 에 저장된 런처 설정 → 서버판 인자(파이썬 webui/app.py `_rhwp인자` 와 같은 표)
-/// 카드 옵션 가운데 고르는 것(choice · multi — 그림 칸 · 현재기온 출처 · 재난 종류 …)은 기억한다.
-/// 제목 · 기간 · 번호처럼 그때그때 다른 글 칸은 빼고. main_prefs.json `card_opts` = {카드: {옵션: 값}}
-fn picked_keys(key: &str) -> Vec<String> {
-    let c: Value = serde_json::from_str(CARDS).unwrap_or_default();
-    c["features"]
-        .as_array()
-        .into_iter()
-        .chain(c["server"].as_array())
-        .flatten()
-        .filter(|f| s(&f["key"]) == key)
-        .flat_map(|f| f["opts"].as_array().cloned().unwrap_or_default())
-        .filter(|o| matches!(o["type"].as_str(), Some("choice" | "multi")))
-        .map(|o| s(&o["k"]))
-        .collect()
-}
-fn saved_opts(key: &str) -> Map<String, Value> {
-    home::prefs()
-        .get("card_opts")
-        .and_then(|m| m.get(key))
-        .and_then(|v| v.as_object())
-        .cloned()
-        .unwrap_or_default()
-}
+/// 고른 옵션(choice · multi)을 main_prefs.json `card_opts` 에 기억
 fn remember_opts(key: &str, args: &Map<String, Value>) {
-    let keep: Map<String, Value> = picked_keys(key)
-        .into_iter()
-        .filter_map(|k| args.get(&k).map(|v| (k, v.clone())))
-        .collect();
-    if keep.is_empty() || keep == saved_opts(key) {
-        return;
+    if let Some(all) = jaenan_ui::cards::remember(&home::prefs(), key, args) {
+        let _ = crate::panels::save(Map::from_iter([(
+            "card_opts".to_string(),
+            Value::Object(all),
+        )]));
     }
-    let mut all = home::prefs()
-        .get("card_opts")
-        .and_then(|v| v.as_object())
-        .cloned()
-        .unwrap_or_default();
-    all.insert(key.into(), Value::Object(keep));
-    let _ = crate::panels::save(Map::from_iter([(
-        "card_opts".to_string(),
-        Value::Object(all),
-    )]));
 }
 
 fn prefs_args(key: &str) -> Map<String, Value> {
-    let p = home::prefs();
-    let mut out = saved_opts(key); // 카드 ▶ 도 지난번 고른 그대로
-    let mut take = |from: &str, to: &str, src: &Map<String, Value>| {
-        if let Some(v) = src.get(from).filter(|v| !v.is_null() && *v != "") {
-            out.insert(to.to_string(), v.clone());
-        }
-    };
-    let common = [
-        ("wicon_mm", "wicon_mm"),
-        ("hwp_alert_compact", "alert_compact"),
-        ("hwp_alert_compact_threshold", "alert_compact_n"),
-    ];
-    match key {
-        "weather" => {
-            take("wicon_weather", "wicon", &p);
-            take("alert_pre_weather", "alert_pre", &p);
-            common.iter().for_each(|(a, b)| take(a, b, &p));
-        }
-        "daily" => {
-            take("wicon_daily", "wicon", &p);
-            take("alert_pre_daily", "alert_pre", &p);
-            common.iter().for_each(|(a, b)| take(a, b, &p));
-            take("daw_per_sigun", "daw_per", &p);
-            take("daw_total", "daw_total", &p);
-        }
-        "nature" => {
-            for k in [
-                "start",
-                "end",
-                "kind",
-                "tail",
-                "wrn",
-                "stage",
-                "step",
-                "daw_mode",
-                "dist_days",
-            ] {
-                take(&format!("nature_{k}"), k, &p);
-            }
-        }
-        "kakao" => {
-            take("do_precip", "do_precip", &p);
-            take("precip_start", "precip_start", &p);
-        }
-        "emergency" => {
-            let e = home::emergency_prefs();
-            for k in [
-                "codes",
-                "rain_mode",
-                "rain_days",
-                "rain_hours",
-                "forecast",
-                "interval",
-                "fc_hours",
-                "fc_per",
-                "fc_max",
-                "per_sigun",
-                "daw_max",
-            ] {
-                take(k, k, &e);
-            }
-        }
-        _ => {}
-    }
-    out
+    jaenan_ui::cards::prefs_args(&home::prefs(), &home::emergency_prefs(), key)
 }
 
 // ── 실행 ────────────────────────────────────────────────────────────
@@ -716,29 +524,8 @@ impl StepLog {
     /// '[단계] 특보 이력 12.3초 · 강수 표 40.1초' — 1초 못 되는 단계는 뺀다. 단계가 없으면 None
     fn line(&self) -> Option<String> {
         let v = self.0.lock().ok()?;
-        step_line(&v, std::time::Instant::now())
+        jaenan_ui::step_line(&v, std::time::Instant::now())
     }
-}
-
-fn step_line(v: &[(String, std::time::Instant)], end: std::time::Instant) -> Option<String> {
-    let parts: Vec<String> = v
-        .iter()
-        .enumerate()
-        .filter_map(|(i, (n, t))| {
-            let d = v.get(i + 1).map_or(end, |x| x.1).duration_since(*t);
-            (d.as_secs_f64() >= 1.0).then(|| format!("{n} {:.1}초", d.as_secs_f64()))
-        })
-        .collect();
-    (!v.is_empty()).then(|| {
-        format!(
-            "[단계] {}",
-            if parts.is_empty() {
-                "모두 1초 안".into()
-            } else {
-                parts.join(" · ")
-            }
-        )
-    })
 }
 
 async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String, opts: Value) {
@@ -1057,20 +844,8 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
     st.inner.lock().unwrap().running.remove(&jid);
 }
 
-/// 서버 출력 이름(`YYYYMMDD_HHMMSS_[k_]<작업>_<원래 이름>`) → 원래 이름(파이썬 판 output/ 과 같은 이름)
-pub fn local_name(server_name: &str, job: &str) -> String {
-    let re = regex::Regex::new(&format!(
-        r"^\d{{8}}_\d{{6}}_(?:\d+_)?{}_",
-        regex::escape(job)
-    ))
-    .unwrap();
-    let n = re.replace(server_name, "").to_string();
-    if n.is_empty() {
-        format!("{job}.bin")
-    } else {
-        n
-    }
-}
+/// 서버 출력 이름 → 원래 이름 — jaenan-ui(웹 입구와 같은 것)
+pub use jaenan_ui::local_name;
 
 /// 같은 이름이 있으면 (2) — 덮어쓰지 않는다
 pub fn unique(dir: &Path, name: &str) -> PathBuf {
@@ -1292,23 +1067,6 @@ fn recent_files(dirs: &[PathBuf], n: usize, depth: usize) -> Vec<Value> {
 mod tests {
     use super::*;
 
-    /// 단계 한 줄 — 다음 단계(마지막은 끝)까지가 그 단계 시간, 1초 못 되는 것은 뺀다
-    #[test]
-    fn step_line_times() {
-        use std::time::{Duration, Instant};
-        let t = Instant::now();
-        let v = vec![
-            ("준비".to_string(), t),
-            ("특보 이력".to_string(), t + Duration::from_millis(300)),
-            ("강수 표".to_string(), t + Duration::from_millis(12_600)),
-        ];
-        assert_eq!(
-            step_line(&v, t + Duration::from_millis(52_700)).unwrap(),
-            "[단계] 특보 이력 12.3초 · 강수 표 40.1초"
-        );
-        assert!(step_line(&[], t).is_none());
-    }
-
     /// 같이 도는 보고서가 같은 이름을 동시에 골라도 겹치지 않는다
     #[test]
     fn unique_names_under_parallel_jobs() {
@@ -1341,22 +1099,6 @@ mod tests {
             local_name("20261126_091200_2_report_긴급상황보고_x.hwp", "report"),
             "긴급상황보고_x.hwp"
         );
-    }
-
-    #[test]
-    fn jobs_map() {
-        assert_eq!(job_of("emergency", "emergency").unwrap().0, "report");
-        assert_eq!(job_of("emergency", "quickfc6").unwrap().1["hours"], "6");
-        assert!(job_of("daily", "temponly").is_none());
-        assert_eq!(job_of("kakao", "kakao").unwrap().0, "kakao");
-        assert_eq!(job_of("snow", "snow").unwrap().0, "snow");
-    }
-
-    #[test]
-    fn cards_parse() {
-        let v = init();
-        assert!(v["features"].as_array().unwrap().len() >= 6);
-        assert_eq!(v["server"].as_array().unwrap().len(), 9);
     }
 }
 

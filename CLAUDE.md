@@ -7,10 +7,13 @@
   코드 주석의 '파이썬 `jobs.py` 그대로'는 동작의 출처 설명이다. 파이썬 도구가 뽑아 두었던 `golden/` · `app/src/schema.json` · `core/src/holidays.json` 은 이제 손으로 고치는 원본이다.
 - 구조(뿌리가 작업공간, 상자 이름 그대로):
   `hwp/`(jaenan-hwp — rhwp 로 서식 채우기) · `core/`(jaenan-core — 기상청 자료 → 칸 값, 받는 곳 고르기) · `reports/`(jaenan-reports — 보고서 한 벌씩) ·
+  `ui/`(jaenan-ui — 화면이 부르는 것 중 PC 앱 · 서버 웹 입구가 같이 쓰는 몫: 카드 · 작업 이름 · 기억한 옵션 · 특보 목록 · 옵션 미리 채우기) ·
   `server/`(gn-report-server — 언레이드 보고서 서버, axum) · `app/`(jaenan-app — Tauri 2 PC 앱 `JaenanGisang`).
   런타임 자료: `template/`(서버 서식 · 아이콘 · 로고 · 지점표 · 격자 · 시군 경계 · 태풍 브리핑 틀 · `samples/` 재현 저장본), `samples/`(PC 앱 실제 사례 녹화).
   시험 자료: `golden/`(기준 값) · `fixtures/`(녹화한 HTTP 응답).
 - **화면은 그 자리에서 바로 고친다** — `webui/static`(PC 앱 화면 · 서버 `/ui/…`) · `server/static`(감시 `/watch`). 사본 · sync 없음.
+  같은 화면이 웹에서도 돈다: `webui/static/web.js` 가 `window.pywebview.api.X` 를 서버 `POST /api/ui/X`(`server/src/ui.rs`)로, 진행은 `GET /api/ui/ev`. gisang.day 보고서 창이 `/rep/` 로 넘겨 띄운다(gngsmap_rs `repui.rs`).
+  화면에 새 API 를 더하면 PC(`app/src/api.rs`)와 웹(`server/src/ui.rs`) 둘 다에 — 같이 쓸 수 있는 몫은 `ui/` 에.
   PC 앱은 `webui/static` 을 exe 에 넣으므로(Tauri frontendDist) 고치면 다시 빌드한다. JS 는 고친 뒤 `node --check` 로 문법만 본다.
 - 빌드 · 시험(claude-dev 컨테이너): `cd /work/repos/jaenan_rs && cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace`.
   커밋 전에 셋이 깨끗해야 한다(clippy 경고 0, 허용은 함수 하나씩 좁게). 새 상자(crate)는 사용자에게 묻고 더한다.

@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 jaenan-core = { path = "../core" }
 jaenan-reports = { path = "../reports" }
+jaenan-ui = { path = "../ui" }
 jaenan-hwp = { path = "../hwp" }
 axum = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time", "sync", "fs", "process", "io-util"] }

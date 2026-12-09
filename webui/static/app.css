@@ -649,3 +649,6 @@ body.wiki-on .tb .wback{display:inline-flex}
 .mgs.on .mgcv{transform:rotate(180deg)}
 .mgs .mgmemo{margin:0}
 .mgmemo ol{margin:2px 0 0;padding-left:18px;display:grid;gap:3px}.mgmemo a{color:var(--acc2);word-break:break-all}
+
+/* 웹 입구(web.js — 보고서 서버 /ui/ · gisang.day 보고서 창) — PC 에만 있는 것은 숨긴다: 창 단추 · 폴더 열기 · 위키 보관함 · 설정 판(이 PC 설정) */
+html.web .wc, html.web #folder, html.web #logdir, html.web #wiki-nav, html.web #set-open, html.web .side .sec:has(+ #wiki-nav) { display: none !important; }

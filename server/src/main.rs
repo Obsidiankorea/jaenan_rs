@@ -17,6 +17,7 @@ mod routes;
 mod sample;
 mod store;
 mod telegram;
+mod ui;
 mod watch;
 mod wiki;
 mod wiki_ai;
@@ -33,6 +34,8 @@ pub struct App {
     pub watch: Arc<watch::Watch>,
     pub wiki: Arc<wiki::Wiki>,
     pub ai: wiki_ai::Jobs,
+    /// 웹 입구(`/api/ui` — PC 앱 화면을 브라우저로) 진행 소식 · 최근 파일
+    pub ui: ui::Ui,
 }
 
 impl App {
@@ -52,6 +55,7 @@ impl App {
             watch,
             wiki,
             ai: wiki_ai::Jobs::default(),
+            ui: ui::Ui::default(),
         })
     }
 

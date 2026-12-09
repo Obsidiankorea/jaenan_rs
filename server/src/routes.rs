@@ -52,6 +52,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/watch/app.js", get(watch_page))
         .route("/watch/style.css", get(watch_page))
         .route("/api/watch/{*rest}", any(watch_api))
+        .route("/api/ui/ev", get(ui_ev))
+        .route("/api/ui/{name}", any(ui_call))
         .route("/ui/{*path}", get(webui))
         .fallback(|| async {
             send(
@@ -552,7 +554,7 @@ async fn run(
 }
 
 /// 주소 조각 인코딩(파이썬 `quote` — `/` 는 그대로)
-fn pct(s: &str) -> String {
+pub fn pct(s: &str) -> String {
     s.bytes()
         .map(|b| {
             if b.is_ascii_alphanumeric() || b"-_.~/".contains(&b) {
@@ -1402,6 +1404,56 @@ async fn wiki_ai(
     }
 }
 
+/// 웹 입구 — 화면이 `window.pywebview.api.X(…)` 로 부르던 것(`webui/static/web.js`). 본문 = 인자 배열.
+/// 답 = {ok: true, v} · {ok: false, err}(PC 앱의 invoke 성공 · 실패와 같은 뜻)
+async fn ui_call(
+    State(app): S,
+    Path(name): Path<String>,
+    method: Method,
+    headers: HeaderMap,
+    RawQuery(raw): RawQuery,
+    body: Bytes,
+) -> Response {
+    if !ok_token(&app, &headers, &query(&raw)) {
+        return unauthorized();
+    }
+    if method != Method::POST {
+        return send(
+            StatusCode::METHOD_NOT_ALLOWED,
+            json!({"ok": false, "error": "POST 만"}),
+        );
+    }
+    let args: Vec<Value> = if body.is_empty() {
+        vec![]
+    } else {
+        match serde_json::from_slice::<Value>(&body) {
+            Ok(Value::Array(a)) => a,
+            _ => {
+                return send(
+                    StatusCode::BAD_REQUEST,
+                    json!({"ok": false, "error": "본문은 인자 배열(JSON)이어야 합니다"}),
+                );
+            }
+        }
+    };
+    match crate::ui::call(&app, &name, &args).await {
+        Ok(v) => send(StatusCode::OK, json!({"ok": true, "v": v})),
+        Err(e) => send(StatusCode::OK, json!({"ok": false, "err": e})),
+    }
+}
+
+/// 웹 입구 진행 소식 — `?after=N` 다음 것(없으면 지금 번호만). 화면이 1초마다 가져간다
+async fn ui_ev(State(app): S, headers: HeaderMap, RawQuery(raw): RawQuery) -> Response {
+    let q = query(&raw);
+    if !ok_token(&app, &headers, &q) {
+        return unauthorized();
+    }
+    send(
+        StatusCode::OK,
+        app.ui.events(q.get("after").and_then(|v| v.parse().ok())),
+    )
+}
+
 /// `/ui/…` — PC 화면 파일(`webui/static` — `GN_WEBUI`). 폴더 밖으로 못 나간다
 async fn webui(State(app): S, Path(path): Path<String>) -> Response {
     let rel = std::path::Path::new(&path);
@@ -1471,6 +1523,60 @@ mod serve_tests {
             st,
             serde_json::from_slice(&r.bytes().await.unwrap()).unwrap_or(Value::Null),
         )
+    }
+
+    /// 웹 입구 — PC 앱 화면이 부르는 이름 그대로(카드 목록은 jaenan-ui), PC 전용은 까닭 글, 진행 소식 번호
+    #[tokio::test(flavor = "multi_thread")]
+    async fn web_ui_entrance() {
+        let (base, _app) = start("ui", crate::keys::Keys::default()).await;
+        let call = |name: &str, args: Value, token: bool| {
+            let mut rb = reqwest::Client::new()
+                .post(format!("{base}/api/ui/{name}"))
+                .header("content-type", "application/json")
+                .body(args.to_string());
+            if token {
+                rb = rb.bearer_auth("test-token-123");
+            }
+            async move {
+                let r = rb.send().await.unwrap();
+                let st = r.status().as_u16();
+                (
+                    st,
+                    serde_json::from_slice::<Value>(&r.bytes().await.unwrap())
+                        .unwrap_or(Value::Null),
+                )
+            }
+        };
+        assert_eq!(call("init", json!([]), false).await.0, 401);
+        let (st, v) = call("init", json!([]), true).await;
+        assert_eq!(st, 200);
+        assert_eq!(v["ok"], true);
+        assert_eq!(v["v"]["web"], true);
+        assert_eq!(v["v"]["server"].as_array().unwrap().len(), 9);
+        let (_, v) = call("open_template", json!(["x"]), true).await;
+        assert_eq!(v["ok"], false);
+        assert!(v["err"].as_str().unwrap().contains("PC 앱"));
+        assert_eq!(call("init", json!({"a": 1}), true).await.0, 400);
+        // 없는 카드를 걸면 실패 소식이 온다
+        let (_, ev0) = get(&format!("{base}/api/ui/ev"), true).await;
+        let (_, v) = call("run", json!(["dashboard", "", "202612091200", {}]), true).await;
+        let jid = v["v"].as_u64().unwrap();
+        let mut got = Value::Null;
+        for _ in 0..50 {
+            let (_, e) = get(&format!("{base}/api/ui/ev?after={}", ev0["n"]), true).await;
+            if let Some(x) = e["ev"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|x| x["state"] == "fail")
+            {
+                got = x.clone();
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert_eq!(got["id"], jid);
+        assert!(got["text"].as_str().unwrap().contains("PC 앱"));
     }
 
     #[tokio::test(flavor = "multi_thread")]

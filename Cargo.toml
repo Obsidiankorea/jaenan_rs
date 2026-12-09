@@ -2,7 +2,7 @@
 # hwp(rhwp 로 서식 채우기) · core(기상청 자료 · 칸 값) · reports(보고서 한 벌씩) · server(언레이드 보고서 서버) · app(Tauri 2 PC 앱)
 [workspace]
 resolver = "3"
-members = ["hwp", "core", "reports", "app", "server"]
+members = ["hwp", "core", "reports", "ui", "app", "server"]
 
 [workspace.package]
 edition = "2024"

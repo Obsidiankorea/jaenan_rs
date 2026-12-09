@@ -1,0 +1,14 @@
+[package]
+name = "jaenan-ui"
+version = "0.0.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "화면(webui/static)이 부르는 것 가운데 PC 앱 · 보고서 서버가 같이 쓰는 것 — 카드 목록 · 작업 이름 · 기억한 옵션 · 특보 목록 · 옵션 미리 채우기"
+
+[dependencies]
+jaenan-core = { path = "../core" }
+jaenan-reports = { path = "../reports" }
+serde_json.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+regex = "1"

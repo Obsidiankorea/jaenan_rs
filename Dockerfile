@@ -10,11 +10,12 @@
 FROM rust:1-trixie AS build
 ENV CARGO_TERM_COLOR=never
 WORKDIR /src
-# 작업공간 상자 다섯이 모두 있어야 cargo 가 작업공간을 읽는다. app(Tauri)은 -p 로 빼고 서버만 만든다(GTK · WebKit 없이)
+# 작업공간 상자 여섯이 모두 있어야 cargo 가 작업공간을 읽는다. app(Tauri)은 -p 로 빼고 서버만 만든다(GTK · WebKit 없이)
 COPY Cargo.toml Cargo.lock ./
 COPY core/ core/
 COPY reports/ reports/
 COPY hwp/ hwp/
+COPY ui/ ui/
 COPY server/ server/
 COPY app/ app/
 RUN cargo build --release --locked -p gn-report-server \

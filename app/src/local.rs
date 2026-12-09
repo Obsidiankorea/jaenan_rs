@@ -721,7 +721,7 @@ pub fn set_pic_box(kind: &str, b: Option<[f64; 4]>) -> Result<(), String> {
     .map(|_| ())
 }
 
-/// 옵션 창 미리 채우기 — {title, start, end}(YYYYMMDDHHMM). 보고서와 같은 제목 함수(jaenan_reports::defaults)
+/// 옵션 창 미리 채우기 — {title, start, end}(YYYYMMDDHHMM). 꼴은 `jaenan_ui::defaults`(웹 입구와 같은 한 벌), 받는 길만 이 PC 것
 pub fn defaults(job: &str, tm: &str, o: &serde_json::Value) -> serde_json::Value {
     let tm12: String = tm.chars().filter(|c| c.is_ascii_digit()).take(12).collect();
     let mut f = crate::kma::JobFetch::default();
@@ -731,22 +731,7 @@ pub fn defaults(job: &str, tm: &str, o: &serde_json::Value) -> serde_json::Value
         kind: Kind::Weather,
         fetch: &mut f,
     };
-    let dt = |k: &str| {
-        o.get(k)
-            .and_then(|v| v.as_str())
-            .filter(|v| v.len() >= 12)
-            .and_then(|v| chrono::NaiveDateTime::parse_from_str(&v[..12], "%Y%m%d%H%M").ok())
-    };
-    let d = jaenan_reports::defaults::defaults(
-        &mut ctx,
-        job,
-        &list(o, "kinds"),
-        num(o, "typ").map(|v| v as u32),
-        dt("start"),
-        dt("end"),
-    );
-    let t = |x: Option<chrono::NaiveDateTime>| x.map(|v| v.format("%Y%m%d%H%M").to_string());
-    serde_json::json!({"title": d.title, "start": t(d.start), "end": t(d.end)})
+    jaenan_ui::defaults(&mut ctx, job, o)
 }
 
 fn num(a: &serde_json::Value, k: &str) -> Option<f64> {
@@ -796,22 +781,7 @@ fn report_args(a: &serde_json::Value) -> jaenan_reports::emergency::ReportArgs {
     r
 }
 
-/// 'a,b' 글 또는 배열 → 목록
-fn list(a: &serde_json::Value, k: &str) -> Vec<String> {
-    match a.get(k) {
-        Some(serde_json::Value::Array(v)) => v
-            .iter()
-            .filter_map(|x| x.as_str().map(|s| s.trim().to_string()))
-            .filter(|s| !s.is_empty())
-            .collect(),
-        Some(serde_json::Value::String(t)) => t
-            .split(',')
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect(),
-        _ => vec![],
-    }
-}
+use jaenan_ui::list; // 'a,b' 글 또는 배열 → 목록(웹 입구와 같은 것)
 
 /// 그림 · 글 작업(4단계 — 카톡보고 · 특보이미지(+3일 기온표) · 태풍 4기관 브리핑)을 이 PC 에서. 옮기지 않은 작업이면 None
 #[allow(clippy::type_complexity)]
