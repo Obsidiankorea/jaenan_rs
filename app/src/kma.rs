@@ -421,6 +421,15 @@ pub fn opts() -> jaenan_core::Opts {
                 .unwrap_or(0),
             show_places: b("alert_show_places", true),
             pre: false, // 예비특보 포함은 보고서마다(alert_pre_weather · alert_pre_daily) — local.rs situation 이 정한다
+            // 한글 보고서 옵션 '특보 지역 축약'(hwp_alert_compact · hwp_alert_compact_threshold, 기본 5)
+            compact: b("hwp_alert_compact", false).then(|| {
+                p.get("hwp_alert_compact_threshold")
+                    .and_then(|v| {
+                        v.as_u64()
+                            .or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
+                    })
+                    .unwrap_or(5) as usize
+            }),
         },
         rain: None, // 기상청 AWS — 일일상황보고 스방 선택은 local.rs 가 정한다(crate::daily)
     }

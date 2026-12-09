@@ -576,12 +576,7 @@ fn situation(
             tm = format!("{}1700", &tm[..8]);
         }
     }
-    if b("alert_compact") {
-        o.log.push(
-            "[서버] alert_compact(특보 줄 접기)는 Rust 판 core 에 아직 없다 — 접지 않고 넣는다"
-                .into(),
-        );
-    }
+    let compact = b("alert_compact").then(|| n("alert_compact_n", 5).max(0) as usize);
     let lp = crate::store::launcher(&env.conf);
     let lb = |k: &str, d: bool| lp.get(k).and_then(Value::as_bool).unwrap_or(d);
     let mut ko = jaenan_core::Opts {
@@ -603,6 +598,7 @@ fn situation(
                 .unwrap_or(0),
             show_places: lb("alert_show_places", true),
             pre: b("alert_pre"),
+            compact,
         },
         rain: None,
     };

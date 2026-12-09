@@ -376,6 +376,9 @@ pub struct TextOpts {
     /// 예비특보 포함(보고서 옵션 `alert_pre_weather` · `alert_pre_daily`, 기본 끔) — 켜면 예비특보를 특보와 같은 꼴의
     /// 제 줄(`<호우예비특보2개시군> 김해, 양산 예상 8/16 오후(12~18시)`)로 특보 줄들 아래에. 끄면 예비특보 줄은 없다
     pub pre: bool,
+    /// 지역 축약(`hwp_alert_compact` · 서버 `alert_compact` + `alert_compact_n`) — `Some(n)` 이면 육상 특보에서 빠진 구역이
+    /// n개 이하일 때 '전 시군 (제외 : 함양^서북부^, 거창^북부^)'로 적는다(kp._maybe_compact_regions). `None` = 끔
+    pub compact: Option<usize>,
 }
 impl Default for TextOpts {
     fn default() -> Self {
@@ -384,8 +387,59 @@ impl Default for TextOpts {
             soon_hours: 0,
             show_places: true,
             pre: false,
+            compact: None,
         }
     }
+}
+
+/// 세분화 시군의 세부구역(wrg.SUBZONES) — 축약의 '전 시군' 기준
+const SUBZONES: [(&str, &[&str]); 5] = [
+    ("합천", &["합천서북부", "합천중부", "합천남부"]),
+    ("산청", &["산청북부", "산청서남부", "산청동남부"]),
+    ("함양", &["함양중부", "함양서북부"]),
+    ("거창", &["거창북부", "거창남부"]),
+    ("하동", &["하동북부", "하동남부"]),
+];
+
+/// 경남 육상 특보구역 전체(세분화 반영 25곳, 관제 차례) — main._land_universe
+pub fn land_universe() -> Vec<String> {
+    SIGUN
+        .iter()
+        .flat_map(|c| match SUBZONES.iter().find(|s| s.0 == *c) {
+            Some((_, subs)) => subs.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+            None => vec![c.to_string()],
+        })
+        .collect()
+}
+
+/// '합천북부' → '합천'(kma_alerts._sigun_of). 맞는 시군이 없으면 그대로
+fn sigun_prefix(region: &str) -> String {
+    SIGUN
+        .iter()
+        .find(|c| region.starts_with(*c))
+        .map(|c| c.to_string())
+        .unwrap_or_else(|| region.to_string())
+}
+
+/// 지역 축약 — 빠진 구역이 `threshold` 개 이하면 '전 시군 (제외 : …)' 조각, 아니면 None(원래 나열 그대로).
+/// 해상 특보 · 축약 끔은 부르는 쪽이 거른다(kp._maybe_compact_regions)
+fn compact_runs(regions: &[String], threshold: usize) -> Option<Vec<Run>> {
+    let have: BTreeSet<&str> = regions.iter().map(String::as_str).collect();
+    let excluded: Vec<String> = land_universe()
+        .into_iter()
+        .filter(|u| !have.contains(u.as_str()))
+        .collect();
+    if have.is_empty() || excluded.len() > threshold {
+        return None;
+    }
+    let mut runs = vec![Run::plain("전 시군")];
+    if !excluded.is_empty() {
+        let sg: Vec<String> = excluded.iter().map(|u| sigun_prefix(u)).collect();
+        runs.push(Run::plain(" (제외 : "));
+        runs.extend(region_runs(&sg, &excluded));
+        runs.push(Run::plain(")"));
+    }
+    Some(runs)
 }
 
 /// 예비특보 행인가(LVL '예비' → LVLWRN '호우예비')
@@ -702,7 +756,11 @@ pub fn report_lines(lines: &[String], base_tm: &str, o: TextOpts) -> Vec<Vec<Run
             bold(">".into(), false),
             Run::plain(" "),
         ];
-        line.extend(region_runs(&sg, &rg));
+        let folded = o
+            .compact
+            .filter(|_| !is_sea)
+            .and_then(|n| compact_runs(&rg, n));
+        line.extend(folded.unwrap_or_else(|| region_runs(&sg, &rg)));
         if !ed.is_empty() {
             line.push(Run::plain(&format!(
                 " 해제 {}",
@@ -843,6 +901,51 @@ mod tests {
             .map(|i| i["name"].as_str().unwrap().to_string())
             .collect();
         assert_eq!(names, vec!["폭염경보", "폭염주의"]);
+    }
+
+    /// 지역 축약 — 빠진 구역이 n개 이하면 '전 시군 (제외 : …)'(세부구역 윗첨자), 넘으면 · 해상 · 끔이면 나열 그대로
+    #[test]
+    fn compact_option() {
+        let row = |reg: &str, wrn: &str| {
+            format!("L0,경상남도,X,{reg},202608161130,202608161000,{wrn},주의,발표,,=")
+        };
+        let sub = |up: &str, reg: &str| {
+            format!("L0,{up},X,{reg},202608161130,202608161000,호우,주의,발표,,=")
+        };
+        let mut all: Vec<String> = SIGUN
+            .iter()
+            .filter(|c| SUBZONES.iter().all(|s| s.0 != **c))
+            .map(|c| row(&format!("{c}시"), "호우"))
+            .collect();
+        for (c, subs) in SUBZONES {
+            for s in subs {
+                if *s != "함양서북부" && *s != "거창북부" {
+                    all.push(sub(&format!("{c}군"), s));
+                }
+            }
+        }
+        all.push(row("남해동부바깥먼바다", "풍랑").replace("경상남도", "남해동부전해상"));
+        let tm = "202608161249";
+        let on = |n| TextOpts {
+            compact: Some(n),
+            ..TextOpts::default()
+        };
+        let t = report_text(&all, tm, on(5));
+        assert!(
+            t.starts_with("<호우주의18개시군 23개소> 전 시군 (제외 : 함양서북부, 거창북부)"),
+            "{t}"
+        );
+        assert!(t.contains("<풍랑주의1개소> 남해동부바깥먼바다"), "{t}");
+        let rl = report_lines(&all, tm, on(5));
+        let sups: Vec<&str> = rl[0]
+            .iter()
+            .filter(|r| r.sup)
+            .map(|r| r.text.as_str())
+            .collect();
+        assert_eq!(sups, vec!["18개시군 23개소", "서북부", "북부"]);
+        assert!(!report_text(&all, tm, on(1)).contains("전 시군"));
+        assert!(!report_text(&all, tm, TextOpts::default()).contains("전 시군"));
+        assert_eq!(land_universe().len(), 25);
     }
 
     /// 예비특보 포함(꾸민 원문) — 끄면 예비특보 줄이 하나도 없고(예전 '<호우예비> 발효 중 없음 ※ … 예상' 안내도 뺐다),
