@@ -164,6 +164,26 @@ pub async fn api(
         },
         "typhoon_now" => json!({"ok": false, "list": []}),
         // 그림 칸 범위 — 미리보기(자르기 전) · 저장
+        // 하천 주요지점별 수위 — 상황판단회의 표와 같은 지점 · 값(지도 서버가 10분마다 받아 둔 것)
+        "river_now" => tauri::async_runtime::spawn_blocking(|| {
+            let mut f = crate::kma::JobFetch::default();
+            let mut ctx = jaenan_core::Ctx {
+                tm: jaenan_ui::tm12(""),
+                now: crate::sample::now(),
+                kind: jaenan_core::Kind::Weather,
+                fetch: &mut f,
+            };
+            let url = format!(
+                "{}/api/river",
+                crate::home::server_url().trim_end_matches('/')
+            );
+            jaenan_ui::river(&mut ctx, Some(&url))
+        })
+        .await
+        .unwrap_or_else(|_| json!({"ok": false, "err": "수위를 못 받았습니다"})),
+        "slot_preview" | "pic_box" if !jaenan_ui::pic_kind_ok(&s(arg(a, 0))) => {
+            json!({"ok": false, "err": "모르는 그림 종류"})
+        }
         "slot_preview" => {
             let (kind, dt) = (s(arg(a, 0)), s(arg(a, 1)));
             tauri::async_runtime::spawn_blocking(move || crate::local::slot_preview(&kind, &dt))

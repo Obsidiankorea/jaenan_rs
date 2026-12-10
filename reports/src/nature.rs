@@ -834,13 +834,22 @@ pub fn nature(
     let tb = climate::rain_table(ctx, &env.root, start, end);
     let basis = now_min(ctx, end);
     step("그림(특보 · 누적강수 · 레이더)");
-    let pic_alert = climate::alert_map_at(ctx, basis, "128.25", "35.4", 95, 1);
-    let pic_acc = climate::acc_rain_map(ctx, start, end, &a.view.acc_view);
-    let pic_radar = climate::radar(
-        ctx,
-        end,
-        "cmp=HSR&qcd=HSLP&obs=ECHD&acc=",
-        &climate::radar_zoom(&a.view.radar_view),
+    let pic_alert = climate::boxed(
+        "n_alert",
+        climate::alert_map_at(ctx, basis, "128.25", "35.4", 95, 1),
+    );
+    let pic_acc = climate::boxed(
+        "acc",
+        climate::acc_rain_map(ctx, start, end, &a.view.acc_view),
+    );
+    let pic_radar = climate::boxed(
+        "n_radar",
+        climate::radar(
+            ctx,
+            end,
+            "cmp=HSR&qcd=HSLP&obs=ECHD&acc=",
+            &climate::radar_zoom(&a.view.radar_view),
+        ),
     );
     step("통보문");
     let (lines, precip, issue) = outlook_lines(ctx, end);

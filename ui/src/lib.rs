@@ -137,9 +137,51 @@ pub fn tm12(dt: &str) -> String {
     }
 }
 
+/// 하천 주요지점별 수위 — 보고서 표와 같은 지점 · 값(`nature::river_rows`)을 화면 표로.
+/// `url` = 지도 서버 /api/river(받는 길은 부르는 쪽 ctx 것). 없으면 못 받음
+pub fn river(ctx: &mut Ctx, url: Option<&str>) -> Value {
+    let Some(u) = url else {
+        return json!({"ok": false, "err": "하천 수위를 받을 지도 서버가 없습니다"});
+    };
+    match jaenan_reports::nature::river_rows(ctx, u) {
+        Some(rows) => json!({
+            "ok": true,
+            "at": ctx.now.format("%m.%d. %H:%M").to_string(),
+            "rows": rows.iter().map(|r| json!({
+                "name": r.name, "v": r.v, "st": r.st, "t": r.t, "late": r.late, "thr": r.thr,
+            })).collect::<Vec<_>>(),
+        }),
+        None => json!({"ok": false, "err": "수위를 못 받았습니다"}),
+    }
+}
+
+/// [범위] 그림 종류 — 파일 이름(견본 그림)으로도 쓰니 짧은 영문 · 숫자 · _ 만
+pub fn pic_kind_ok(k: &str) -> bool {
+    !k.is_empty() && k.len() <= 16 && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// [범위] 저장 인자 → 0~1 네모(배열 넷이 아니면 None = 지우기 · 그림 전체)
+pub fn pic_box_arg(v: &Value) -> Option<[f64; 4]> {
+    let a: Vec<f64> = v.as_array()?.iter().filter_map(|x| x.as_f64()).collect();
+    (a.len() == 4).then(|| [a[0], a[1], a[2], a[3]].map(|x| x.clamp(0.0, 1.0)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 범위 — 종류 이름은 파일 이름으로 써도 되는 것만, 네모는 넷일 때만
+    #[test]
+    fn pic_box_args() {
+        assert!(pic_kind_ok("dist3h") && pic_kind_ok("n_radar"));
+        assert!(!pic_kind_ok("../x") && !pic_kind_ok("") && !pic_kind_ok("a/b"));
+        assert_eq!(
+            pic_box_arg(&json!([0.1, 0.2, 1.5, 0.9])),
+            Some([0.1, 0.2, 1.0, 0.9])
+        );
+        assert_eq!(pic_box_arg(&json!(null)), None);
+        assert_eq!(pic_box_arg(&json!([0.1, 0.2])), None);
+    }
 
     /// 단계 한 줄 — 다음 단계(마지막은 끝)까지가 그 단계 시간, 1초 못 되는 것은 뺀다
     #[test]

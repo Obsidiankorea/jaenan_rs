@@ -271,7 +271,7 @@ function openDr(k) {
     + (r.server ? `<div class="fs"><b>만드는 곳</b><div class="hint">서버판과 같은 엔진(server/jobs)으로 이 PC 에서 만들어 output 폴더에 둡니다.</div></div>` : "")
     + (r.tasks?.length ? `<div class="fs"><b>다른 작업</b><div class="tg">${r.tasks.map(t => `<span data-task="${esc(t.key)}">${esc(t.name)}</span>`).join("")}</div></div>` : "");
   else if (r.gui) h = `<div class="fs"><b>옵션</b><div class="hint">이 기능의 옵션 판을 불러오지 못했습니다.</div></div>`;
-  else if (r.server || r.opts?.length) h = `<div class="fs"><b>옵션</b>${(r.opts || []).map(o => fld(o)).join("")}</div>
+  else if (r.server || r.opts?.length) h = `<div class="fs"><b>옵션</b>${(r.opts || []).map(o => fld(o)).join("")}${CROPS[k] ? cropRow(CROPS[k]) : ""}</div>
     ${r.key === "meeting" ? `<div class="fs"><b>Ⅱ장 문구 — 중점 유의사항 · 조치계획</b><div class="hint">재난 종류로 거른 후보에서 고릅니다. 고른 문구는 눌러서 고칠 수 있고(○ 자리 채우기 · **…** 는 굵게), 이 PC 에 기억합니다.</div><div id="cm"></div></div>` : ""}
     ${r.server ? `<div class="fs"><b>만드는 곳</b><div class="hint">서버판과 같은 엔진(server/jobs)으로 이 PC 에서 만들어 output 폴더에 둡니다.</div></div>` : ""}`;   // 이 PC 에서 만드는 카드(Rust 판 기후재난 등)도 옵션은 보인다
   else h = `<div class="fs"><b>옵션</b><div class="hint">저장해 둔 설정으로 만듭니다.</div></div>`
@@ -312,12 +312,29 @@ async function fillDefaults(r, only) {
 }
 document.addEventListener("input", e => { if (/^o-(title|start|end)$/.test(e.target.id)) delete e.target.dataset.auto; });
 document.addEventListener("change", e => { if (S.cur && /^o-(start|end|typ)$/.test(e.target.id)) fillDefaults(S.cur, ["title"]); });
-document.addEventListener("click", e => { if (S.cur && e.target.closest("#o-kinds span")) setTimeout(() => fillDefaults(S.cur, ["title"])); });
+document.addEventListener("click", e => { if (S.cur && e.target.closest("#o-kinds span")) setTimeout(() => { kindTitle(); fillDefaults(S.cur, ["title"]); }); });
+/* 재난 종류를 바꾸면 제목의 종류 낱말도 — 손으로 고친 제목이어도 「… 호우 대비」의 '호우' 자리만 갈아 끼운다(자동 제목은 fillDefaults 가 통째로) */
+const KIND_W = "호우|태풍|강풍|풍랑|대설|한파|폭염";
+function kindTitle() {
+  const e = $("o-title"), ks = cmKinds();
+  if (!e || !e.value.trim() || e.dataset.auto || !ks.length) return;
+  const re = new RegExp(`(?:${KIND_W})(?:\\s*[·ㆍ,]\\s*(?:${KIND_W}))*`), k = ks.join("·");
+  const v = re.test(e.value) ? e.value.replace(re, k) : /\s*대비/.test(e.value) ? e.value.replace(/\s*대비/, ` ${k} 대비`) : e.value;
+  if (v !== e.value) { e.value = v; window.MG?.refresh(); }
+}
+/* 그림 범위 — 보고서마다 고정으로 들어가는 그림(풍수해 그림 셋 · 3시간 분포도 칸). 같은 종류는 어느 보고서든 같은 범위 */
+const CROP_N = [["n_alert", "특보현황"], ["acc", "누적 강수량"], ["n_radar", "기상 레이더"]], CROP_D = ["dist3h", "3시간 분포도(QPF) 칸"];
+window.CROPS = { nature: [...CROP_N, CROP_D], rainfc: [...CROP_N, CROP_D], meeting: [CROP_D], outlook: [CROP_D], snow: [CROP_D] };
+window.cropRow = xs => `<div class="fld croprow"><label>그림 범위</label><div class="tg">${xs.map(([k, n]) => `<button class="btn sm" type="button" data-cropk="${esc(k)}" data-cropn="${esc(n)}" title="${esc(n)} — 끌어서 넣을 범위 고르기">${esc(n)}</button>`).join("")}</div>
+  <div class="hint" style="grid-column:2">누르면 그 그림이 뜹니다 — 마우스로 끌어 넣을 범위를 네모로. 3시간 분포도는 한 칸에서 고르면 모든 칸에 같이.</div></div>`;
+document.addEventListener("click", e => { const b = e.target.closest("[data-cropk]"); if (b) cropKind(b.dataset.cropk, b.dataset.cropn); });
 /* 그림 칸 범위 — 고른 종류 그림을 받아 끌어서 네모. 0~1 비율로 main_prefs pic_box[종류] 에 둔다(같은 종류는 다 같이) */
-async function cropOpen(k) {
+function cropOpen(k) {
   const kind = $(`o-${k}`)?.querySelector(".on")?.dataset.v;
   if (!kind || kind === "none") { toast("넣을 그림을 먼저 고르세요", 3000); return; }
-  const name = $(`o-${k}`).querySelector(".on").textContent;
+  cropKind(kind, $(`o-${k}`).querySelector(".on").textContent);
+}
+async function cropKind(kind, name) {
   const ov = document.createElement("div"); ov.className = "crop-ov";
   ov.innerHTML = `<div class="crop-box"><div class="crop-h"><b>${esc(name)} — 넣을 범위</b><small>끌어서 네모를 그리세요. 같은 종류 그림이면 어느 보고서 · 칸이든 이 범위를 씁니다.</small></div>
     <div class="crop-im"><div class="hint">그림 받는 중…</div></div>
@@ -339,7 +356,7 @@ async function cropOpen(k) {
   if (d.at) ov.querySelector(".crop-h small").textContent += ` 견본은 ${d.at} 에 받은 그림(보고서를 만들 때마다 새로).`;
   const im = wrap.querySelector("img"), sel = wrap.querySelector(".sel"), ok = ov.querySelector('[data-c="ok"]');
   const draw = () => { if (!box) { sel.hidden = true; return; } const [x0, y0, x1, y1] = box; Object.assign(sel.style, { left: x0 * 100 + "%", top: y0 * 100 + "%", width: (x1 - x0) * 100 + "%", height: (y1 - y0) * 100 + "%" }); sel.hidden = false; };
-  box = d.box || null; draw();
+  box = d.box || null; draw(); ok.disabled = !box;
   const at = e => { const b = im.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)), Math.min(1, Math.max(0, (e.clientY - b.top) / b.height))]; };
   wrap.addEventListener("pointerdown", e => {
     e.preventDefault(); wrap.setPointerCapture(e.pointerId); const p0 = at(e);
@@ -393,7 +410,7 @@ function cmGroup(g, 제목, kinds) {
       <div class="cm2">
         <div class="cmc" aria-label="${제목} — 넣을 문구"><div class="cmch">넣을 문구 <small>체크를 풀면 뺍니다 · 글을 고칠 수 있습니다</small></div>
           ${sel.map((x, i) => `<div class="cmr on"><input type="checkbox" checked data-cmx="${g}:${i}" aria-label="빼기"><div><input class="cmt" data-cme="${g}:${i}" value="${esc(x.text)}" aria-label="${제목} 문구 고치기">${x.subs.length ? `<small>${x.subs.map(esc).join(" · ")}</small>` : ""}</div></div>`).join("") || `<div class="hint cme">오른쪽 후보를 눌러 넣으세요.</div>`}</div>
-        <div class="cmc" aria-label="${제목} — 후보"><div class="cmch">후보 <small>눌러서 넣기</small></div>
+        <div class="cmc" aria-label="${제목} — 후보"><div class="cmch">후보 <small>눌러서 넣기</small><button class="btn sm cmed" type="button" data-cmedit="${g}" title="${제목} 후보 목록 고치기 — 문구 추가 · 고치기 · 지우기 · 재난 종류">편집</button></div>
           ${cand.map(p => `<label class="cmr"><input type="checkbox" data-cmp="${g}:${esc(p.text)}"><span>${cmBold(p.text)}${/○/.test(p.text) ? ' <em class="cmo">○ 채우기</em>' : ""}</span></label>`).join("") || `<div class="hint cme">${sel.length ? "남은 후보가 없습니다." : "고른 재난 종류에 맞는 문구가 없습니다."}</div>`}</div>
       </div></div>`;
 }
@@ -407,9 +424,54 @@ function cmDrawSplit() {
 const cmSave = () => { try { localStorage.setItem("cm-sel", JSON.stringify(S.cm)); } catch {} };
 async function cmOpen() {
   S.cm = null;
-  if (!S.ph || S.ph.err) { S.ph = null; cmDraw(); try { S.ph = await API.phrases(); } catch (e) { S.ph = { err: e.message || String(e) }; } }
+  if (!S.ph || S.ph.err) { S.ph = null; cmDraw(); try { S.ph0 = await API.phrases(); S.ph = cmMine(S.ph0); } catch (e) { S.ph = { err: e.message || String(e) }; } }
   S.cm = cmLoad(); cmDraw();
 }
+/* 후보 목록 고치기 — [편집] 창. 고친 목록은 이 PC(브라우저)에 묶음째 둔다(cm-ph). 원래대로 = 문구 파일 것 */
+const CM_KINDS = ["호우", "태풍", "강풍", "풍랑", "대설", "한파", "폭염"];
+const cmMineGet = () => { try { return JSON.parse(localStorage.getItem("cm-ph") || "{}") || {}; } catch { return {}; } };
+const cmMine = ph => { const m = cmMineGet(), o = { ...ph }; for (const g of ["유의사항", "조치계획"]) if (Array.isArray(m[g])) o[g] = m[g]; return o; };
+function cmEdit(g) {
+  const 제목 = CM.find(x => x[0] === g)?.[2] || g;
+  let xs = (S.ph?.[g] || []).map(p => ({ text: p.text, kinds: [...(p.kinds || [])], subs: [...(p.subs || [])], src: p.src || "" }));
+  const ov = document.createElement("div"); ov.className = "crop-ov cmedov";
+  const row = (p, i) => `<div class="cmer" data-i="${i}"><div class="cmer1"><textarea rows="2" data-f="text" aria-label="문구" placeholder="문구 — **굵게** · ○ 채울 자리">${esc(p.text)}</textarea>
+      <button class="ic" type="button" data-del title="이 문구 지우기" aria-label="지우기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div class="tg cmek">${CM_KINDS.map(k => `<span data-k="${k}" class="${p.kinds.includes(k) ? "on" : ""}" role="checkbox" aria-checked="${p.kinds.includes(k)}" tabindex="0">${k}</span>`).join("")}</div>
+    <textarea rows="1" data-f="subs" class="cmes" aria-label="세부 줄" placeholder="세부 줄(- … · ※ …) — 한 줄에 하나">${esc(p.subs.join("\n"))}</textarea></div>`;
+  const draw = () => { ov.querySelector(".cmel").innerHTML = xs.map(row).join("") || `<div class="hint">문구가 없습니다 — [+ 문구 추가]</div>`; ov.querySelector(".cmen").textContent = `${xs.length}개`; };
+  ov.innerHTML = `<div class="crop-box cmebox" role="dialog" aria-label="${esc(제목)} 후보 편집"><div class="crop-h"><b>${esc(제목)} — 후보 목록 편집 <small class="cmen"></small></b>
+      <small>문구를 고치고 · 지우고 · 더합니다. 재난 종류를 눌러 어느 종류일 때 후보로 보일지 고릅니다. 이 ${document.documentElement.classList.contains("web") ? "브라우저" : "PC"} 에 기억합니다.</small></div>
+    <div class="cmel"></div>
+    <div class="row"><button class="btn" data-c="add">+ 문구 추가</button><button class="btn" data-c="reset" title="문구 파일(template/상황판단회의_문구.json) 목록으로">원래대로</button><span style="flex:1"></span><button class="btn" data-c="x">닫기</button><button class="btn pri" data-c="ok">저장</button></div></div>`;
+  document.body.append(ov); draw();
+  const close = () => { ov.remove(); document.removeEventListener("keydown", esck, true); };
+  const esck = e => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+  document.addEventListener("keydown", esck, true);
+  ov.addEventListener("input", e => {
+    const r = e.target.closest(".cmer"), f = e.target.dataset.f; if (!r || !f) return;
+    const p = xs[+r.dataset.i]; if (f === "text") p.text = e.target.value; else p.subs = e.target.value.split("\n").map(s => s.trim()).filter(Boolean);
+  });
+  ov.addEventListener("click", e => {
+    const r = e.target.closest(".cmer");
+    const k = e.target.closest(".cmek span");
+    if (k && r) { const p = xs[+r.dataset.i], v = k.dataset.k; p.kinds = p.kinds.includes(v) ? p.kinds.filter(x => x !== v) : [...p.kinds, v]; k.classList.toggle("on"); k.setAttribute("aria-checked", String(k.classList.contains("on"))); return; }
+    if (e.target.closest("[data-del]") && r) { xs.splice(+r.dataset.i, 1); draw(); return; }
+    const c = e.target.closest("[data-c]")?.dataset.c; if (!c) { if (e.target === ov) close(); return; }
+    if (c === "x") return close();
+    if (c === "add") { xs.unshift({ text: "", kinds: cmKinds().slice(0, 1), subs: [], src: "" }); draw(); ov.querySelector(".cmel textarea")?.focus(); return; }
+    if (c === "reset") { xs = (S.ph0?.[g] || []).map(p => ({ text: p.text, kinds: [...(p.kinds || [])], subs: [...(p.subs || [])], src: p.src || "" })); draw(); toast("문구 파일 목록으로 — [저장]을 눌러야 바뀝니다", 3000); return; }
+    if (c === "ok") {
+      const out = xs.map(p => ({ ...p, text: p.text.trim() })).filter(p => p.text);
+      const m = cmMineGet();
+      if (JSON.stringify(out) === JSON.stringify(S.ph0?.[g] || [])) delete m[g]; else m[g] = out;   // 파일 것과 같으면 내 목록을 지운다(파일이 바뀌면 따라가게)
+      try { localStorage.setItem("cm-ph", JSON.stringify(m)); } catch {}
+      S.ph = { ...S.ph, [g]: out }; cmDraw(); close(); toast(`${esc(제목)} 후보 ${out.length}개 저장`, 2500);
+    }
+  });
+  ov.addEventListener("keydown", e => { const k = e.target.closest?.(".cmek span"); if (k && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); k.click(); } });
+}
+document.addEventListener("click", e => { const b = e.target.closest("[data-cmedit]"); if (b && S.ph && !S.ph.err) { e.stopPropagation(); cmEdit(b.dataset.cmedit); } }, true);
 document.addEventListener("change", e => {
   const t = e.target;
   if (t.dataset.cmx) { const [g, i] = t.dataset.cmx.split(":"); S.cm[g].splice(+i, 1); cmSave(); cmDraw(); }

@@ -652,3 +652,20 @@ body.wiki-on .tb .wback{display:inline-flex}
 
 /* 웹 입구(web.js — 보고서 서버 /ui/ · gisang.day 보고서 창) — PC 에만 있는 것은 숨긴다: 창 단추 · 폴더 열기 · 위키 보관함 · 설정 판(이 PC 설정) */
 html.web .wc, html.web #folder, html.web #logdir, html.web #wiki-nav, html.web #set-open, html.web .side .sec:has(+ #wiki-nav) { display: none !important; }
+/* 후보 목록 [편집] 창 */
+.cmch .cmed{margin-left:auto;padding:2px 10px;font-size:11.5px}
+.cmebox{width:min(760px,94vw);grid-template-rows:auto 1fr auto;height:min(86vh,900px)}
+.cmebox .crop-h b small{font-weight:400;color:var(--ink3);margin-left:6px}
+.cmel{overflow:auto;display:grid;gap:8px;align-content:start;padding-right:4px}
+.cmer{border:1px solid var(--line);border-radius:10px;padding:8px;display:grid;gap:6px;background:var(--panel2)}
+.cmer1{display:grid;grid-template-columns:1fr auto;gap:6px;align-items:start}
+.cmer textarea{width:100%;box-sizing:border-box;resize:vertical;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--ink);font:inherit;font-size:13px;padding:5px 8px}
+.cmer .cmes{font-size:12px;color:var(--ink2)}
+.cmek span{font-size:11.5px;padding:2px 9px}
+/* 그림 범위 단추 줄 */
+.croprow .tg{display:flex;flex-wrap:wrap;gap:6px}
+/* 하천 수위 표 — 지점이 열 개라 넓게(넘치면 옆으로) */
+.rvwrap{overflow-x:auto;margin:4px 0}
+.mgt.rvt{max-width:none;font-size:11.5px;white-space:nowrap}
+.mgt.rvt th,.mgt.rvt td{padding:2px 5px}
+.mgt.rvt .rvnow td{font-weight:700}

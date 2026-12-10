@@ -302,6 +302,27 @@ pub fn slot_png(ctx: &mut Ctx, t: NaiveDateTime, kind: &str) -> Option<Vec<u8>> 
         "sat" => satellite(ctx, t),
         "radar" => radar(ctx, t, "cmp=HSR&qcd=HSLP&obs=ECHD&acc=", natural::RADAR_ALL),
         "qpf" => crate::quick::vsrt_next_png(ctx, t.min(ctx.now)),
+        // 풍수해보고 · 기상상황 보고의 고정 그림 셋 + 3시간 분포도 칸 — [범위] 창 견본(그림 칸 고르기에는 없다)
+        "n_alert" => alert_map_at(ctx, t, "128.25", "35.4", 95, 1),
+        "acc" => acc_rain_map(
+            ctx,
+            t - Duration::hours(24),
+            t,
+            &ViewArgs::default().acc_view,
+        ),
+        "n_radar" => radar(
+            ctx,
+            t,
+            "cmp=HSR&qcd=HSLP&obs=ECHD&acc=",
+            &radar_zoom(&ViewArgs::default().radar_view),
+        ),
+        "dist3h" => {
+            dist_cells(ctx, t, "R06", "3", 2); // 칸들이 받은 것(자르기 전)을 견본으로
+            let r = RAW.lock().unwrap();
+            r.iter()
+                .find(|(k, _)| k == "dist3h")
+                .map(|(_, p)| p.clone())
+        }
         _ => None,
     }
 }
@@ -331,6 +352,34 @@ pub fn crop_frac(png: Vec<u8>, b: [f64; 4]) -> Vec<u8> {
     buf.into_inner()
 }
 
+/// 범위 — 보고서마다 넘기지 않는 그림(풍수해 그림 셋 · 3시간 분포도)이 쓰는 한 벌. 앱 · 서버가 만들기 전에 `set_boxes`
+static BOXES: std::sync::Mutex<Vec<(String, [f64; 4])>> = std::sync::Mutex::new(Vec::new());
+pub fn set_boxes(b: &Boxes) {
+    *BOXES.lock().unwrap() = b.iter().map(|(k, v)| (k.clone(), *v)).collect();
+}
+pub fn box_of(kind: &str) -> Option<[f64; 4]> {
+    BOXES
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(k, _)| k == kind)
+        .map(|(_, b)| *b)
+}
+/// 받은 그림을 견본으로 남기고(종류마다 하나) 그 종류 범위로 자른다
+pub fn boxed(kind: &str, png: Option<Vec<u8>>) -> Option<Vec<u8>> {
+    let p = png?;
+    keep_raw(kind, &p);
+    Some(match box_of(kind) {
+        Some(b) => crop_frac(p, b),
+        None => p,
+    })
+}
+fn keep_raw(kind: &str, p: &[u8]) {
+    let mut r = RAW.lock().unwrap();
+    r.retain(|(k, _)| k != kind); // 종류마다 마지막 것 하나 — 꺼내 가지 않아도 늘지 않는다
+    r.push((kind.to_string(), p.to_vec()));
+}
+
 /// 보고서가 받은 그림(자르기 전) — 앱이 [범위] 창 견본으로 둔다(`take_raw`). 범위 고를 때 다시 받지 않게
 static RAW: std::sync::Mutex<Vec<(String, Vec<u8>)>> = std::sync::Mutex::new(Vec::new());
 pub fn take_raw() -> Vec<(String, Vec<u8>)> {
@@ -354,10 +403,10 @@ fn slots(
                 .unwrap_or(dflt[i]);
             let png = slot_png(ctx, t, k);
             if let Some(p) = &png {
-                RAW.lock().unwrap().push((k.to_string(), p.clone()));
+                keep_raw(k, p);
             }
-            let png = png.map(|p| match boxes.get(k) {
-                Some(b) => crop_frac(p, *b),
+            let png = png.map(|p| match boxes.get(k).copied().or_else(|| box_of(k)) {
+                Some(b) => crop_frac(p, b),
                 None => p,
             });
             cover(&format!("그림{}", i + 1), png)
@@ -839,7 +888,7 @@ pub fn dist_cells(
                 },
                 end.format("%Y%m%d%H")
             );
-            natural::fetch_image(ctx, &url, 3000)
+            boxed("dist3h", natural::fetch_image(ctx, &url, 3000))
         };
         cells.push((natural::three_hour_title(end), png));
     }
@@ -933,7 +982,20 @@ pub fn grid_image(
 ) -> Result<Vec<u8>, String> {
     use image::imageops::FilterType;
     let crop = (0u32, 250u32, 600u32, 990u32);
-    let h = (w as f64 * (crop.3 - crop.1) as f64 / 600.0) as u32;
+    let std_ar = |im: &image::DynamicImage| {
+        (im.width(), im.height()) == (600, 1034)
+            || (im.width() as f64 / im.height() as f64 - 600.0 / 1034.0).abs() < 0.02
+    };
+    // 칸 높이 — 기본 분포도는 경남 띠(crop), [범위]로 자른 칸이면 그 비율대로
+    let first = cells
+        .iter()
+        .find_map(|(_, p)| p.as_ref().and_then(|b| image::load_from_memory(b).ok()));
+    let h = match &first {
+        Some(im) if !std_ar(im) => (w as f64 * im.height() as f64 / im.width().max(1) as f64)
+            .round()
+            .clamp(20.0, w as f64 * 3.0) as u32,
+        _ => (w as f64 * (crop.3 - crop.1) as f64 / 600.0) as u32,
+    };
     let head = 18u32;
     let rows = cells.len().div_ceil(cols) as u32;
     let leg = legend
@@ -967,10 +1029,9 @@ pub fn grid_image(
         }
         match png.as_ref().and_then(|b| image::load_from_memory(b).ok()) {
             Some(im) => {
+                let is_std = std_ar(&im);
                 let mut im = im.to_rgb8();
-                if (im.width(), im.height()) == (600, 1034)
-                    || (im.width() as f64 / im.height() as f64 - 600.0 / 1034.0).abs() < 0.02
-                {
+                if is_std {
                     let k = im.width() as f64 / 600.0;
                     let r = |v: u32| (v as f64 * k).round() as u32;
                     im = image::imageops::crop_imm(
@@ -1588,13 +1649,16 @@ pub fn rainfc(ctx: &mut Ctx, env: &Env, a: &RainFcArgs, out: &Path) -> Result<()
     let (vals, mut avg) = sigun_rain(ctx, start, end);
     let tb = rain_table(ctx, &env.root, start, end);
     let basis = now_min(ctx, end);
-    let pic_alert = alert_map_at(ctx, basis, "128.25", "35.4", 95, 1);
-    let pic_acc = acc_rain_map(ctx, start, end, &a.view.acc_view);
-    let pic_radar = radar(
-        ctx,
-        end,
-        "cmp=HSR&qcd=HSLP&obs=ECHD&acc=",
-        &radar_zoom(&a.view.radar_view),
+    let pic_alert = boxed("n_alert", alert_map_at(ctx, basis, "128.25", "35.4", 95, 1));
+    let pic_acc = boxed("acc", acc_rain_map(ctx, start, end, &a.view.acc_view));
+    let pic_radar = boxed(
+        "n_radar",
+        radar(
+            ctx,
+            end,
+            "cmp=HSR&qcd=HSLP&obs=ECHD&acc=",
+            &radar_zoom(&a.view.radar_view),
+        ),
     );
     let (sum, days, precip, _) = outlook_parts(ctx, end.date());
     let st = alert_status(ctx, end);

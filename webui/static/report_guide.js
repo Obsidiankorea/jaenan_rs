@@ -35,6 +35,35 @@
   function nextSpring(t) { for (let i = 1; i <= 16; i++) { const d = new Date(+t + i * 864e5), s = spring(d); if (s) return s; } return null; }
   const baseDate = () => { const e = val("end"); return e ? new Date(e) : (() => { const v = $("dt")?.value; return v ? new Date(v) : new Date(); })(); };
 
+  /* ── 하천 주요지점별 수위 — 보고서 표와 같은 지점 · 값(API river_now = 지도 서버 /api/river → nature::river_rows).
+     구역을 펼치면 받고(5분 지나면 다시), 오면 표를 다시 그린다 */
+  const RV = { d: null, at: 0, busy: false }, RV_ST = ["정상", "관심", "주의", "경계", "심각"];
+  const RV_META = { 성하리: ["낙동강", "대구"], 적포교: ["낙동강", "합천"], 남포동: ["낙동강", "밀양"], 삼랑진교: ["낙동강", "밀양"], 소랑교: ["낙동강", "함안"],
+    덕오리: ["남강", "진주"], 대사교: ["남강", "함안"], 황강교: ["황강", "합천"], 일중리: ["섬진강", "임실"], 읍내리: ["섬진강", "하동"] };
+  function riverLoad(force) {
+    if (RV.busy || (!force && RV.d && Date.now() - RV.at < 300000)) return;
+    RV.busy = true; later();
+    Promise.resolve().then(() => API.river_now()).catch(e => ({ ok: false, err: e.message || String(e) }))
+      .then(d => { RV.d = d || { ok: false, err: "답이 없습니다" }; RV.at = Date.now(); }).finally(() => { RV.busy = false; MG.refresh(); });
+  }
+  function riverLive() {
+    if (MG.cur === "river") riverLoad();
+    const d = RV.d, again = `<button class="btn sm" type="button" data-rvre>다시 받기</button>`;
+    if (!d) return `<span class="mgk">수위 받는 중…</span>`;
+    if (!d.ok) return `<span class="mgk warn">수위를 못 받았습니다 — ${esc(d.err || "")}</span> ${again}`;
+    const rows = d.rows, f = v => v == null ? "-" : Number(v).toFixed(2);
+    const groups = []; for (const r of rows) { const g = RV_META[r.name]?.[0] || ""; if (groups.at(-1)?.[0] === g) groups.at(-1)[1]++; else groups.push([g, 1]); }
+    const thr = (i, lv, n) => `<tr><th class="lv${lv}">${n}</th>${rows.map(r => `<td>${f(r.thr?.[i])}</td>`).join("")}</tr>`;
+    const late = rows.filter(r => r.late).map(r => r.name);
+    return `<div class="rvwrap"><table class="mgt rvt"><tr><th rowspan="3">구분</th>${groups.map(([g, n]) => `<th colspan="${n}">${esc(g)}</th>`).join("")}</tr>
+        <tr>${rows.map(r => `<th>${esc(RV_META[r.name]?.[1] || "")}</th>`).join("")}</tr><tr>${rows.map(r => `<th>${esc(r.name)}</th>`).join("")}</tr>
+        ${thr(3, 4, "심각")}${thr(2, 3, "경계")}${thr(1, 2, "주의")}${thr(0, 1, "관심")}
+        <tr class="rvnow"><th>현수위</th>${rows.map(r => `<td class="lv${Math.max(0, RV_ST.indexOf(r.st))}">${f(r.v)}</td>`).join("")}</tr>
+        <tr><th>상태</th>${rows.map(r => `<td class="lv${Math.max(0, RV_ST.indexOf(r.st))}">${esc(r.st || "-")}</td>`).join("")}</tr></table></div>
+      <small class="hint">홍수통제소 실시간 수위(m) · ${esc(d.at || "")} 받음${late.length ? ` · 90분 넘게 늦은 지점은 「-」: ${late.map(esc).join(", ")}` : ""} · 보고서는 만들 때 다시 받습니다.</small> ${again}`;
+  }
+  document.addEventListener("click", e => { if (e.target.closest("[data-rvre]")) riverLoad(true); });
+
   /* ── 구역 — 보고서 차례대로. box = [x0, y0, x1, y1] (쪽 비율) */
   const Z = [
     { id: "head", n: "표지", t: "제목 · 기간", p: 0, box: [.09, .045, .91, .108], fields: ["kinds", "title", "start", "end"],
@@ -105,7 +134,13 @@
       wiki: ["홍수특보", "하천 수위", "홍수통제소"], q: "수위",
       links: [["낙동강홍수통제소", "https://www.nakdongriver.go.kr/"], ["영산강홍수통제소", "https://www.yeongsanriver.go.kr/"]],
       info: `<p>도내 주요 지점(적포교 · 삼랑진교 · 진주 · 하동 등 10곳)의 <b>지금 수위</b>와 단계 기준을 나란히 놓습니다. 기준은 <b>관심 → 주의보 → 경보 → 심각</b> 수위로, 홍수주의보는 계획홍수량의 약 50%, 경보는 약 70%에 해당하는 수위가 기준입니다.</p>
-        <p>값이 없거나 90분 넘게 늦은 지점은 「-」, 기준 시각과 다른 지점은 표 아래 각주로 적습니다.</p>` },
+        <p>값이 없거나 90분 넘게 늦은 지점은 「-」, 기준 시각과 다른 지점은 표 아래 각주로 적습니다.</p>`,
+      live() { return riverLive(); },
+      state() {
+        const r = RV.d; if (!r?.ok) return {};
+        const w = r.rows.filter(x => RV_ST.indexOf(x.st) > 0);
+        return { tag: w.length ? `${w.length}곳 기준 넘음 · 가장 높은 ${w.map(x => x.st).sort((a, b) => RV_ST.indexOf(a) - RV_ST.indexOf(b)).pop()}` : `지금 수위 — 기준 넘은 곳 없음` };
+      } },
 
     { id: "open", n: "Ⅱ", t: "상황판단회의 개최", p: 2, box: [.09, .045, .9, .29], fields: ["place", "chair", "attend"],
       src: ["사유 ← 특보 첫 줄", "일시 ← 기간 끝", "장소 · 주재 · 참석 ← 이 칸"],
@@ -186,6 +221,13 @@
       zs.forEach(z => z.fields = []);
       for (const o of r.opts || []) (HEAD_K.includes(o.k) ? hd : /^(temp_src|pic\d)$/.test(o.k) ? wx : hd).fields.push(o.k);
     }
+    zs.forEach(z => z.crops = []);                    // 그림 범위 단추 — 그 그림이 들어가는 구역에(3시간 분포도 = 분포도 구역, 풍수해 그림 셋 = 기상현황)
+    const wxz = zs.find(z => /기상/.test(z.t)) || zs[0];
+    for (const c of window.CROPS?.[r.key] || []) {
+      const z = c[0] === "dist3h" ? zs.find(z => z.id === "rain3h") || zs.find(z => /분포도|3시간|시간대별|강우전망/.test(z.t)) || wxz
+        : zs.find(z => /기상현황/.test(z.t)) || wxz;
+      z.crops.push(c);
+    }
     const used = new Set(zs.flatMap(z => z.fields || []));
     const rest = (r.opts || []).filter(o => !used.has(o.k));
     return `<div class="mgintro"><b>보고서 차례대로 씁니다</b><span>구역 제목을 누르면 펼쳐지고, 오른쪽 견본(${esc(MG.g.doc)})의 그 자리가 빛납니다. 오른쪽 자리를 눌러도 이리로 옵니다.</span></div>`
@@ -199,6 +241,7 @@
         ${z.src.length ? `<div class="mgsrc"><small>참고</small>${z.src.map(s => `<span>${esc(s)}</span>`).join("")}</div>` : ""}
         ${z.live ? `<div class="mgnow" data-live></div>` : ""}
         ${(z.fields || []).map(k => opt.has(k) ? fld(opt.get(k)) : "").join("")}
+        ${z.crops.length ? window.cropRow(z.crops) : ""}
         ${z.cm ? `<div id="cm-${z.cm}" class="mgcm"></div>` : ""}
         ${auto ? memoBox(z) || `<div class="hint">이 구역에는 작성법 메모가 없습니다.</div>` : ""}
         ${z.info ? `<div class="mginfo" hidden>${z.info}${memoBox(z)}

@@ -46,7 +46,7 @@ impl App {
         let queue = Arc::new(queue::Queue::new(conf.clone(), net.clone(), keys.secrets()));
         let watch = Arc::new(watch::Watch::new(&conf));
         let wiki = Arc::new(wiki::Wiki::new(&conf));
-        Arc::new(App {
+        let app = Arc::new(App {
             conf,
             keys,
             net,
@@ -56,7 +56,9 @@ impl App {
             wiki,
             ai: wiki_ai::Jobs::default(),
             ui: ui::Ui::default(),
-        })
+        });
+        ui::load_boxes(&app); // 웹 [범위] 로 고른 그림 범위
+        app
     }
 
     /// 로그 · 응답에서 가릴 값 — API 키들 + 서버 토큰

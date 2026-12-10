@@ -414,6 +414,7 @@ pub fn climate(
             .map(|k| s(k).unwrap_or_default())
             .collect(); // ⚙ 그림 칸 셋
         let boxes = pic_boxes();
+        c::set_boxes(&boxes); // 풍수해 그림 셋 · 3시간 분포도 칸도 같은 범위로
         let ta = c::TitleArgs {
             title: title.clone(),
             pics: pics.clone(),

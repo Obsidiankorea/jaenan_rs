@@ -78,6 +78,66 @@ fn prefs(app: &App) -> Map<String, Value> {
     crate::store::read_json(&prefs_path(app))
 }
 
+/// 그림 범위(ui_prefs.json `pic_box`)를 보고서 엔진에 — 서버가 켤 때 · 범위를 저장할 때
+pub fn load_boxes(app: &App) {
+    let b: jaenan_reports::climate::Boxes = prefs(app)
+        .get("pic_box")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter_map(|(k, v)| Some((k.clone(), jaenan_ui::pic_box_arg(v)?)))
+        .collect();
+    jaenan_reports::climate::set_boxes(&b);
+}
+/// [범위] 창 견본 자리 — 설정 폴더 pic_ref/<종류>.png
+fn ref_path(app: &App, kind: &str) -> std::path::PathBuf {
+    app.conf
+        .launcher_prefs
+        .with_file_name("pic_ref")
+        .join(format!("{kind}.png"))
+}
+fn save_ref(app: &App, kind: &str, png: &[u8]) {
+    if !jaenan_ui::pic_kind_ok(kind) {
+        return;
+    }
+    let p = ref_path(app, kind);
+    let _ = std::fs::create_dir_all(p.parent().unwrap()).and_then(|_| std::fs::write(&p, png));
+}
+/// 범위 고르기 창 — 견본 그림(자르기 전) data URL + 지금 범위 + 견본 시각(PC `local::slot_preview` 와 같은 꼴)
+fn slot_preview(app: &Arc<App>, kind: &str, tm: &str) -> Value {
+    use base64::Engine;
+    let p = ref_path(app, kind);
+    let png = std::fs::read(&p).ok().or_else(|| {
+        let mut f = job_fetch(app, "ui-pic");
+        let tm12 = jaenan_ui::tm12(tm);
+        let now = chrono::Local::now().naive_local();
+        let mut ctx = jaenan_core::Ctx {
+            tm: tm12.clone(),
+            now,
+            kind: jaenan_core::Kind::Weather,
+            fetch: &mut f,
+        };
+        let t = chrono::NaiveDateTime::parse_from_str(&format!("{tm12:0<12}"), "%Y%m%d%H%M")
+            .unwrap_or(now);
+        let b = jaenan_reports::climate::slot_png(&mut ctx, t, kind)?;
+        save_ref(app, kind, &b);
+        Some(b)
+    });
+    let at = std::fs::metadata(&p)
+        .and_then(|m| m.modified())
+        .ok()
+        .map(|m| {
+            chrono::DateTime::<chrono::Local>::from(m)
+                .format("%m.%d. %H:%M")
+                .to_string()
+        });
+    json!({
+        "img": png.map(|p| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(p))),
+        "box": jaenan_reports::climate::box_of(kind),
+        "at": at,
+    })
+}
+
 fn job_fetch(app: &Arc<App>, name: &str) -> crate::fetch::JobFetch {
     crate::fetch::JobFetch::new(
         app.net.clone(),
@@ -167,9 +227,59 @@ pub async fn call(app: &Arc<App>, name: &str, a: &[Value]) -> Result<Value, Stri
             .await
             .unwrap_or_else(|_| json!({}))
         }
-        // 서식 변경 · 그림 범위는 이 PC 서식 · 설정 — 웹은 서버 서식 그대로
+        // 서식 변경은 이 PC 서식 — 웹은 서버 서식 그대로
         "templates" => json!([]),
-        "slot_preview" => json!({}),
+        // 하천 주요지점별 수위 — 회의 보고서와 같은 지점 · 값(지도 서버 /api/river)
+        "river_now" => {
+            let app2 = app.clone();
+            tokio::task::spawn_blocking(move || {
+                let mut f = job_fetch(&app2, "ui-river");
+                let mut ctx = jaenan_core::Ctx {
+                    tm: jaenan_ui::tm12(""),
+                    now: chrono::Local::now().naive_local(),
+                    kind: jaenan_core::Kind::Weather,
+                    fetch: &mut f,
+                };
+                let url = app2
+                    .net
+                    .has_gn()
+                    .then(|| format!("{}/api/river", app2.net.gn_url));
+                jaenan_ui::river(&mut ctx, url.as_deref())
+            })
+            .await
+            .unwrap_or_else(|_| json!({"ok": false, "err": "수위를 못 받았습니다"}))
+        }
+        // 그림 범위 — 서버 한 벌(ui_prefs.json pic_box). 견본은 마지막에 받은 그림(없으면 한 번 받아 둔다)
+        "slot_preview" | "pic_box" if !jaenan_ui::pic_kind_ok(&s(arg(a, 0))) => {
+            json!({"ok": false, "err": "모르는 그림 종류"})
+        }
+        "slot_preview" => {
+            let (app2, kind, dt) = (app.clone(), s(arg(a, 0)), s(arg(a, 1)));
+            tokio::task::spawn_blocking(move || slot_preview(&app2, &kind, &dt))
+                .await
+                .unwrap_or_else(|_| json!({}))
+        }
+        "pic_box" => {
+            let kind = s(arg(a, 0));
+            let mut p = prefs(app);
+            let mut m = p
+                .get("pic_box")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            match jaenan_ui::pic_box_arg(arg(a, 1)) {
+                Some(b) => m.insert(kind, json!(b)),
+                None => m.remove(&kind),
+            };
+            p.insert("pic_box".into(), Value::Object(m));
+            match crate::store::write_json(&prefs_path(app), &Value::Object(p)) {
+                Ok(_) => {
+                    load_boxes(app);
+                    json!({"ok": true})
+                }
+                Err(e) => json!({"ok": false, "err": e.to_string()}),
+            }
+        }
         "notice_info" => json!({"day": null, "week": null}),
 
         // ── 파일 · 기록 ──
@@ -258,6 +368,9 @@ async fn run_job(app: Arc<App>, jid: u64, key: String, task: String, dt: String,
     ui.emit(json!({"t": "job", "id": jid, "state": "run", "est": 60.0}));
     ui.emit(json!({"t": "log", "id": jid, "text": format!("[서버] {job} 만들기 — 기준 {dt}")}));
     let r = app.queue.make(job, args).await;
+    for (k, p) in jaenan_reports::climate::take_raw() {
+        save_ref(&app, &k, &p); // [범위] 창 견본 — 이번에 받은 그림(자르기 전)
+    }
     if ui.inner.lock().unwrap().stopped.remove(&jid) {
         return; // 멈춘 것 — 서버는 마저 만들어 캐시에 둔다(다시 누르면 바로)
     }
