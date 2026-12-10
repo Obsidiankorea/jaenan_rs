@@ -1,4 +1,7 @@
-//! 산사태 — 산림청 산사태정보시스템 '강우반영 산사태위험도'(sansatai.forest.go.kr) 경남 지도 · 시군별 등급.
+//! 산사태 — 산림청 산사태정보시스템 '강우반영 산사태위험도'(sansatai.forest.go.kr) 남부 지방 지도 · 경남 시군별 등급.
+//!
+//! 그림(상황판단회의 견본처럼, 2026-12-10): 가로로 남부 지방 전체(목포 ~ 대마도) · 범례는 그림 위(왼쪽 아래) ·
+//! 그림 밑 표 = 경남 시군마다 평균 등급(산림 픽셀의 넓이 가중 평균)과 가장 높은 등급의 읍면동(`template/geo/경남읍면동.json`).
 //!
 //! - 지금 분석 판: `getRealTimeMapView.do` → `serviceUrl`(시간마다 `map-real_time_hazard_YYYYMMDDHH`) · `anlssDtm`.
 //!   그림은 그 주소의 `/gis1/` 을 `/gis1/ictout/` 로 바꿔야 받힌다(사이트 JS 가 그렇게 부른다 — 그대로는 404).
@@ -21,8 +24,10 @@ pub const GRADE_RGB: [[u8; 3]; 5] = [
     [0, 0, 255],
 ];
 const Z: u32 = 10;
-/// 경남 둘레(경도 · 위도)
-const BOX: (f64, f64, f64, f64) = (127.55, 34.47, 129.27, 35.95);
+/// 그림 둘레(경도 · 위도) — 남부 지방 가로(목포 ~ 대마도). 경남(127.55~129.27, 34.47~35.95)이 다 들어간다
+const BOX: (f64, f64, f64, f64) = (126.25, 34.35, 130.05, 35.95);
+/// 다 그린 그림 가로(픽셀) — 보고서 본문 폭(165mm)에서 표 글씨가 읽히게
+const OUT_W: u32 = 1800;
 const R: f64 = 20037508.342789244;
 /// 시군 이름 · 고리들(점 = (x, y))
 pub type Rings = Vec<(String, Vec<Vec<(f64, f64)>>)>;
@@ -43,15 +48,62 @@ impl Sigun {
     }
 }
 
+impl Sigun {
+    /// 평균 등급 — 산림 픽셀 넓이 가중(1~5), 산림이 없으면 None
+    pub fn avg(&self) -> Option<f64> {
+        let t = self.total();
+        (t > 0).then(|| {
+            self.n
+                .iter()
+                .enumerate()
+                .map(|(i, &v)| (i + 1) as f64 * v as f64)
+                .sum::<f64>()
+                / t as f64
+        })
+    }
+}
+
+/// 읍면동 하나 — 시군 · 이름 · 픽셀 수(등급 1~5)
+#[derive(Clone, Debug, Default)]
+pub struct Emd {
+    pub sigun: String,
+    pub name: String,
+    pub n: [u64; 5],
+}
+
 pub struct Slide {
     pub png: Vec<u8>,
     /// 산림청 분석 시각 'YYYY-MM-DD HH:MM:SS'
     pub at: String,
     pub sigun: Vec<Sigun>,
+    pub emd: Vec<Emd>,
 }
 
 impl Slide {
     /// 도 전체 픽셀 수(등급 1~5)
+    /// 시군에서 가장 높은 등급의 읍면동 — (이름, 등급). 같은 등급이면 그 등급 넓이 비율이 큰 곳
+    pub fn top_emd(&self, sigun: &str) -> Option<(String, usize)> {
+        let s = Sigun {
+            name: String::new(),
+            n: self
+                .emd
+                .iter()
+                .filter(|e| e.sigun == sigun)
+                .fold([0; 5], |mut a, e| {
+                    (0..5).for_each(|i| a[i] += e.n[i]);
+                    a
+                }),
+        };
+        let g = s.top()?;
+        self.emd
+            .iter()
+            .filter(|e| e.sigun == sigun && e.n[g - 1] > 0)
+            .max_by(|a, b| {
+                let r = |e: &Emd| e.n[g - 1] as f64 / e.n.iter().sum::<u64>().max(1) as f64;
+                r(a).total_cmp(&r(b))
+            })
+            .map(|e| (e.name.clone(), g))
+    }
     pub fn all(&self) -> [u64; 5] {
         let mut a = [0u64; 5];
         for s in &self.sigun {
@@ -129,6 +181,34 @@ fn json(ctx: &mut Ctx, url: &str) -> Option<serde_json::Value> {
     serde_json::from_slice(&ctx.fetch.get(url).ok()?).ok()
 }
 
+/// 읍면동 선(위경도 고리) — template/geo/경남읍면동.json(지도 프로그램 emd.topo.json 을 위경도로). → (시군, 이름, 고리들)
+/// 읍면동 — (시군, 이름, 고리들)
+pub type EmdRings = Vec<(String, String, Vec<Vec<(f64, f64)>>)>;
+pub fn emd_rings(root: &Path) -> EmdRings {
+    let Some(j) = std::fs::read(root.join("template/geo/경남읍면동.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+    else {
+        return vec![];
+    };
+    let pt = |p: &serde_json::Value| Some((p[0].as_f64()?, p[1].as_f64()?));
+    j["emd"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|e| {
+            let rings = e["rings"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|r| r.as_array().into_iter().flatten().filter_map(pt).collect())
+                .collect();
+            let t = |k: &str| e[k].as_str().unwrap_or("").to_string();
+            (t("sigun"), t("name"), rings)
+        })
+        .collect()
+}
+
 /// 시군 선(위경도 고리) — template/geo/경남시군.json
 pub fn sigun_rings(root: &Path) -> Rings {
     let Ok(b) = std::fs::read(root.join("template/geo/경남시군.json")) else {
@@ -168,7 +248,7 @@ pub fn sigun_rings(root: &Path) -> Rings {
 }
 
 /// 고리들 안(짝홀) 픽셀 표시 — 줄마다 가로 구간
-fn fill_mask(mask: &mut [u8], w: usize, h: usize, rings: &[Vec<(f64, f64)>], id: u8) {
+fn fill_mask(mask: &mut [u16], w: usize, h: usize, rings: &[Vec<(f64, f64)>], id: u16) {
     for y in 0..h {
         let yc = y as f64 + 0.5;
         let mut xs = vec![];
@@ -299,30 +379,35 @@ pub fn slide_map(ctx: &mut Ctx, root: &Path) -> Result<Slide, String> {
         ));
     }
 
-    // 시군 칸(마스크) · 픽셀 세기
-    let rings = sigun_rings(root);
-    let px_rings: Rings = rings
-        .iter()
-        .map(|(n, rs)| {
-            (
-                n.clone(),
-                rs.iter()
-                    .map(|r| {
-                        r.iter()
-                            .map(|&(lo, la)| {
-                                let (x, y) = merc_px(lo, la, wpx);
-                                (x - x0, y - y0)
-                            })
-                            .collect()
+    // 시군 · 읍면동 칸(마스크) · 픽셀 세기
+    let to_px = |rs: &Vec<Vec<(f64, f64)>>| -> Vec<Vec<(f64, f64)>> {
+        rs.iter()
+            .map(|r| {
+                r.iter()
+                    .map(|&(lo, la)| {
+                        let (x, y) = merc_px(lo, la, wpx);
+                        (x - x0, y - y0)
                     })
-                    .collect(),
-            )
-        })
+                    .collect()
+            })
+            .collect()
+    };
+    let px_rings: Rings = sigun_rings(root)
+        .iter()
+        .map(|(n, rs)| (n.clone(), to_px(rs)))
+        .collect();
+    let emd_px: EmdRings = emd_rings(root)
+        .iter()
+        .map(|(s, n, rs)| (s.clone(), n.clone(), to_px(rs)))
         .collect();
     let (w, h) = (mw as usize, mh as usize);
-    let mut mask = vec![0u8; w * h];
+    let mut mask = vec![0u16; w * h];
     for (i, (_, rs)) in px_rings.iter().enumerate() {
-        fill_mask(&mut mask, w, h, rs, i as u8 + 1);
+        fill_mask(&mut mask, w, h, rs, i as u16 + 1);
+    }
+    let mut emask = vec![0u16; w * h];
+    for (i, (_, _, rs)) in emd_px.iter().enumerate() {
+        fill_mask(&mut emask, w, h, rs, i as u16 + 1);
     }
     let mut sg: Vec<Sigun> = px_rings
         .iter()
@@ -331,32 +416,36 @@ pub fn slide_map(ctx: &mut Ctx, root: &Path) -> Result<Slide, String> {
             n: [0; 5],
         })
         .collect();
+    let mut em: Vec<Emd> = emd_px
+        .iter()
+        .map(|(s, n, _)| Emd {
+            sigun: s.clone(),
+            name: n.clone(),
+            n: [0; 5],
+        })
+        .collect();
     for (i, p) in hz.pixels().enumerate() {
-        if p.0[3] < 128 {
-            continue;
-        }
-        let id = mask[i];
-        if id == 0 {
+        if p.0[3] < 128 || (mask[i] == 0 && emask[i] == 0) {
             continue;
         }
         if let Some(g) = GRADE_RGB
             .iter()
             .position(|c| (0..3).all(|k| (c[k] as i32 - p.0[k] as i32).abs() <= 24))
         {
-            sg[id as usize - 1].n[g] += 1;
+            if mask[i] > 0 {
+                sg[mask[i] as usize - 1].n[g] += 1;
+            }
+            if emask[i] > 0 {
+                em[emask[i] as usize - 1].n[g] += 1;
+            }
         }
     }
 
-    // 겹치기 — 위험도(경남 밖은 흐리게) · 지명
-    for (i, (b, p)) in base.pixels_mut().zip(hz.pixels()).enumerate() {
-        let a = p.0[3] as f64 / 255.0 * if mask[i] > 0 { 0.85 } else { 0.35 };
+    // 겹치기 — 위험도(남부 지방 전체 · 견본처럼) · 지명
+    for (b, p) in base.pixels_mut().zip(hz.pixels()) {
+        let a = p.0[3] as f64 / 255.0 * 0.82;
         for k in 0..3 {
             b.0[k] = (b.0[k] as f64 * (1.0 - a) + p.0[k] as f64 * a).round() as u8;
-        }
-        if mask[i] == 0 {
-            for c in &mut b.0[..3] {
-                *c = (*c as f64 * 0.72).round() as u8; // 경남 밖은 어둡게
-            }
         }
     }
     tiles(&mut base, ctx, "Hybrid", "png");
@@ -368,17 +457,38 @@ pub fn slide_map(ctx: &mut Ctx, root: &Path) -> Result<Slide, String> {
             }
         }
     }
+    let png = draw(&base, &px_rings, &at, &sg, &em)?;
+    Ok(Slide {
+        png,
+        at,
+        sigun: sg,
+        emd: em,
+    })
+}
 
-    // 지도는 가로 MAP_W 로 줄여(보고서 본문 폭에서 범례 글씨가 읽히게) 오른쪽에 판 — 제목 · 범례 · 시군별 가장 높은 등급
-    const MAP_W: u32 = 900;
-    let k = MAP_W as f64 / mw as f64;
-    let (mw, mh) = (MAP_W, (mh as f64 * k).round() as u32);
-    let base = image::imageops::resize(&base, mw, mh, image::imageops::FilterType::CatmullRom);
-    let pw = 440u32;
-    let mut img = image::RgbImage::from_pixel(mw + pw, mh, image::Rgb([255, 255, 255]));
+/// 등급 색을 흰색 쪽으로 — 표 칸 바탕
+fn tint(c: [u8; 3], k: f64) -> [u8; 3] {
+    c.map(|v| (v as f64 * k + 255.0 * (1.0 - k)).round() as u8)
+}
+
+/// 다 그리기 — 위: 지도(시군 선 · 왼쪽 아래 범례), 아래: 시군 표(평균 등급 · 가장 높은 읍면동)
+fn draw(
+    base: &image::RgbaImage,
+    px_rings: &Rings,
+    at: &str,
+    sg: &[Sigun],
+    em: &[Emd],
+) -> Result<Vec<u8>, String> {
+    let k = OUT_W as f64 / base.width() as f64;
+    let mh = (base.height() as f64 * k).round() as u32;
+    let map = image::imageops::resize(base, OUT_W, mh, image::imageops::FilterType::CatmullRom);
+    let (row_h, max_h, pad) = (46.0, 70.0, 12.0);
+    let table_h = row_h * 2.0 + max_h + pad * 2.0;
+    let mut img =
+        image::RgbImage::from_pixel(OUT_W, mh + table_h as u32, image::Rgb([255, 255, 255]));
     image::imageops::overlay(
         &mut img,
-        &image::DynamicImage::ImageRgba8(base).to_rgb8(),
+        &image::DynamicImage::ImageRgba8(map).to_rgb8(),
         0,
         0,
     );
@@ -386,56 +496,84 @@ pub fn slide_map(ctx: &mut Ctx, root: &Path) -> Result<Slide, String> {
         img,
         font: crate::climate::hangul_font(),
     };
-    for (_, rs) in &px_rings {
+    for (_, rs) in px_rings {
         for r in rs {
             let mut pts: Vec<(f64, f64)> = r.iter().map(|&(x, y)| (x * k, y * k)).collect();
-            pts.push(pts[0]);
-            cv.line(&pts, 1.8, [255, 255, 255], None);
+            if let Some(&f) = pts.first() {
+                pts.push(f);
+            }
+            cv.line(&pts, 1.6, [255, 255, 255], None);
         }
     }
-    let px = mw as f64 + 26.0;
     let ink = [33, 37, 41];
-    let mut y = 24.0;
-    cv.text("강우반영 산사태위험도", px, y, 20.0, ink, 'l', 't');
-    y += 20.0 * PT + 12.0;
+    let gray = [90, 90, 90];
+
+    // 범례 — 그림 위 왼쪽 아래(견본 자리)
+    let at_s = Slide {
+        png: vec![],
+        at: at.to_string(),
+        sigun: vec![],
+        emd: vec![],
+    }
+    .at_short();
+    let (lw, lh) = (560.0, 132.0);
+    let (lx, ly) = (14.0, mh as f64 - lh - 14.0);
+    cv.polygon(
+        &[(lx, ly), (lx + lw, ly), (lx + lw, ly + lh), (lx, ly + lh)],
+        [255, 255, 255],
+        0.9,
+    );
+    cv.rect(lx, ly, lw, lh, None, Some([150, 150, 150]));
     cv.text(
-        &format!(
-            "산림청 · {} 분석",
-            Slide {
-                png: vec![],
-                at: at.clone(),
-                sigun: vec![]
-            }
-            .at_short()
-        ),
-        px,
-        y,
-        13.0,
-        [90, 90, 90],
+        "강우반영 산사태위험도",
+        lx + 16.0,
+        ly + 12.0,
+        12.0,
+        ink,
         'l',
         't',
     );
-    y += 13.0 * PT + 26.0;
-    for g in 0..5 {
-        cv.rect(px, y, 40.0, 26.0, Some(GRADE_RGB[g]), Some([120, 120, 120]));
-        cv.text(
-            &format!(
-                "{}등급  {}",
-                g + 1,
-                ["매우 높음", "높음", "보통", "낮음", "매우 낮음"][g]
-            ),
-            px + 54.0,
-            y + 13.0,
-            14.0,
-            ink,
-            'l',
-            'c',
+    cv.text(
+        &format!("산림청 · {at_s} 분석"),
+        lx + lw - 16.0,
+        ly + 16.0,
+        9.5,
+        gray,
+        'r',
+        't',
+    );
+    let sw = (lw - 32.0) / 5.0;
+    for (g, c) in GRADE_RGB.iter().enumerate() {
+        let x = lx + 16.0 + g as f64 * sw;
+        cv.rect(
+            x,
+            ly + 54.0,
+            sw - 10.0,
+            24.0,
+            Some(*c),
+            Some([120, 120, 120]),
         );
-        y += 38.0;
+        cv.text(
+            &format!("{}등급", g + 1),
+            x + (sw - 10.0) / 2.0,
+            ly + 84.0,
+            9.5,
+            ink,
+            'c',
+            't',
+        );
     }
-    y += 18.0;
-    cv.text("시군별 가장 높은 등급", px, y, 14.0, ink, 'l', 't');
-    y += 14.0 * PT + 14.0;
+    cv.text(
+        "※ 5등급 → 1등급으로 갈수록 위험도 상승",
+        lx + 16.0,
+        ly + lh - 8.0,
+        8.5,
+        gray,
+        'l',
+        'b',
+    );
+
+    // 시군 표 — 구분 | 시군 열여덟
     let order: Vec<&Sigun> = {
         let mut v: Vec<&Sigun> = sg.iter().collect();
         v.sort_by_key(|s| {
@@ -446,28 +584,203 @@ pub fn slide_map(ctx: &mut Ctx, root: &Path) -> Result<Slide, String> {
         });
         v
     };
-    let colw = (pw as f64 - 40.0) / 2.0;
-    for (i, s) in order.iter().enumerate() {
-        let (cx, cy) = (px + (i % 2) as f64 * colw, y + (i / 2) as f64 * 34.0);
-        let (fill, label) = match s.top() {
-            Some(g) => (GRADE_RGB[g - 1], format!("{} {}등급", s.name, g)),
-            None => ([230, 230, 230], format!("{} -", s.name)),
-        };
-        cv.rect(cx, cy, 22.0, 22.0, Some(fill), Some([120, 120, 120]));
-        cv.text(&label, cx + 32.0, cy + 11.0, 13.0, ink, 'l', 'c');
-    }
+    let slide = Slide {
+        png: vec![],
+        at: String::new(),
+        sigun: vec![],
+        emd: em.to_vec(),
+    };
+    let x0 = pad;
+    let head_w = 96.0;
+    let n = order.len().max(1) as f64;
+    let cw = (OUT_W as f64 - pad * 2.0 - head_w) / n;
+    let y0 = mh as f64 + pad;
+    let rows = [(y0, row_h), (y0 + row_h, row_h), (y0 + row_h * 2.0, max_h)];
+    let line = [170, 170, 170];
+    cv.rect(x0, y0, head_w, row_h, Some([236, 239, 243]), Some(line));
     cv.text(
-        "※ 5등급 → 1등급으로 갈수록 위험도 상승",
-        px,
-        mh as f64 - 20.0,
-        11.0,
-        [90, 90, 90],
-        'l',
-        'b',
+        "구분",
+        x0 + head_w / 2.0,
+        y0 + row_h / 2.0,
+        10.5,
+        ink,
+        'c',
+        'c',
     );
+    cv.rect(
+        x0,
+        rows[1].0,
+        head_w,
+        row_h,
+        Some([236, 239, 243]),
+        Some(line),
+    );
+    cv.text(
+        "평균",
+        x0 + head_w / 2.0,
+        rows[1].0 + row_h / 2.0,
+        10.5,
+        ink,
+        'c',
+        'c',
+    );
+    cv.rect(
+        x0,
+        rows[2].0,
+        head_w,
+        max_h,
+        Some([236, 239, 243]),
+        Some(line),
+    );
+    cv.text(
+        "최대",
+        x0 + head_w / 2.0,
+        rows[2].0 + max_h / 2.0,
+        10.5,
+        ink,
+        'c',
+        'c',
+    );
+    for (i, s) in order.iter().enumerate() {
+        let x = x0 + head_w + i as f64 * cw;
+        let cx = x + cw / 2.0;
+        cv.rect(x, rows[0].0, cw, row_h, Some([236, 239, 243]), Some(line));
+        cv.text(&s.name, cx, rows[0].0 + row_h / 2.0, 10.5, ink, 'c', 'c');
+        match s.avg() {
+            Some(a) => {
+                let g = (a.round() as usize).clamp(1, 5);
+                cv.rect(
+                    x,
+                    rows[1].0,
+                    cw,
+                    row_h,
+                    Some(tint(GRADE_RGB[g - 1], 0.28)),
+                    Some(line),
+                );
+                cv.text(
+                    &format!("{a:.1}"),
+                    cx,
+                    rows[1].0 + row_h / 2.0,
+                    10.5,
+                    ink,
+                    'c',
+                    'c',
+                );
+            }
+            None => {
+                cv.rect(x, rows[1].0, cw, row_h, None, Some(line));
+                cv.text("-", cx, rows[1].0 + row_h / 2.0, 10.5, gray, 'c', 'c');
+            }
+        }
+        match slide.top_emd(&s.name) {
+            Some((name, g)) => {
+                let name = if g == 5 {
+                    "전 지역".to_string()
+                } else {
+                    name
+                }; // 모두 5등급이면 고를 곳이 없다
+                cv.rect(
+                    x,
+                    rows[2].0,
+                    cw,
+                    max_h,
+                    Some(tint(GRADE_RGB[g - 1], 0.28)),
+                    Some(line),
+                );
+                // 긴 이름은 칸에 맞게 줄인다
+                let mut pt = 9.5;
+                while pt > 6.5 && cv.text_w(&name, pt * PT) > cw - 8.0 {
+                    pt -= 0.5;
+                }
+                cv.text(&name, cx, rows[2].0 + max_h * 0.34, pt, ink, 'c', 'c');
+                cv.text(
+                    &format!("({g})"),
+                    cx,
+                    rows[2].0 + max_h * 0.72,
+                    9.5,
+                    ink,
+                    'c',
+                    'c',
+                );
+            }
+            None => {
+                cv.rect(x, rows[2].0, cw, max_h, None, Some(line));
+                cv.text("-", cx, rows[2].0 + max_h / 2.0, 10.5, gray, 'c', 'c');
+            }
+        }
+    }
     let mut png = vec![];
     cv.img
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
         .map_err(|e| e.to_string())?;
-    Ok(Slide { png, at, sigun: sg })
+    Ok(png)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn root() -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .to_path_buf()
+    }
+
+    #[test]
+    fn 읍면동_선을_읽고_가장_높은_곳을_고른다() {
+        let e = emd_rings(&root());
+        assert!(
+            e.len() > 300
+                && e.iter()
+                    .all(|(s, n, r)| !s.is_empty() && !n.is_empty() && !r.is_empty())
+        );
+        let sl = Slide {
+            png: vec![],
+            at: String::new(),
+            sigun: vec![],
+            emd: vec![
+                Emd {
+                    sigun: "창원".into(),
+                    name: "가동".into(),
+                    n: [0, 0, 0, 10, 90],
+                },
+                Emd {
+                    sigun: "창원".into(),
+                    name: "나동".into(),
+                    n: [0, 0, 0, 50, 50],
+                },
+                Emd {
+                    sigun: "진주".into(),
+                    name: "다동".into(),
+                    n: [0, 0, 0, 0, 100],
+                },
+            ],
+        };
+        assert_eq!(sl.top_emd("창원"), Some(("나동".into(), 4)));
+        assert_eq!(sl.top_emd("진주"), Some(("다동".into(), 5)));
+        assert_eq!(sl.top_emd("합천"), None);
+        let s = Sigun {
+            name: "x".into(),
+            n: [0, 0, 0, 1, 1],
+        };
+        assert_eq!(s.avg(), Some(4.5));
+    }
+
+    /// 그림 꼴 — 지도 아래 표가 붙는다(받기 없이 빈 바탕으로)
+    #[test]
+    fn 그림_밑에_시군_표() {
+        let base = image::RgbaImage::from_pixel(900, 460, image::Rgba([30, 40, 60, 255]));
+        let sg: Vec<Sigun> = jaenan_core::SIGUN
+            .iter()
+            .map(|n| Sigun {
+                name: n.to_string(),
+                n: [0, 0, 1, 2, 7],
+            })
+            .collect();
+        let png = draw(&base, &vec![], "2026-12-10 22:00:00", &sg, &[]).unwrap();
+        let (w, h) = jaenan_hwp::png_size(&png).unwrap();
+        assert_eq!(w, OUT_W);
+        assert!(h > 920 + 150, "{h}");
+    }
 }

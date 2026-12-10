@@ -581,7 +581,11 @@ impl Canvas {
     pub(crate) fn text_w(&self, s: &str, px: f64) -> f64 {
         use ab_glyph::{Font, ScaleFont};
         let Some(f) = &self.font else { return 0.0 };
-        let sf = f.as_scaled(px as f32);
+        // draw_text 와 같은 크기 — px 는 em(줄 높이 아님)
+        let em = f.units_per_em().unwrap_or(1000.0);
+        let sf = f.as_scaled(ab_glyph::PxScale::from(
+            px as f32 * f.height_unscaled() / em,
+        ));
         s.chars().map(|c| sf.h_advance(sf.glyph_id(c)) as f64).sum()
     }
     /// 글 — ha: 'l' · 'c' · 'r', va: 't' · 'c' · 'b'. 크기는 점(pt)
