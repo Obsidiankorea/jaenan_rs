@@ -17,6 +17,8 @@ use serde_json::{Value, json};
 
 const API: &str =
     "https://api.github.com/repos/Obsidiankorea/jaenan-report-release/releases?per_page=15";
+const DASH_API: &str =
+    "https://api.github.com/repos/Obsidiankorea/jaenan-report-release/releases/tags/dashboard";
 const EVERY: Duration = Duration::from_secs(600);
 
 pub fn dir(config: &Path) -> PathBuf {
@@ -114,15 +116,18 @@ async fn sync(c: &reqwest::Client, rel: &Value, to: &Path, last: &str) -> Result
 
 /// 한 번 — 최신 정식 릴리즈(app) · dashboard 프리릴리즈
 pub async fn mirror_once(c: &reqwest::Client, root: &Path) -> Result<Value> {
-    let body = c
-        .get(API)
-        .header("accept", "application/vnd.github+json")
-        .send()
-        .await?
-        .error_for_status()?
-        .bytes()
-        .await?;
-    let rels: Vec<Value> = serde_json::from_slice(&body)?;
+    let get = |u: &'static str| async move {
+        let b = c
+            .get(u)
+            .header("accept", "application/vnd.github+json")
+            .send()
+            .await?
+            .error_for_status()?
+            .bytes()
+            .await?;
+        anyhow::Ok(serde_json::from_slice::<Value>(&b)?)
+    };
+    let rels: Vec<Value> = serde_json::from_value(get(API).await?)?;
     let app = rels
         .iter()
         .filter(|r| {
@@ -131,10 +136,13 @@ pub async fn mirror_once(c: &reqwest::Client, root: &Path) -> Result<Value> {
         .find(|r| assets(r).contains_key("releases.win.json"))
         .ok_or_else(|| anyhow!("releases.win.json 이 든 정식 릴리즈가 없다"))?;
     let n_app = sync(c, app, &root.join("app"), "releases.win.json").await?;
-    let dash = rels.iter().find(|r| r["tag_name"] == "dashboard");
-    let n_dash = match dash {
-        Some(d) => sync(c, d, &root.join("dashboard"), "gn-dashboard-version.txt").await?,
-        None => 0,
+    // ⚠️ 목록은 만든 날 차례라 오래된 고정 릴리즈 dashboard 가 앞 15개에 안 든다 — 태그로 따로 묻는다(12-10)
+    let n_dash = match get(DASH_API).await {
+        Ok(d) => sync(c, &d, &root.join("dashboard"), "gn-dashboard-version.txt").await?,
+        Err(e) => {
+            tracing::warn!("[release] dashboard 릴리즈를 못 물었다: {e:#}");
+            0
+        }
     };
     let dash_ver = tokio::fs::read_to_string(root.join("dashboard/gn-dashboard-version.txt"))
         .await
