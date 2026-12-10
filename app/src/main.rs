@@ -6,6 +6,7 @@ mod alerts;
 mod api;
 mod bangjae;
 mod daily;
+mod dashlocal;
 mod home;
 mod kma;
 mod local;
@@ -52,6 +53,11 @@ fn main() {
                 .build()?;
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("기상재난관리를 띄우지 못했습니다");
+        .build(tauri::generate_context!())
+        .expect("기상재난관리를 띄우지 못했습니다")
+        .run(|_, e| {
+            if let tauri::RunEvent::Exit = e {
+                dashlocal::stop(); // 이 앱이 띄운 PC 대시보드도 내린다
+            }
+        });
 }

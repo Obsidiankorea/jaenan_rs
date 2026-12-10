@@ -84,11 +84,30 @@ pub async fn call(
         ("opt_emergency", "파일열기") => em_open(app, &s(&arg(0))),
         // ── 대시보드 ──
         ("opt_dashboard", "읽기") => Ok(
-            json!({"kma": "server", "bangjae": false, "server": dash_url(), "state": dash_state()}),
+            json!({"kma": dash_kma(), "bangjae": false, "server": dash_url(), "state": dash_state()}),
         ),
+        // [런처 열기] — 이 PC 에서 대시보드를 띄운다(dashlocal.rs). arg0 = 자료 받는 곳(kma · server), 비면 저장된 것
+        ("opt_dashboard", "런처열기") => {
+            let mode = match s(&arg(0)).as_str() {
+                m @ ("kma" | "server") => m.to_string(),
+                _ => dash_kma(),
+            };
+            let r = crate::dashlocal::open(&mode, &dash_url()).await;
+            crate::dashlocal::idle();
+            r.map(|()| {
+                let _ = app
+                    .opener()
+                    .open_url(crate::dashlocal::url("/map.html"), None::<&str>);
+                dash_state()
+            })
+        }
+        ("opt_dashboard", "런처끄기") => {
+            crate::dashlocal::stop();
+            Ok(dash_state())
+        }
         ("opt_dashboard", "상태") => Ok(dash_state()),
         ("opt_dashboard", "연결확인") => Ok(json!(dash_alive(&s(&arg(0))).await)),
-        ("opt_dashboard", "저장") => dash_save(&s(&arg(2))),
+        ("opt_dashboard", "저장") => dash_save(&s(&arg(0)), &s(&arg(2))),
         ("opt_dashboard", "켜기" | "확인하기") => Ok(dash_on().await),
         ("opt_dashboard", "끄기") => {
             *DASH.lock().unwrap() = DashState::default();
@@ -1472,7 +1491,15 @@ pub(crate) fn dash_url() -> String {
 }
 fn dash_state() -> Value {
     let d = DASH.lock().unwrap().clone();
-    json!({"on": d.on, "dot": d.dot, "text": d.text, "fg": d.fg, "msg": d.msg, "ask": Value::Null, "server": dash_url()})
+    json!({"on": d.on, "dot": d.dot, "text": d.text, "fg": d.fg, "msg": d.msg, "ask": Value::Null, "server": dash_url(),
+           "local": crate::dashlocal::state()})
+}
+/// 런처가 자료를 어디서 받나 — kma(이 PC 가 기상청에서) · server(gisang.day 에서, 기본)
+fn dash_kma() -> String {
+    match home::prefs().get("dash_kma").map(s).as_deref() {
+        Some("kma") => "kma".into(),
+        _ => "server".into(),
+    }
 }
 /// 그 주소에 대시보드가 답하나 — /api/status 가 대시보드 모양(collect 가 있다)이면
 async fn dash_alive(url: &str) -> bool {
@@ -1490,7 +1517,7 @@ async fn dash_alive(url: &str) -> bool {
         _ => false,
     }
 }
-fn dash_save(url: &str) -> Result<Value, String> {
+fn dash_save(kma: &str, url: &str) -> Result<Value, String> {
     let u = url.trim().trim_end_matches('/');
     if !(u.starts_with("http://") || u.starts_with("https://")) {
         return Err("서버 주소는 https://주소 꼴이어야 합니다".into());
@@ -1499,7 +1526,10 @@ fn dash_save(url: &str) -> Result<Value, String> {
     for (k, x) in [
         ("dashboard_mode", json!("server")),
         ("dashboard_server", json!(u)),
-        ("dash_kma", json!("server")),
+        (
+            "dash_kma",
+            json!(if kma == "kma" { "kma" } else { "server" }),
+        ),
         ("dash_bangjae", json!(false)),
     ] {
         ch.insert(k.into(), x);

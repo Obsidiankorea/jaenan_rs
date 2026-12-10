@@ -1,0 +1,323 @@
+//! [런처 열기] — 경남 기상 대시보드(gn-server, 저장소 gngsmap_rs)를 **이 PC 에서** 띄운다(윈도 · 맥).
+//!
+//! - 프로그램: 처음 누를 때 공개 배포 저장소의 고정 릴리즈 `dashboard` 에서 이 운영체제 묶음을 받아
+//!   앱 폴더 `dashboard/gn-dashboard/` 에 풀어 둔다. 누를 때마다 `gn-dashboard-version.txt` 와 견주어 새 판이면 다시 받는다
+//!   (못 물어보면 있는 것으로 띄운다).
+//! - 자료 받는 곳(대시보드 판 '자료를 어디서 받을까요'):
+//!   - `kma` 자체 API — 이 PC 가 기상청 API허브에서 직접 수집(키 = 이 PC 공용 키 파일, `GN_KEYS_FILE` 로 넘김 — 앱은 값을 읽어 넘기지 않는다).
+//!     DB · 수집 자료는 `dashboard/state/`.
+//!   - `server` gisang.day — 수집 없이 서버가 받아 둔 것을 서버 읽기 열쇠(`GN_SERVER_KEY`)로 받아 보여 준다(gn-server `GN_ORIGIN`, 보기만).
+//! - 늘 127.0.0.1 에만 연다(이 PC 에서만). 앱을 닫으면 이 앱이 띄운 대시보드도 내린다(`stop`).
+//! - 기록: `dashboard/dashboard.log`(대시보드가 낸 글 — 키 값은 대시보드가 찍지 않는다).
+
+use std::{
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::Mutex,
+    time::Duration,
+};
+
+use serde_json::{Value, json};
+
+use crate::home;
+
+const BASE: &str =
+    "https://github.com/Obsidiankorea/jaenan-report-release/releases/download/dashboard";
+pub const PORT: u16 = 8012;
+
+struct Run {
+    child: Child,
+    mode: String,
+    /// 스방도 모으나(행망 PC 에서 띄웠을 때)
+    bj: bool,
+}
+static RUN: Mutex<Option<Run>> = Mutex::new(None);
+static BUSY: Mutex<String> = Mutex::new(String::new());
+
+/// 이 PC 묶음 이름 — 없으면 아직 안 되는 운영체제
+fn asset() -> Option<&'static str> {
+    if cfg!(all(windows, target_arch = "x86_64")) {
+        Some("windows-x64")
+    } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        Some("macos-arm64")
+    } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+        Some("macos-x64")
+    } else {
+        None
+    }
+}
+fn dir() -> PathBuf {
+    home::root().join("dashboard")
+}
+fn prog_dir() -> PathBuf {
+    dir().join("gn-dashboard")
+}
+fn exe() -> PathBuf {
+    prog_dir().join(if cfg!(windows) {
+        "gn-server.exe"
+    } else {
+        "gn-server"
+    })
+}
+fn local_version() -> Option<String> {
+    std::fs::read_to_string(prog_dir().join("VERSION"))
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+pub fn url(path: &str) -> String {
+    format!("http://127.0.0.1:{PORT}{path}")
+}
+fn busy(s: &str) {
+    *BUSY.lock().unwrap() = s.into();
+}
+
+/// 묶음 받기 · 풀기 — 새 판이 없으면 그대로. 못 물어봐도 있는 것이 있으면 그것으로
+async fn ensure() -> Result<(), String> {
+    let name = asset().ok_or("이 운영체제용 대시보드는 아직 없습니다(윈도 64비트 · 맥만)")?;
+    let have = local_version().filter(|_| exe().is_file());
+    busy("새 판 확인 중…");
+    let latest = match crate::server::client(15)
+        .get(format!("{BASE}/gn-dashboard-version.txt"))
+        .send()
+        .await
+    {
+        Ok(r) if r.status().is_success() => r.text().await.ok().map(|t| t.trim().to_string()),
+        _ => None,
+    };
+    match (&have, &latest) {
+        (Some(h), Some(l)) if h == l => return Ok(()),
+        (Some(_), None) => return Ok(()), // 못 물어봄 — 있는 것으로
+        (None, None) => {
+            return Err(
+                "대시보드 묶음을 받을 수 없습니다 — 인터넷 · 배포 저장소(github.com)를 확인하세요"
+                    .into(),
+            );
+        }
+        _ => {}
+    }
+    busy("대시보드 내려받는 중…");
+    let r = crate::server::client(600)
+        .get(format!("{BASE}/gn-dashboard-{name}.zip"))
+        .send()
+        .await
+        .map_err(|e| format!("내려받지 못했습니다 — {e}"))?;
+    if !r.status().is_success() {
+        return Err(format!(
+            "내려받지 못했습니다 — HTTP {}",
+            r.status().as_u16()
+        ));
+    }
+    let b = r
+        .bytes()
+        .await
+        .map_err(|e| format!("내려받다 끊겼습니다 — {e}"))?;
+    busy("푸는 중…");
+    stop(); // 돌던 옛 판을 내리고 바꿔 끼운다
+    let d = dir();
+    tauri::async_runtime::spawn_blocking(move || unpack(&b, &d))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// zip → dashboard/gn-dashboard(옛 것은 지우고). 묶음 밖으로 나가는 이름은 건너뛴다(enclosed_name)
+fn unpack(b: &[u8], d: &Path) -> Result<(), String> {
+    let tmp = d.join("gn-dashboard.new");
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(b))
+        .map_err(|e| format!("묶음이 깨졌습니다 — {e}"))?;
+    for i in 0..z.len() {
+        let mut f = z.by_index(i).map_err(|e| e.to_string())?;
+        let Some(rel) = f.enclosed_name() else {
+            continue;
+        };
+        // 묶음 안 첫 폴더(gn-dashboard/)는 떼고 tmp 에
+        let rel: PathBuf = rel.components().skip(1).collect();
+        if rel.as_os_str().is_empty() {
+            continue;
+        }
+        let p = tmp.join(&rel);
+        if f.is_dir() {
+            std::fs::create_dir_all(&p).map_err(|e| e.to_string())?;
+            continue;
+        }
+        if let Some(parent) = p.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let mut out = std::fs::File::create(&p).map_err(|e| e.to_string())?;
+        std::io::copy(&mut f, &mut out).map_err(|e| e.to_string())?;
+        #[cfg(unix)]
+        if let Some(m) = f.unix_mode() {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&p, std::fs::Permissions::from_mode(m & 0o755));
+        }
+    }
+    let dst = d.join("gn-dashboard");
+    let _ = std::fs::remove_dir_all(&dst);
+    std::fs::rename(&tmp, &dst).map_err(|e| format!("바꿔 끼우지 못했습니다 — {e}"))?;
+    Ok(())
+}
+
+/// 돌고 있나(끝났으면 치운다)
+fn alive() -> Option<String> {
+    let mut g = RUN.lock().unwrap();
+    let r = g.as_mut()?;
+    match r.child.try_wait() {
+        Ok(None) => Some(r.mode.clone()),
+        _ => {
+            *g = None;
+            None
+        }
+    }
+}
+
+pub fn stop() {
+    if let Some(mut r) = RUN.lock().unwrap().take() {
+        let _ = r.child.kill();
+        let _ = r.child.wait();
+    }
+}
+
+/// 띄우기 — mode "kma"(자체 API) · "server"(gisang.day). 떠서 답하면 브라우저로 지도를 연다
+pub async fn open(mode: &str, server: &str) -> Result<(), String> {
+    if alive().as_deref() == Some(mode) && answers().await {
+        return Ok(());
+    }
+    ensure().await?;
+    stop();
+    let mut c = Command::new(exe());
+    let d = dir();
+    let state = d.join("state");
+    std::fs::create_dir_all(&state).map_err(|e| e.to_string())?;
+    c.current_dir(prog_dir())
+        .env("GN_BIND", format!("127.0.0.1:{PORT}"))
+        .env("GN_STATIC", prog_dir().join("static"))
+        .env("GN_LAW_WATCH", prog_dir().join("law_watch.json"))
+        .env("NO_COLOR", "1")
+        .env("RUST_LOG", "info");
+    // 행망 PC(스방 서버에 닿음)면 스방도 이 PC 대시보드가 모은다 — 어느 받는 곳이든(gisang.day 모드에서는 스방 경로만 이 PC 자료로)
+    let bj = tauri::async_runtime::spawn_blocking(|| {
+        crate::bangjae::reachable().then(crate::bangjae::credentials)
+    })
+    .await
+    .ok()
+    .flatten();
+    let bj_on = bj.is_some();
+    if let Some(cred) = bj {
+        c.env("GN_BANGJAE", "1")
+            .env("GN_BANGJAE_URL", crate::bangjae::base())
+            .env("GN_STATE", &state);
+        if let Some((id, pw)) = cred {
+            c.env("GN_BANGJAE_ID", id).env("GN_BANGJAE_PW", pw); // 계정 없이도 부른다(내부망은 로그인 없이 오는 자리가 있다)
+        }
+    }
+    match mode {
+        "server" => {
+            let key = home::key("GN_SERVER_KEY");
+            if key.is_empty() {
+                return Err(
+                    "서버 읽기 열쇠(GN_SERVER_KEY)가 없습니다 — 설정 › API 키에 넣으세요".into(),
+                );
+            }
+            c.env("GN_ORIGIN", server.trim().trim_end_matches('/'))
+                .env("GN_ORIGIN_KEY", key);
+        }
+        _ => {
+            if home::key("ORG_API_KEY").is_empty() {
+                return Err(
+                    "기상청 API허브 키(ORG_API_KEY)가 없습니다 — 설정 › API 키에 넣으세요".into(),
+                );
+            }
+            let kma = "https://apihub-pub.kma.go.kr";
+            c.env("GN_STATE", &state)
+                .env("GN_KEYS_FILE", home::key_file())
+                .env("GN_UPSTREAM", "http://127.0.0.1:9")
+                .env("GN_NO_PYTHON", "1")
+                .env("GN_WRITE", "1")
+                .env("GN_COLLECT_ALL", "1")
+                .env("GN_COLLECT_LIVE", "1")
+                .env("GN_COLLECT_KMA_BASE", kma)
+                .env("GN_COLLECT_NURI_BASE", "https://www.weather.go.kr")
+                .env("GN_KMA_PASS", "1")
+                .env("GN_KMA_PASS_LIVE", "1")
+                .env("GN_KMA_PASS_URL", kma);
+            // 키가 있는 것만 더 켠다(없으면 그 레이어는 비어 있다)
+            if !home::key("HRFCO_KEY").is_empty() {
+                c.env("GN_RIVER", "1")
+                    .env("GN_RIVER_LIVE", "1")
+                    .env("GN_RIVER_URL", "https://api.hrfco.go.kr")
+                    .env("GN_RIVER_CUTOVER", "1");
+            }
+            if !home::key("DATA_GO_KR_KEY").is_empty() {
+                c.env("GN_TIDE", "1").env("GN_TIDE_LIVE", "1").env(
+                    "GN_TIDE_URL",
+                    "https://apis.data.go.kr/1192136/surveyTideLevel/GetSurveyTideLevelApiService",
+                );
+            }
+            if !home::key("VWORLD_KEY").is_empty() {
+                c.env("GN_VWORLD_TILE_LIVE", "1")
+                    .env("GN_VWORLD_TILE_URL", "https://api.vworld.kr/req/wmts/1.0.0");
+            }
+        }
+    }
+    let log = std::fs::File::create(d.join("dashboard.log")).map_err(|e| e.to_string())?;
+    let log2 = log.try_clone().map_err(|e| e.to_string())?;
+    c.stdin(Stdio::null()).stdout(log).stderr(log2);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000); // 검은 창 없이
+    }
+    busy("띄우는 중…");
+    let child = c
+        .spawn()
+        .map_err(|e| format!("대시보드를 띄우지 못했습니다 — {e}"))?;
+    *RUN.lock().unwrap() = Some(Run {
+        child,
+        mode: mode.into(),
+        bj: bj_on,
+    });
+    for _ in 0..60 {
+        if answers().await {
+            return Ok(());
+        }
+        if alive().is_none() {
+            return Err(format!(
+                "대시보드가 바로 꺼졌습니다 — 기록: {}",
+                d.join("dashboard.log").display()
+            ));
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    Err("대시보드가 30초 안에 답하지 않습니다 — 잠시 뒤 다시 누르세요".into())
+}
+
+/// 그 포트에서 HTTP 가 답하나(어떤 답이든)
+async fn answers() -> bool {
+    crate::server::client(3)
+        .get(url("/healthz"))
+        .send()
+        .await
+        .is_ok()
+}
+
+/// 판에 보일 상태
+pub fn state() -> Value {
+    let mode = alive();
+    let b = BUSY.lock().unwrap().clone();
+    json!({
+        "on": mode.is_some(),
+        "mode": mode,
+        "busy": b,
+        "url": url("/map.html"),
+        "version": local_version(),
+        "os": asset(),
+        "bangjae": RUN.lock().unwrap().as_ref().is_some_and(|r| r.bj),
+    })
+}
+
+/// 진행 글 지우기(끝났을 때)
+pub fn idle() {
+    busy("");
+}
