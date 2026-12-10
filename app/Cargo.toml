@@ -18,7 +18,8 @@ jaenan-core = { path = "../core" }
 jaenan-reports = { path = "../reports" }
 jaenan-hwp = { path = "../hwp" }
 jaenan-ui = { path = "../ui" }
-velopack = "=1.2.161" # 설치판 업데이트 — 파이썬 판(velopack 1.2.161) · vpk 와 같은 판
+# 설치판 업데이트 — 파이썬 판(velopack 1.2.161) · vpk 와 같은 판. public-utils = 받는 곳(UpdateSource)을 앱 HTTP 로 갈아 끼우려고(bundle::Manifest)
+velopack = { version = "=1.2.161", features = ["public-utils"] }
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"

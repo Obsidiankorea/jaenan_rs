@@ -134,6 +134,78 @@ pub fn startup() {
 
 static READY: Mutex<Option<(velopack::UpdateManager, velopack::UpdateInfo)>> = Mutex::new(None);
 
+/// Velopack 받기를 앱의 HTTP(server::client — native-tls · system-proxy)로.
+/// ⚠️ Velopack 자체 받기(ureq · rustls 자체 인증서 목록)는 행망 보안 장비가 다시 서명한 인증서를 못 믿는다 —
+///    NAS 는 'invalid peer certificate: UnknownIssuer', GitHub 은 'unexpected end of file'(12-10 행망 PC). 그래서 받기만 갈아 끼운다.
+/// `base` 아래 `releases.<채널>.json`(목록)과 그 안의 파일 이름 — NAS 거울 · GitHub 최신 정식 릴리즈(latest/download) 둘 다 이 꼴
+#[derive(Clone)]
+struct OsHttp {
+    base: String,
+}
+
+fn vp_err(e: impl std::fmt::Display) -> velopack::Error {
+    velopack::Error::Other(e.to_string())
+}
+
+impl velopack::sources::UpdateSource for OsHttp {
+    fn get_release_feed(
+        &self,
+        channel: &str,
+        _app: &velopack::bundle::Manifest,
+        _staged: &str,
+    ) -> Result<velopack::VelopackAssetFeed, velopack::Error> {
+        let url = format!("{}/releases.{channel}.json", self.base);
+        let b = tauri::async_runtime::block_on(async {
+            let r = crate::server::client(60)
+                .get(&url)
+                .send()
+                .await
+                .map_err(vp_err)?;
+            if !r.status().is_success() {
+                return Err(vp_err(format!("HTTP {} — {url}", r.status().as_u16())));
+            }
+            r.bytes().await.map_err(vp_err)
+        })?;
+        Ok(serde_json::from_slice(&b)?)
+    }
+
+    fn download_release_entry(
+        &self,
+        asset: &velopack::VelopackAsset,
+        local_file: &std::path::Path,
+        progress: Option<std::sync::mpsc::Sender<i16>>,
+    ) -> Result<(), velopack::Error> {
+        use std::io::Write;
+        let url = format!("{}/{}", self.base, asset.FileName);
+        tauri::async_runtime::block_on(async {
+            let mut r = crate::server::client(3600)
+                .get(&url)
+                .send()
+                .await
+                .map_err(vp_err)?;
+            if !r.status().is_success() {
+                return Err(vp_err(format!("HTTP {} — {url}", r.status().as_u16())));
+            }
+            let total = r.content_length().unwrap_or(asset.Size).max(1);
+            let mut f = std::fs::File::create(local_file)?;
+            let (mut got, mut last) = (0u64, -1i16);
+            while let Some(c) = r.chunk().await.map_err(vp_err)? {
+                f.write_all(&c)?;
+                got += c.len() as u64;
+                let pct = (got * 100 / total).min(100) as i16;
+                if pct != last {
+                    last = pct;
+                    if let Some(p) = &progress {
+                        let _ = p.send(pct);
+                    }
+                }
+            }
+            f.flush()?;
+            Ok(())
+        })
+    }
+}
+
 /// 받는 곳 하나로 — 시험 폴더(GISANG_UPDATE_SOURCE)가 있으면 그것만.
 /// NAS = 보고서 서버 배포 거울 `/release/app/`(Velopack HttpSource 꼴), GitHub = 공개 배포 저장소(relsrc.rs)
 fn manager(src: crate::relsrc::Src) -> Result<velopack::UpdateManager, String> {
@@ -147,12 +219,17 @@ fn manager(src: crate::relsrc::Src) -> Result<velopack::UpdateManager, String> {
         }
         None => match src {
             Src::Nas => velopack::UpdateManager::new(
-                velopack::sources::HttpSource::new(format!("{}/app", crate::relsrc::nas_base())),
+                OsHttp {
+                    base: format!("{}/app", crate::relsrc::nas_base()),
+                },
                 None,
                 None,
             ),
+            // 최신 정식 릴리즈(프리릴리즈 dashboard 는 빠진다) — GitHub API 를 거치지 않고 파일 주소로
             Src::Github => velopack::UpdateManager::new(
-                velopack::sources::GithubSource::new(RELEASE_REPO, None, false),
+                OsHttp {
+                    base: format!("{RELEASE_REPO}/releases/latest/download"),
+                },
                 None,
                 None,
             ),
