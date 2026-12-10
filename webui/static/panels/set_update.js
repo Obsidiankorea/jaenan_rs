@@ -19,14 +19,26 @@ PANELS.set_update = {
       const 멈춤 = ins.held ? `<div class="hint" style="color:var(--warn)">이 판은 켤 때 새 판을 스스로 받지 않습니다(파이썬 판 되돌림 — 앱 폴더 update_hold.txt). [지금 확인]을 누르면 받습니다 — 그 새 판이 Rust 판이면 Rust 판으로 돌아갑니다.</div>` : "";
       el.innerHTML = K.card("업데이트", "설치판", `<div class="hint">켤 때마다 새 판을 확인해 받아 둡니다 — 다음에 켤 때 바뀝니다. 설정 · 기록은 그대로 넘어갑니다.</div>${멈춤}
           <div style="font-family:var(--mono);font-size:12.5px">지금 판  ${esc(ins.here || "?")}</div>
-          <div class="row2"><button class="btn" id="v-chk">지금 확인</button><button class="btn pri" id="v-go" hidden>다시 켜서 바꾸기</button><span class="msg" id="v-msg"></span></div>`);
+          <div class="row2"><button class="btn" id="v-chk">지금 확인</button><button class="btn pri" id="v-go" hidden>다시 켜서 바꾸기</button><span class="msg" id="v-msg"></span></div>`)
+        + K.card("받는 곳", "", `<div class="hint">앱 업데이트와 대시보드 [런처 열기] 묶음을 어디서 먼저 받을지 — 먼저 고른 곳이 안 되면 다른 곳에서 받습니다. 행망에서 github.com 이 막히면 NAS 를 쓰세요.</div>
+          <div class="seg" id="v-src" style="display:grid"><span data-v="nas" tabindex="0">NAS 먼저 (기본)<br><small class="hint" id="v-nas"></small></span><span data-v="github" tabindex="0">GitHub 먼저<br><small class="hint">공개 배포 저장소(github.com)</small></span></div>
+          <span class="msg" id="v-srcm"></span>`);
       const q = s => el.querySelector(s);
+      const src = await call("출처읽기").catch(() => ({ v: "nas" }));
+      q("#v-nas").textContent = `${src.nas || "기상 서버"} — 기상 서버가 GitHub 릴리즈를 받아 둔 것`;
+      const drawSrc = v => q("#v-src").querySelectorAll("[data-v]").forEach(x => x.classList.toggle("on", x.dataset.v === v));
+      drawSrc(src.v);
+      q("#v-src").querySelectorAll("[data-v]").forEach(x => x.onclick = async () => {
+        try { const r = await call("출처", x.dataset.v); drawSrc(r.v); K.msg(q("#v-srcm"), true, r.v === "nas" ? "NAS 먼저 받습니다" : "GitHub 먼저 받습니다"); }
+        catch (e) { K.msg(q("#v-srcm"), false, `저장 실패 — ${e.message}`); }
+      });
       q("#v-chk").onclick = () => K.busy(q("#v-chk"), async () => {
         K.msg(q("#v-msg"), null, "확인하는 중… (새 판이 있으면 받기까지 몇 분)");
         const r = await call("새판확인").catch(e => ({ state: "error", err: e.message }));
-        if (r.state === "ready") { K.msg(q("#v-msg"), true, `새 판 ${r.ver} 를 받아 두었습니다`); q("#v-go").hidden = false; }
-        else if (r.state === "none") K.msg(q("#v-msg"), true, "최신입니다");
-        else K.msg(q("#v-msg"), false, `확인 실패 — ${String(r.err || r.state).slice(0, 120)} (모르는 것이지 최신이 아닙니다)`);
+        const from = r.src ? ` (${r.src}에서)` : "";
+        if (r.state === "ready") { K.msg(q("#v-msg"), true, `새 판 ${r.ver} 를 받아 두었습니다${from}`); q("#v-go").hidden = false; }
+        else if (r.state === "none") K.msg(q("#v-msg"), true, `최신입니다${from}`);
+        else K.msg(q("#v-msg"), false, `확인 실패 — ${String(r.err || r.state).slice(0, 260)} (모르는 것이지 최신이 아닙니다)`);
       });
       q("#v-go").onclick = () => { if (K.ask("새 판으로 바꾸고 다시 켭니다. 만드는 중인 보고서가 있으면 끊깁니다.\n\n계속할까요?")) { K.msg(q("#v-msg"), null, "다시 켜는 중…"); call("다시켜기"); } };
       return;

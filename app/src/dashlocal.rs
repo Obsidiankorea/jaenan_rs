@@ -1,6 +1,6 @@
 //! [런처 열기] — 경남 기상 대시보드(gn-server, 저장소 gngsmap_rs)를 **이 PC 에서** 띄운다(윈도 · 맥).
 //!
-//! - 프로그램: 처음 누를 때 공개 배포 저장소의 고정 릴리즈 `dashboard` 에서 이 운영체제 묶음을 받아
+//! - 프로그램: 처음 누를 때 NAS(보고서 서버 배포 거울, 기본) 또는 공개 배포 저장소의 고정 릴리즈 `dashboard` 에서 이 운영체제 묶음을 받아
 //!   앱 폴더 `dashboard/gn-dashboard/` 에 풀어 둔다. 누를 때마다 `gn-dashboard-version.txt` 와 견주어 새 판이면 다시 받는다
 //!   (못 물어보면 있는 것으로 띄운다).
 //! - 자료 받는 곳(대시보드 판 '자료를 어디서 받을까요'):
@@ -21,8 +21,7 @@ use serde_json::{Value, json};
 
 use crate::home;
 
-const BASE: &str =
-    "https://github.com/Obsidiankorea/jaenan-report-release/releases/download/dashboard";
+// 받는 곳은 relsrc.rs — NAS(보고서 서버 배포 거울, 기본) 먼저, 안 되면 GitHub 고정 릴리즈 `dashboard`
 pub const PORT: u16 = 8012;
 
 struct Run {
@@ -75,41 +74,65 @@ async fn ensure() -> Result<(), String> {
     let name = asset().ok_or("이 운영체제용 대시보드는 아직 없습니다(윈도 64비트 · 맥만)")?;
     let have = local_version().filter(|_| exe().is_file());
     busy("새 판 확인 중…");
-    let latest = match crate::server::client(15)
-        .get(format!("{BASE}/gn-dashboard-version.txt"))
-        .send()
-        .await
-    {
-        Ok(r) if r.status().is_success() => r.text().await.ok().map(|t| t.trim().to_string()),
-        _ => None,
-    };
+    // 고른 곳(기본 NAS) 먼저 판 번호를 묻고, 못 물으면 다른 곳 — 행망에서 github.com 이 막힐 때가 있다
+    let mut latest = None;
+    let mut order = crate::relsrc::order().to_vec();
+    for (i, src) in order.clone().into_iter().enumerate() {
+        if let Ok(r) = crate::server::client(15)
+            .get(format!("{}/gn-dashboard-version.txt", src.dash_base()))
+            .send()
+            .await
+            && r.status().is_success()
+            && let Some(t) = r
+                .text()
+                .await
+                .ok()
+                .map(|t| t.trim().to_string())
+                .filter(|t| !t.is_empty())
+        {
+            latest = Some(t);
+            order.rotate_left(i); // 답한 곳부터 받는다
+            break;
+        }
+    }
     match (&have, &latest) {
         (Some(h), Some(l)) if h == l => return Ok(()),
         (Some(_), None) => return Ok(()), // 못 물어봄 — 있는 것으로
         (None, None) => {
             return Err(
-                "대시보드 묶음을 받을 수 없습니다 — 인터넷 · 배포 저장소(github.com)를 확인하세요"
-                    .into(),
+                "대시보드 묶음을 받을 수 없습니다 — NAS(기상 서버 주소) · github.com 둘 다 닿지 않습니다".into(),
             );
         }
         _ => {}
     }
     busy("대시보드 내려받는 중…");
-    let r = crate::server::client(600)
-        .get(format!("{BASE}/gn-dashboard-{name}.zip"))
-        .send()
-        .await
-        .map_err(|e| format!("내려받지 못했습니다 — {e}"))?;
-    if !r.status().is_success() {
-        return Err(format!(
-            "내려받지 못했습니다 — HTTP {}",
-            r.status().as_u16()
-        ));
+    let mut errs = vec![];
+    let mut got = None;
+    for src in order {
+        let r = match crate::server::client(600)
+            .get(format!("{}/gn-dashboard-{name}.zip", src.dash_base()))
+            .send()
+            .await
+        {
+            Ok(r) if r.status().is_success() => r,
+            Ok(r) => {
+                errs.push(format!("{} HTTP {}", src.label(), r.status().as_u16()));
+                continue;
+            }
+            Err(e) => {
+                errs.push(format!("{} {e}", src.label()));
+                continue;
+            }
+        };
+        match r.bytes().await {
+            Ok(b) => {
+                got = Some(b);
+                break;
+            }
+            Err(e) => errs.push(format!("{} 받다 끊김 {e}", src.label())),
+        }
     }
-    let b = r
-        .bytes()
-        .await
-        .map_err(|e| format!("내려받다 끊겼습니다 — {e}"))?;
+    let b = got.ok_or_else(|| format!("내려받지 못했습니다 — {}", errs.join(" · ")))?;
     busy("푸는 중…");
     stop(); // 돌던 옛 판을 내리고 바꿔 끼운다
     let d = dir();

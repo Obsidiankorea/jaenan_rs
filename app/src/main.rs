@@ -13,6 +13,7 @@ mod local;
 mod notice;
 mod panels;
 mod panels2;
+mod relsrc;
 mod sample;
 mod server;
 mod tpl;

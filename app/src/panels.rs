@@ -72,6 +72,22 @@ pub async fn call(app: &tauri::AppHandle, ns: &str, f: &str, a: &[Value]) -> Res
         .await
         .unwrap_or_else(|_| json!({"state": "error"}))),
         ("set_update", "다시켜기") => Ok(json!(crate::update::apply())),
+        // 받는 곳 — NAS(보고서 서버 배포 거울, 기본) · GitHub. 앱 업데이트와 [런처 열기] 대시보드 묶음이 같이 따른다(relsrc.rs)
+        ("set_update", "출처읽기") => Ok(json!({
+            "v": crate::relsrc::pref(),
+            "nas": crate::relsrc::nas_base(),
+        })),
+        ("set_update", "출처") => {
+            let v = if s(&arg(0)) == "github" {
+                "github"
+            } else {
+                "nas"
+            };
+            let mut ch = Map::new();
+            ch.insert("update_source".into(), json!(v));
+            save(ch)?;
+            Ok(json!({"v": v}))
+        }
         ("opt_weather", "읽기") => {
             let p = prefs();
             Ok(json!({"v": pick(&p, KEYS_WEATHER), "wait1700": part_on(&p, "weather", "wait1700")}))

@@ -55,6 +55,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/ui/ev", get(ui_ev))
         .route("/api/ui/{name}", any(ui_call))
         .route("/ui/{*path}", get(webui))
+        .route("/release/{*path}", get(release_file))
         .fallback(|| async {
             send(
                 StatusCode::NOT_FOUND,
@@ -1802,5 +1803,22 @@ mod serve_tests {
             get(&format!("{base}/api/kma/etc/passwd"), true).await.0,
             400
         );
+    }
+}
+
+/// 배포 거울(src/release.rs) — 공개 배포 저장소와 같은 파일이라 열쇠 없이. 행망 PC 의 업데이트 · [런처 열기]가 먼저 부른다
+async fn release_file(State(app): S, Path(p): Path<String>) -> Response {
+    if !crate::release::safe_rel(&p) {
+        return send(
+            StatusCode::NOT_FOUND,
+            json!({"ok": false, "error": "없는 주소"}),
+        );
+    }
+    match tokio::fs::read(crate::release::dir(&app.conf.config).join(&p)).await {
+        Ok(b) => bytes(StatusCode::OK, crate::release::ctype(&p), b),
+        Err(_) => send(
+            StatusCode::NOT_FOUND,
+            json!({"ok": false, "error": "아직 받아 두지 않은 파일"}),
+        ),
     }
 }

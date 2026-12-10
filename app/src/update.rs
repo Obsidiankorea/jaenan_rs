@@ -6,7 +6,7 @@
 //!
 //! 넘겨받는 것 = 설치파일에 **없던** 파일(설정 · 로그 · 견본 그림 … 앱이 만든 것 전부, `shipped.txt` 로 가른다) + KEEP(이 PC 판이 이긴다).
 //! 파이썬 판 → Rust 판으로 바뀔 때도 같다 — 파이썬 판이 맡기고(appupdate.업데이트전), 이 판이 켜지며 되가져온다.
-//! 출처는 공개 배포 저장소 GitHub 릴리즈. 시험은 환경변수 GISANG_UPDATE_SOURCE(폴더)로 바꾼다.
+//! 출처는 NAS(보고서 서버 배포 거울, 기본) → 안 되면 공개 배포 저장소 GitHub 릴리즈(relsrc.rs). 시험은 환경변수 GISANG_UPDATE_SOURCE(폴더)로 바꾼다.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -134,7 +134,10 @@ pub fn startup() {
 
 static READY: Mutex<Option<(velopack::UpdateManager, velopack::UpdateInfo)>> = Mutex::new(None);
 
-fn manager() -> Result<velopack::UpdateManager, String> {
+/// 받는 곳 하나로 — 시험 폴더(GISANG_UPDATE_SOURCE)가 있으면 그것만.
+/// NAS = 보고서 서버 배포 거울 `/release/app/`(Velopack HttpSource 꼴), GitHub = 공개 배포 저장소(relsrc.rs)
+fn manager(src: crate::relsrc::Src) -> Result<velopack::UpdateManager, String> {
+    use crate::relsrc::Src;
     let r = match std::env::var("GISANG_UPDATE_SOURCE")
         .ok()
         .filter(|s| !s.trim().is_empty())
@@ -142,11 +145,18 @@ fn manager() -> Result<velopack::UpdateManager, String> {
         Some(dir) => {
             velopack::UpdateManager::new(velopack::sources::FileSource::new(dir.trim()), None, None)
         }
-        None => velopack::UpdateManager::new(
-            velopack::sources::GithubSource::new(RELEASE_REPO, None, false),
-            None,
-            None,
-        ),
+        None => match src {
+            Src::Nas => velopack::UpdateManager::new(
+                velopack::sources::HttpSource::new(format!("{}/app", crate::relsrc::nas_base())),
+                None,
+                None,
+            ),
+            Src::Github => velopack::UpdateManager::new(
+                velopack::sources::GithubSource::new(RELEASE_REPO, None, false),
+                None,
+                None,
+            ),
+        },
     };
     r.map_err(|e| e.to_string())
 }
@@ -154,31 +164,47 @@ fn manager() -> Result<velopack::UpdateManager, String> {
 /// 지금 판(설치판이면 Velopack 판 번호)
 pub fn current_version() -> Option<String> {
     installed()
-        .then(|| manager().ok().map(|m| m.get_current_version_as_string()))
+        .then(|| {
+            manager(crate::relsrc::Src::Nas)
+                .ok()
+                .map(|m| m.get_current_version_as_string())
+        })
         .flatten()
 }
 
-/// → {state: none | ready | not-installed | error, ver, here, err}. 새 판이 있으면 받아 둔다(바뀌는 것은 다음 켤 때 · apply)
+/// → {state: none | ready | not-installed | error, ver, here, err, src}. 새 판이 있으면 받아 둔다(바뀌는 것은 다음 켤 때 · apply).
+/// 고른 곳(설정 › 업데이트, 기본 NAS)을 먼저 묻고, 묻기 · 받기가 안 되면 다른 곳으로 — 행망에서 github.com 이 막힐 때가 있다
 pub fn check_and_download() -> serde_json::Value {
     use serde_json::json;
     if !installed() && std::env::var("GISANG_UPDATE_SOURCE").is_err() {
         return json!({"state": "not-installed"});
     }
-    let r = (|| -> Result<serde_json::Value, String> {
-        let um = manager()?;
-        let here = um.get_current_version_as_string();
-        match um.check_for_updates().map_err(|e| e.to_string())? {
-            velopack::UpdateCheck::UpdateAvailable(info) => {
-                um.download_updates(&info, None)
-                    .map_err(|e| e.to_string())?;
-                let ver = info.TargetFullRelease.Version.clone();
-                *READY.lock().unwrap() = Some((um, *info));
-                Ok(json!({"state": "ready", "ver": ver, "here": here}))
+    let mut errs = vec![];
+    for src in crate::relsrc::order() {
+        let r = (|| -> Result<serde_json::Value, String> {
+            let um = manager(src)?;
+            let here = um.get_current_version_as_string();
+            match um.check_for_updates().map_err(|e| e.to_string())? {
+                velopack::UpdateCheck::UpdateAvailable(info) => {
+                    um.download_updates(&info, None)
+                        .map_err(|e| e.to_string())?;
+                    let ver = info.TargetFullRelease.Version.clone();
+                    *READY.lock().unwrap() = Some((um, *info));
+                    Ok(json!({"state": "ready", "ver": ver, "here": here, "src": src.label()}))
+                }
+                _ => Ok(json!({"state": "none", "ver": here, "src": src.label()})),
             }
-            _ => Ok(json!({"state": "none", "ver": here})),
+        })();
+        match r {
+            Ok(v) => return v,
+            Err(e) => errs.push(format!(
+                "{}: {}",
+                src.label(),
+                e.chars().take(140).collect::<String>()
+            )),
         }
-    })();
-    r.unwrap_or_else(|e| json!({"state": "error", "err": e.chars().take(200).collect::<String>()}))
+    }
+    json!({"state": "error", "err": errs.join(" · ")})
 }
 
 /// 받아 둔 새 판으로 바꾸고 다시 켠다(이 프로그램은 끝난다)

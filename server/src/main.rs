@@ -12,6 +12,7 @@ mod jobs;
 mod keys;
 mod logos;
 mod queue;
+mod release;
 mod river;
 mod routes;
 mod sample;
@@ -113,6 +114,8 @@ async fn serve() -> anyhow::Result<()> {
     );
     app.watch.start(app.clone()); // 꺼 두면(enabled false) 확인만 건너뛴다
     app.bot.start(app.clone());
+    // 배포 거울 — GitHub 릴리즈를 /config/release 에 받아 /release/ 로 내준다(행망 PC 업데이트 · 런처가 NAS 먼저)
+    tokio::spawn(release::run(app.conf.config.clone()));
     // 위키 자동 올리기 — NAS 에 원본 볼트가 연결돼 있으면 10분마다 새 판
     let w = app.wiki.clone();
     tokio::spawn(async move {
