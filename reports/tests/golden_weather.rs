@@ -76,6 +76,7 @@ fn check(kind: Kind, golden: &str, template: &str) {
         &std::fs::read(root().join(format!("golden/{golden}.json"))).unwrap(),
     )
     .unwrap();
+    let want = modernize(want);
     let (gf, wf) = (
         got["fields"].as_array().unwrap(),
         want["fields"].as_array().unwrap(),
@@ -110,6 +111,40 @@ fn check(kind: Kind, golden: &str, template: &str) {
         want["pictures"].as_array().unwrap().len()
     );
     assert_eq!(bad, 0, "{golden}: 파이썬 서버판과 다른 곳이 있다(위 ✗)");
+}
+
+/// 파이썬 기준 문서는 기상청 중기예보 개편(2026-12) 전 — 예보 표 '강수확률' 줄(%)을 지금 모양('강수가능성' · 네 단계 낱말)으로 바꿔 견준다
+fn modernize(mut want: Value) -> Value {
+    let grade = |v: &mut Value| {
+        if let Some(s) = v.as_str()
+            && s != "none"
+            && !s.is_empty()
+        {
+            *v = Value::from(jaenan_core::mid::rpos_grade(s));
+        }
+    };
+    for f in want["fields"].as_array_mut().into_iter().flatten() {
+        let is_g = f[0].as_str().is_some_and(|n| {
+            n.strip_prefix('+')
+                .and_then(|x| x.split_once('g'))
+                .is_some_and(|(d, _)| d.parse::<u8>().is_ok())
+        });
+        if is_g {
+            grade(&mut f[1]);
+        }
+    }
+    for t in want["tables"].as_array_mut().into_iter().flatten() {
+        for row in t.as_array_mut().into_iter().flatten() {
+            let Some(cells) = row.as_array_mut() else {
+                continue;
+            };
+            if cells.first().and_then(Value::as_str) == Some("강수확률") {
+                cells[0] = Value::from("강수가능성");
+                cells.iter_mut().skip(1).for_each(grade);
+            }
+        }
+    }
+    want
 }
 
 fn chrono_now(s: &str) -> chrono::NaiveDateTime {

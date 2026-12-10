@@ -1,4 +1,4 @@
-//! 중기예보 — +4~+10 강수확률 · 날씨(fct_afs_wl, 경남 11H20000) · 기온(fct_afs_wc, 창원 · 통영 · 거창 · 진주 4구역).
+//! 중기예보 — +4~+10 강수확률(보고서 칸은 강수가능성 낱말, rpos_grade) · 날씨(fct_afs_wl, 경남 11H20000) · 기온(fct_afs_wc, 창원 · 통영 · 거창 · 진주 4구역).
 //! 파이썬 process_forecast_data_and_set_variables · process_temperature_data_and_set_variables · put_weather_fields(중기=True).
 //!
 //! - 날짜는 '기준일로부터 며칠'로 칸을 고른다(18시 발표는 +5 부터 — 그글피는 단기예보 몫).
@@ -74,7 +74,7 @@ fn days_from(base: NaiveDate, tm_ef: &str) -> Option<i64> {
 }
 
 pub struct Mid {
-    /// '+4g1' 같은 칸 → 값(중기 낱말 · 강수확률 숫자)
+    /// '+4g1' 같은 칸 → 값(중기 낱말 · 강수확률 숫자 — 보고서 칸에는 강수가능성 낱말로, fill)
     pub gw: BTreeMap<String, String>,
     /// +4~+10 (최저, 최고)
     pub c: BTreeMap<i64, (String, String)>,
@@ -221,6 +221,20 @@ pub fn apply_plus4(m: &mut Mid, s: &short::Short) {
     }
 }
 
+/// 중기 강수가능성 — 기상청 중기예보 개편(2026-12, 날씨누리 중기예보 범례)대로 강수확률(%)을 네 단계 낱말로.
+/// 거의없음(20% 이하) · 조금(20~40%) · 보통(40~70%) · 높음(70% 이상). 10% 단위라 40 은 보통, 70 은 높음.
+/// 숫자가 아니면(기상청이 낱말로 주기 시작하면) 그대로
+pub fn rpos_grade(p: &str) -> String {
+    let t = p.trim().trim_end_matches('%');
+    match t.parse::<f64>() {
+        Ok(x) if x <= 20.0 => "거의없음".into(),
+        Ok(x) if x < 40.0 => "조금".into(),
+        Ok(x) if x < 70.0 => "보통".into(),
+        Ok(_) => "높음".into(),
+        Err(_) => p.trim().replace(' ', ""),
+    }
+}
+
 pub fn fill(m: &Mid, v: &mut Values) {
     let none = || "none".to_string();
     for n in 4..=10 {
@@ -233,7 +247,7 @@ pub fn fill(m: &Mid, v: &mut Values) {
             let g = m.gw.get(&format!("+{n}g{h}")).cloned().unwrap_or_else(none);
             v.insert(
                 format!("+{n}g{h}"),
-                if g == "none" { g } else { format!("{g}%") },
+                if g == "none" { g } else { rpos_grade(&g) }, // 중기(+4~+10)는 강수가능성 낱말(개편 2026-12)
             );
             let wk = format!("+{n}w{h}");
             let w = m.gw.get(&wk).cloned().unwrap_or_else(none);
@@ -249,5 +263,28 @@ pub fn fill(m: &Mid, v: &mut Values) {
                 none()
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rpos_grade;
+
+    #[test]
+    fn 강수가능성_네_단계() {
+        for (p, w) in [
+            ("0", "거의없음"),
+            ("20", "거의없음"),
+            ("30", "조금"),
+            ("40", "보통"),
+            ("60", "보통"),
+            ("70", "높음"),
+            ("100", "높음"),
+            ("30%", "조금"),
+            ("보통", "보통"),
+            ("거의 없음", "거의없음"),
+        ] {
+            assert_eq!(rpos_grade(p), w, "{p}");
+        }
     }
 }

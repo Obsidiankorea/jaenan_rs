@@ -335,9 +335,16 @@ pub fn fill(s: &Short, v: &mut Values) {
         let n = d + 1;
         v.insert(format!("+{n}w1"), wg[0].clone());
         v.insert(format!("+{n}w2"), wg[1].clone());
-        let pct = |x: &str| if x == "none" { none() } else { format!("{x}%") };
-        v.insert(format!("+{n}g1"), pct(&wg[2]));
-        v.insert(format!("+{n}g2"), pct(&wg[3]));
+        // 보고서 '중기예보' 표는 +1~+10 한 줄 — 기상청 중기예보 개편(2026-12)대로 강수가능성 낱말로 맞춘다(mid::rpos_grade)
+        let grade = |x: &str| {
+            if x == "none" {
+                none()
+            } else {
+                crate::mid::rpos_grade(x)
+            }
+        };
+        v.insert(format!("+{n}g1"), grade(&wg[2]));
+        v.insert(format!("+{n}g2"), grade(&wg[3]));
     }
 }
 
