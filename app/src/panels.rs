@@ -2,21 +2,19 @@
 //!
 //! 판 화면(webui/static/panels/<판>.js)은 그대로 쓴다. 여기 없는 판은 `목록()` 에 넣지 않아 화면에 안 뜬다.
 //! 설정은 파이썬 판과 **같은 파일**(main_prefs.json · api_keys.txt). 기본값 · 키 표는 `schema.json`
-//! (tools/rust_schema.py 가 파이썬에서 뽑는다).
+//! (tools/rust_schema.py 가 파이썬에서 뽑는다 — `ui/src/schema.json`, 보고서 서버 웹 창과 같이 쓴다).
 //!
 //! 연결 프로그램 · 긴급보고서 · 대시보드 · 감시모드(보기만)는 `panels2.rs`.
 //! 버리기로 한 것(tk 전용 기능 정리, 2026-11-26): 바깥 프로그램 · 플러그인 파일 · 켤 때 업데이트 확인 · 콘솔 숨기기.
 //! 설정 › 기능(플러그인) 판도 뺐다(2026-12-05) — 옛 런처 몫. Rust 판은 `plugins_off` 를 보지 않고 카드를 다 보인다(api.rs init).
 
 use crate::home;
+use jaenan_ui::opts::{self, SCHEMA, merged};
+#[cfg(test)]
+use jaenan_ui::opts::{KEYS_DAILY, opt_collect, pick};
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::LazyLock;
-
-const SCHEMA_SRC: &str = include_str!("schema.json");
-static SCHEMA: LazyLock<Value> =
-    LazyLock::new(|| serde_json::from_str(SCHEMA_SRC).expect("schema.json"));
 
 /// 화면이 불러 등록할 판 화면 파일들(도우미 _kit · opt_kit · opt_hwp 포함)
 pub fn list() -> Vec<&'static str> {
@@ -88,102 +86,17 @@ pub async fn call(app: &tauri::AppHandle, ns: &str, f: &str, a: &[Value]) -> Res
             save(ch)?;
             Ok(json!({"v": v}))
         }
-        ("opt_weather", "읽기") => {
-            let p = prefs();
-            Ok(json!({"v": pick(&p, KEYS_WEATHER), "wait1700": part_on(&p, "weather", "wait1700")}))
+        // 보고서 옵션 서랍(기상상황보고 · 일일상황보고 · 카톡 · 특보 그림 · 자연재난) — 보고서 서버 웹 창과 같은 코드(jaenan_ui::opts)
+        (ns, "읽기") if opts::PANELS.contains(&ns) => {
+            Ok(opts::read(ns, &prefs()).unwrap_or_default())
         }
-        ("opt_weather", "저장") => opt_save("weather", &arg(0), KEYS_WEATHER),
-        ("opt_daily", "읽기") => Ok(
-            json!({"v": pick(&prefs(), KEYS_DAILY), "warn": {"daw": WARN_DAW_265, "basis": WARN_BASIS_CHECK}}),
-        ),
-        ("opt_daily", "저장") => opt_save("daily", &arg(0), KEYS_DAILY),
-        ("opt_kakao", "읽기") => {
-            let p = prefs();
-            Ok(
-                json!({"v": pick(&p, KEYS_KAKAO), "wait0500": part_on(&p, "kakao", "wait0500"), "bangjae": false, "warn": {"precip": WARN_KAKAO_AVG}}),
-            )
-        }
-        ("opt_kakao", "저장") => opt_save("kakao", &arg(0), KEYS_KAKAO),
-        ("opt_alertimg", "읽기") => {
-            let p = prefs();
-            Ok(
-                json!({"v": pick(&p, KEYS_ALERT), "codes": SCHEMA["alert_codes"],
-                      "valid_only": p.get("alert_valid_only").and_then(|v| v.as_bool()).unwrap_or(true),
-                      "soon": p.get("alert_soon_hours").and_then(|v| v.as_i64()).unwrap_or(0),
-                      "quick": part_on(&p, "alertimg", "quick")}),
-            )
-        }
-        ("opt_alertimg", "저장") => {
-            let mut v = arg(0);
-            if let Some(w) = v.get("alert_image_wrn").cloned() {
-                // 고른 코드를 'W,R,…' 로(정의 차례, 모르는 코드는 버린다) — 파이썬 opt_alertimg.저장 과 같다
-                let got: HashSet<String> = list_or_csv(&w);
-                let codes: Vec<String> = SCHEMA["alert_codes"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .map(|c| s(&c[0]))
-                    .filter(|c| got.contains(c))
-                    .collect();
-                v["alert_image_wrn"] = json!(codes.join(","));
+        (ns, "저장") if opts::PANELS.contains(&ns) => {
+            let out = opts::form(ns, &arg(0)).unwrap_or_default();
+            save(out.clone())?;
+            if ns == "opt_alertimg" {
+                crate::panels2::auto_send(); // 특보 옵션은 서버 그림에도 쓰인다(server_sync.런처키)
             }
-            let r = opt_save("alertimg", &v, KEYS_ALERT);
-            crate::panels2::auto_send(); // 특보 옵션은 서버 그림에도 쓰인다(server_sync.런처키)
-            r
-        }
-        ("opt_nature", "읽기") => {
-            let p = prefs();
-            let mut v = pick(&p, KEYS_NATURE);
-            if s(&v["nature_wind_src"]).is_empty() {
-                let old = p
-                    .get("nature_wind")
-                    .and_then(|x| x.as_bool())
-                    .unwrap_or(false);
-                v["nature_wind_src"] = json!(if old { "bangjae" } else { "aws" });
-            }
-            for (k, d) in [
-                ("nature_acc_view", "127.8,35.9,2"),
-                ("nature_radar_view", "2,43,32"),
-            ] {
-                if s(&v[k]).is_empty() {
-                    v[k] = json!(d);
-                }
-            }
-            Ok(
-                json!({"v": v, "특보": NATURE_WRN, "데모": SCHEMA["nature_demos"], "demo_on": part_on(&p, "nature", "demo")}),
-            )
-        }
-        ("opt_nature", "저장") => {
-            let mut v = arg(0);
-            if let Some(w) = v.get("nature_wrn").cloned() {
-                let got = list_or_csv(&w);
-                let j: Vec<&str> = NATURE_WRN
-                    .iter()
-                    .copied()
-                    .filter(|x| got.contains(*x))
-                    .collect();
-                v["nature_wrn"] = json!(if j.is_empty() {
-                    "호우".to_string()
-                } else {
-                    j.join(",")
-                });
-            }
-            if let Some(d) = v.get("nature_demo").cloned() {
-                let names: Vec<String> = SCHEMA["nature_demos"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .map(s)
-                    .collect();
-                let n = s(&d);
-                let i = names
-                    .iter()
-                    .position(|x| *x == n)
-                    .or_else(|| n.parse::<usize>().ok().filter(|i| *i < names.len()))
-                    .unwrap_or(0);
-                v["nature_demo"] = json!(i);
-            }
-            opt_save("nature", &v, KEYS_NATURE)
+            Ok(Value::Object(out))
         }
         (_, _) => Err(format!(
             "Rust 판 1단계에는 아직 없습니다 — 설정 판 {ns}.{f}"
@@ -191,77 +104,8 @@ pub async fn call(app: &tauri::AppHandle, ns: &str, f: &str, a: &[Value]) -> Res
     }
 }
 
-// ── Rust 판이 아직 따르지 않는 스방 선택 — 판에 빨간 글로(화면 webui/static/panels/opt_hwp.js · opt_kakao.js · opt_emergency.js 의 d.warn,
-//    파이썬 판 읽기는 warn 을 주지 않아 그쪽 화면은 그대로). 옮기면 여기서 뺀다 ──
-
-/// 일일상황보고 다우지점 '스방 데이터(265개소)' — 스방 프로그램(bangjae) 안 코드라 옮기지 않았다(docs/개발 기록.md 2026-12-04)
-pub const WARN_DAW_265: &str = "Rust 판은 아직 스방 265개소 다우지점을 받지 못합니다 — 골라도 [다우지점] 칸은 기상청 AWS 지점으로 들어가고, 만든 뒤 알려 드립니다.";
-/// '강우/강풍 보고서 기준' — 화면 값으로 넣기는 따르지만, 기상청 지점인데 스방 값이 다른 곳 알림(대조)은 아직 없다
-pub const WARN_BASIS_CHECK: &str = "Rust 판: 강우/강풍 보고서 기준은 따르지만, '기상청 지점인데 스방 값이 기상청과 다른 곳' 알림(대조)은 아직 하지 않습니다.";
-/// 카톡보고 강수량 기준(평균 · 병기) — Rust 판 카톡보고는 기상청 AWS 만
-pub const WARN_KAKAO_AVG: &str = "Rust 판 카톡보고는 아직 스방 평균강수량을 쓰지 않습니다 — 평균 · 병기를 골라도 기상청 AWS 대표지점으로 넣습니다.";
 /// 긴급보고서 실측 다우지점 '스방(265)' — Rust 판 긴급보고서 · 실측은 기상청 AWS 만
 pub const WARN_EM_DAW: &str = "Rust 판 긴급보고서 · 실측은 아직 스방 다우지점을 쓰지 않습니다 — 스방(265)을 골라도 기상청 AWS(53)로 만듭니다.";
-
-// ── 키 표(파이썬 판 모듈의 키들 그대로) ──
-
-const KEYS_WEATHER: &[&str] = &[
-    "hwp_open_mode",
-    "wicon_weather",
-    "wicon_mm",
-    "daw_src",
-    "daw_per_sigun",
-    "daw_total",
-    "hwp_alert_compact",
-    "hwp_alert_compact_threshold",
-    "alert_pre_weather",
-    "wait_1700",
-];
-const KEYS_DAILY: &[&str] = &[
-    "hwp_open_mode",
-    "wicon_daily",
-    "wicon_mm",
-    "do_precip",
-    "precip_start",
-    "precip_days",
-    "rain_report_basis",
-    "precip_src",
-    "daw_src",
-    "daw_per_sigun",
-    "daw_total",
-    "hwp_alert_compact",
-    "hwp_alert_compact_threshold",
-    "alert_pre_daily",
-];
-const KEYS_KAKAO: &[&str] = &["do_precip", "precip_start", "precip_src", "wait_0500"];
-const KEYS_ALERT: &[&str] = &[
-    "alert_image_wrn",
-    "alert_only_active",
-    "alert_show_pending",
-    "alert_image_prelim",
-    "temp_table",
-    "temp_extra_n",
-    "alert_compact",
-    "alert_compact_threshold",
-];
-const KEYS_NATURE: &[&str] = &[
-    "nature_start",
-    "nature_end",
-    "nature_kind",
-    "nature_tail",
-    "nature_wrn",
-    "nature_stage",
-    "nature_rain_src",
-    "nature_wind_src",
-    "nature_daw_mode",
-    "nature_dist_days",
-    "nature_acc_view",
-    "nature_radar_view",
-    "nature_demo",
-    "nature_step",
-    "nature_template",
-];
-const NATURE_WRN: [&str; 5] = ["호우", "태풍", "강풍", "풍랑", "대설"];
 
 // ── 설정 읽기 · 쓰기 ──
 
@@ -270,17 +114,6 @@ fn s(v: &Value) -> String {
         Value::String(x) => x.clone(),
         Value::Null => String::new(),
         x => x.to_string(),
-    }
-}
-
-fn list_or_csv(v: &Value) -> HashSet<String> {
-    match v {
-        Value::Array(a) => a.iter().map(s).collect(),
-        x => s(x)
-            .split(',')
-            .map(|t| t.trim().to_string())
-            .filter(|t| !t.is_empty())
-            .collect(),
     }
 }
 
@@ -300,21 +133,6 @@ fn raw_prefs() -> Map<String, Value> {
 ///    (파이썬 판 6875789 과 같은 꼴).
 pub fn prefs() -> Map<String, Value> {
     merged(raw_prefs())
-}
-
-fn merged(raw: Map<String, Value>) -> Map<String, Value> {
-    let mut p: Map<String, Value> = SCHEMA["defaults"].as_object().cloned().unwrap_or_default();
-    p.extend(raw);
-    for f in SCHEMA["features"]
-        .as_object()
-        .into_iter()
-        .flat_map(|m| m.values())
-    {
-        for (k, v) in f["defaults"].as_object().into_iter().flatten() {
-            p.entry(k.clone()).or_insert(v.clone());
-        }
-    }
-    p
 }
 
 /// 스방에 못 닿는 PC 에서 **이번 실행에 쓸** 값 — 스방 선택을 기상청 쪽으로 읽는다(파이썬 `launcher.스방끄기`). 바꾼 키를 돌려준다.
@@ -380,53 +198,6 @@ fn save_to(
     std::fs::write(&tmp, &buf).map_err(|e| format!("설정 저장 실패 — {e}"))?;
     std::fs::rename(&tmp, path).map_err(|e| format!("설정 저장 실패 — {e}"))?;
     Ok(p)
-}
-
-fn pick(p: &Map<String, Value>, keys: &[&str]) -> Value {
-    Value::Object(
-        keys.iter()
-            .map(|k| (k.to_string(), p.get(*k).cloned().unwrap_or(Value::Null)))
-            .collect(),
-    )
-}
-
-fn part_on(p: &Map<String, Value>, feat: &str, part: &str) -> bool {
-    let k = format!("{feat}.{part}");
-    !p.get("parts_off")
-        .and_then(|v| v.as_array())
-        .is_some_and(|a| a.iter().any(|x| s(x) == k))
-}
-
-/// 옵션 서랍 저장 — 허락된 키만 · 숫자칸은 정수(잘못 적으면 기본값). 파이썬 `_opt_common.저장` 과 같다
-fn opt_save(feat: &str, v: &Value, keys: &[&str]) -> Result<Value, String> {
-    let out = opt_collect(feat, v, keys);
-    save(out.clone())?;
-    Ok(Value::Object(out))
-}
-
-/// 판 값 → 저장할 키들. **판이 보내지 않은 키는 넣지 않는다** — 스방에 못 닿아 판이 스방 칸을 숨기면(window.BJ false)
-/// 그 키가 오지 않으니 파일 값이 그대로 남는다
-fn opt_collect(feat: &str, v: &Value, keys: &[&str]) -> Map<String, Value> {
-    let f = &SCHEMA["features"][feat];
-    let ints: HashSet<String> = f["ints"].as_array().into_iter().flatten().map(s).collect();
-    let mut out = Map::new();
-    for k in keys {
-        let Some(x) = v.get(*k) else { continue };
-        let x = if ints.contains(*k) {
-            match s(x).trim().parse::<i64>() {
-                Ok(n) => json!(n),
-                Err(_) => f["defaults"]
-                    .get(*k)
-                    .or_else(|| SCHEMA["defaults"].get(*k))
-                    .cloned()
-                    .unwrap_or(Value::Null),
-            }
-        } else {
-            x.clone()
-        };
-        out.insert(k.to_string(), x);
-    }
-    out
 }
 
 // ── 설정 › 일반 ──

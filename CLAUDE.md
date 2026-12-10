@@ -4,7 +4,7 @@
 옛 저장소(재난상황보고서 — 파이썬 판)는 더 고치지 않는 기록이다(2026-12-08 에 그 `feat/rust-server` 의 Rust 판만 가져와 새로 시작).
 
 - **파이썬은 없다.** 빌드 · 시험 · 배포 · 설치 묶음 어디에도 파이썬을 쓰지 않는다(.py · requirements · PyInstaller 를 더하지 않는다).
-  코드 주석의 '파이썬 `jobs.py` 그대로'는 동작의 출처 설명이다. 파이썬 도구가 뽑아 두었던 `golden/` · `app/src/schema.json` · `core/src/holidays.json` 은 이제 손으로 고치는 원본이다.
+  코드 주석의 '파이썬 `jobs.py` 그대로'는 동작의 출처 설명이다. 파이썬 도구가 뽑아 두었던 `golden/` · `ui/src/schema.json` · `core/src/holidays.json` 은 이제 손으로 고치는 원본이다.
 - 구조(뿌리가 작업공간, 상자 이름 그대로):
   `hwp/`(jaenan-hwp — rhwp 로 서식 채우기) · `core/`(jaenan-core — 기상청 자료 → 칸 값, 받는 곳 고르기) · `reports/`(jaenan-reports — 보고서 한 벌씩) ·
   `ui/`(jaenan-ui — 화면이 부르는 것 중 PC 앱 · 서버 웹 입구가 같이 쓰는 몫: 카드 · 작업 이름 · 기억한 옵션 · 특보 목록 · 옵션 미리 채우기) ·

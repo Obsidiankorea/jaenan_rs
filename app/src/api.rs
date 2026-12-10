@@ -702,14 +702,14 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
             push(&mut log, format!("만듦 {}", file.display()));
             return Ok((vec![file], json!({"basis": [], "warn": [], "base": dt})));
         }
-        let mut args = if let Some(o) = opts.as_object().filter(|o| !o.is_empty()) {
+        // 옵션 판(⚙)에 저장된 것 위에 옵션 창 칸을 얹는다 — 호우 대처상황 보고처럼 판(기간 · 이름)과 창(제목)이 같이 있는 카드
+        let mut args = prefs_args(&key);
+        if let Some(o) = opts.as_object().filter(|o| !o.is_empty()) {
             if smp.is_none() {
                 remember_opts(&key, o); // 샘플 인자(지난 태풍 번호 등)는 기억하지 않는다
             }
-            o.clone()
-        } else {
-            prefs_args(&key)
-        };
+            args.extend(o.clone());
+        }
         if let Some(e) = extra.as_object() {
             args.extend(e.clone());
         }

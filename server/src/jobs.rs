@@ -685,7 +685,7 @@ fn situation(
     let out = env.work.join(format!("{name}_{tm}.hwp"));
     let tpl = jaenan_reports::template_of(job).ok_or_else(|| format!("{job} 서식이 없습니다"))?;
     jaenan_core::steps::step("한글 채우기");
-    let made = jaenan_reports::situation(&ctx, &full, &root.join(tpl), &out, &wo)?;
+    let made = jaenan_reports::situation(&ctx, &full, &jaenan_reports::tpl(root, tpl), &out, &wo)?; // 관리자가 올린 서식이 있으면 그것(tpl.rs)
     o.log.push(format!(
         "[서버] 날씨 아이콘 {} · 지도 {} · 조각 글자 {:?}{}",
         made.icons,
@@ -875,6 +875,7 @@ fn hangul(
             if let Some(v) = a.get("tail").and_then(Value::as_str) {
                 na.tail = v.to_string();
             }
+            na.title = s("title"); // 옵션 창 머리 칸(미리 채운 제목)
             if let Some(v) = s("stage") {
                 na.stage = v;
             }

@@ -47,6 +47,21 @@ impl Basis {
 /// 직접 고친 서식 사본 폴더(앱 폴더 안). 설치 묶음에 없는 파일이라 업데이트 때 넘겨받는다(app `update.rs` shipped.txt)
 pub const MY_TPL_DIR: &str = "내 서식";
 
+static MY_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// 내 서식 폴더를 앱 폴더 밖으로 — 보고서 서버는 설정 폴더(`/config/내 서식`)에 둔다(앱 폴더는 이미지 안이라 업데이트 때 사라진다). 한 번만
+pub fn set_my_dir(p: PathBuf) {
+    let _ = MY_DIR.set(p);
+}
+
+/// 내 서식 폴더 — [`set_my_dir`] 로 정했으면 그것, 아니면 `<앱 폴더>/내 서식`
+pub fn my_dir(root: &Path) -> PathBuf {
+    MY_DIR
+        .get()
+        .cloned()
+        .unwrap_or_else(|| root.join(MY_TPL_DIR))
+}
+
 /// 보고서(카드 키 · 작업 이름) → 실린 서식(앱 폴더 기준 상대 경로)
 pub fn template_of(job: &str) -> Option<&'static str> {
     Some(match job {
@@ -73,7 +88,7 @@ pub fn my_template(root: &Path, rel: &str) -> PathBuf {
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("서식");
-    let dir = root.join(MY_TPL_DIR);
+    let dir = my_dir(root);
     for ext in ["hwp", "hwpx"] {
         let p = dir.join(format!("{stem}.{ext}"));
         if p.is_file() {

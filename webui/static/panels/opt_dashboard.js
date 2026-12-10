@@ -12,7 +12,7 @@ PANELS.opt_dashboard = {
         <div class="row2"><span id="db-dot" style="width:12px;height:12px;border-radius:50%;flex:none"></span><div class="lab"><b id="db-txt"></b><small id="db-msg"></small></div>
           <button class="sw2" id="db-on" role="switch" aria-label="대시보드 서버 켜기"></button></div>
         <div style="display:flex;gap:6px"><button class="btn pri" data-open="/map.html" title="지금 수집 중인 경남 강수 지도(500m 격자 · 관측소 · 특보)">실황 열기</button><button class="btn" data-open="DEMO" title="굳혀 둔 호우 상황(가상)으로 지도(:8001) — 실황 서버와 함께 뜹니다">데모 열기</button>
-          <span style="flex:1"></span><button class="btn pri" id="db-launch" title="대시보드 프로그램을 이 PC 에서 띄워 브라우저로 엽니다 — 자료는 오른쪽 '자료를 어디서 받을까요' 대로">런처 열기</button><button class="btn" id="db-lstop" hidden>런처 끄기</button></div>
+          <span style="flex:1"></span><button class="btn pri" id="db-launch" title="대시보드 프로그램을 이 PC 에서 띄워 앱 창(주소창 없이)으로 엽니다 — 자료는 오른쪽 '자료를 어디서 받을까요' 대로">런처 열기</button><button class="btn" id="db-lstop" hidden>런처 끄기</button></div>
         <div class="hint" id="db-hint"></div>
         <div class="msg" id="db-local"></div>
         <div id="db-ask" hidden class="card2" style="border-color:var(--warn)"></div></div>

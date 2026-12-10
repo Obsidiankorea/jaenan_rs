@@ -464,6 +464,7 @@ pub fn climate(
                 if let Some(v) = s("tail") {
                     a.tail = v;
                 }
+                a.title = s("title"); // 옵션 창 머리 칸(미리 채운 제목 — 고칠 수 있다)
                 if let Some(v) = s("stage") {
                     a.stage = v;
                 }

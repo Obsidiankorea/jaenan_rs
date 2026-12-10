@@ -289,7 +289,10 @@ function openDr(k) {
   if (window.PANELS?.["opt_" + pk]) {                // 이 기능의 옵션 판(static/panels/opt_<키>.js) — 서랍 안에 그린다
     const box = document.createElement("div"); $("db").prepend(box);
     $("db").querySelectorAll(".fs").forEach(e => { if (/옵션/.test(e.querySelector("b")?.textContent || "")) e.remove(); });
-    drawerPanel(pk, box, tab0).then(p => { if (S.cur === r && p?.save) { S.save = p.save; $("dsave").hidden = false; } });
+    drawerPanel(pk, box, tab0).then(p => {
+      if (S.cur === r && p?.save) { S.save = p.save; $("dsave").hidden = false; }
+      if (S.cur === r && k === "nature") fillDefaults(r, ["title"]);   // 판(기간 · 이름 · 꼬리)이 그려진 뒤 제목을 그 값으로
+    });
   }
   $("dgo").hidden = !!r.gui;
   document.querySelectorAll(".card").forEach(c => c.classList.toggle("sel", c.dataset.k === k));
@@ -301,7 +304,12 @@ function openDr(k) {
 async function fillDefaults(r, only) {
   if (!(r.opts || []).some(o => ["title", "start", "end"].includes(o.k))) return;
   const kinds = [...document.querySelectorAll("#o-kinds .on")].map(x => x.dataset.v), typ = $("o-typ")?.value;
-  const se = only ? { start: fromLocal($("o-start")?.value || ""), end: fromLocal($("o-end")?.value || "") } : {};   // 제목만 다시 — 고른 기간으로
+  let se = only ? { start: fromLocal($("o-start")?.value || ""), end: fromLocal($("o-end")?.value || "") } : {};   // 제목만 다시 — 고른 기간으로
+  if (r.key === "nature") {                       // 호우 대처상황 보고 — 기간 · 재난 이름 · 꼬리는 옵션 판 칸(opt_nature.js)
+    const pv = k => document.querySelector(`#db [data-k="nature_${k}"]`)?.value?.trim() || "";
+    const d12 = v => { const x = v.replace(/\D/g, ""); return x.length >= 8 ? x.padEnd(12, "0").slice(0, 12) : ""; };
+    se = { start: d12(pv("start")), end: d12(pv("end")), kind: pv("kind"), tail: pv("tail") };
+  }
   const d = await Promise.resolve(API.defaults(r.key, baseT(), { kinds, typ, ...se })).catch(() => null);
   if (!d || S.cur !== r) return;
   for (const k of only || ["start", "end", "title"]) {
@@ -312,6 +320,9 @@ async function fillDefaults(r, only) {
 }
 document.addEventListener("input", e => { if (/^o-(title|start|end)$/.test(e.target.id)) delete e.target.dataset.auto; });
 document.addEventListener("change", e => { if (S.cur && /^o-(start|end|typ)$/.test(e.target.id)) fillDefaults(S.cur, ["title"]); });
+let natT = 0;   // 호우 대처상황 보고 — 판의 기간 · 이름 · 꼬리를 고치면 (손대지 않은) 제목도
+document.addEventListener("input", e => { if (S.cur?.key === "nature" && /^nature_(start|end|kind|tail)$/.test(e.target.dataset?.k || "")) { clearTimeout(natT); natT = setTimeout(() => fillDefaults(S.cur, ["title"]), 400); } });
+document.addEventListener("click", e => { if (S.cur?.key === "nature" && e.target.closest("#db [data-start]")) setTimeout(() => fillDefaults(S.cur, ["title"])); });
 document.addEventListener("click", e => { if (S.cur && e.target.closest("#o-kinds span")) setTimeout(() => { kindTitle(); fillDefaults(S.cur, ["title"]); }); });
 /* 재난 종류를 바꾸면 제목의 종류 낱말도 — 손으로 고친 제목이어도 「… 호우 대비」의 '호우' 자리만 갈아 끼운다(자동 제목은 fillDefaults 가 통째로) */
 const KIND_W = "호우|태풍|강풍|풍랑|대설|한파|폭염";
@@ -775,7 +786,9 @@ function loadTpl(r) {
     const b = $("dtpl"), t = S.tpl[0];
     b.hidden = !S.tpl.length;
     b.classList.toggle("on", !!t?.custom);
-    b.title = t?.custom ? `직접 고친 서식(내 서식\\${t.name}${t.mtime ? " · " + t.mtime : ""})으로 만듭니다 — 눌러서 다시 고치기 · 원래 서식으로`
+    b.title = WEB ? (t?.custom ? `관리자가 올린 서식(${t.name}${t.mtime ? " · " + t.mtime : ""})으로 만듭니다 — 내려받기 · 새로 올리기 · 원래 서식으로`
+      : "이 서버가 쓰는 서식 — 내려받아 한글에서 고친 뒤 올리면 다음 만들기부터 그 서식으로(관리자)")
+      : t?.custom ? `직접 고친 서식(내 서식\\${t.name}${t.mtime ? " · " + t.mtime : ""})으로 만듭니다 — 눌러서 다시 고치기 · 원래 서식으로`
       : "이 보고서 서식을 한글로 열어 직접 고칩니다 — 저장하면 다음 만들기부터 그 서식으로";
     if (t?.custom && (t.missing?.length || t.broken))
       toast(`<b style="color:var(--warn)">고친 서식 확인</b> ${t.broken ? esc(t.broken) : "원래 칸이 빠졌습니다 — " + t.missing.map(esc).join(", ") + " (그 자료는 안 들어갑니다)"}`, 9000);
@@ -788,8 +801,37 @@ async function openTpl(path) {
     : `<b style="color:var(--bad)">서식을 못 열었습니다</b> ${esc(r?.err || "")}`, 8000);
   if (r?.ok && S.cur) loadTpl(S.cur);
 }
+const WEB = document.documentElement.classList.contains("web");
+/* 웹(관리자) — 서버는 한글을 못 여니 내려받아 PC 한글에서 고친 뒤 올린다(server/src/tpl.rs). 올리기는 600KB 조각으로(중계 본문 한도 1MB) */
+async function tplGet() {
+  const r = await API.tpl_get(S.cur.key).catch(e => ({ err: e.message }));
+  if (!r?.b64) return toast(`<b style="color:var(--bad)">서식을 못 받았습니다</b> ${esc(r?.err || "")}`, 6000);
+  const bin = atob(r.b64), u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([u])); a.download = r.name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast(`<b>✓</b> ${esc(r.name)} 을 받았습니다 — 한글에서 고쳐 저장한 뒤 [서식 변경 › 고친 서식 올리기]. 누름틀(칸)은 지우지 마세요`, 8000);
+}
+async function tplPut(file) {
+  const key = S.cur.key, b = new Uint8Array(await file.arrayBuffer()), CH = 600 * 1024, n = Math.max(1, Math.ceil(b.length / CH));
+  let r;
+  for (let i = 0; i < n; i++) {
+    let s = ""; const part = b.subarray(i * CH, (i + 1) * CH);
+    for (let j = 0; j < part.length; j += 0x8000) s += String.fromCharCode.apply(null, part.subarray(j, j + 0x8000));
+    toast(`서식 올리는 중… ${i + 1}/${n}`, 2000);
+    r = await API.tpl_put(key, i, n, btoa(s)).catch(e => ({ ok: false, err: e.message }));
+    if (!r?.ok) break;
+  }
+  toast(r?.ok ? `<b>✓</b> 서식을 바꿨습니다 — 다음 만들기부터 이 서식으로(앞 것은 '지난 서식'에)${r.missing?.length ? ` · <b style="color:var(--warn)">빠진 칸</b> ${r.missing.map(esc).join(", ")}` : ""}`
+    : `<b style="color:var(--bad)">올리지 못함</b> ${esc(r?.err || "")}`, 9000);
+  if (S.cur?.key === key) loadTpl(S.cur);
+}
+$("tplf").onchange = e => { const f = e.target.files?.[0]; e.target.value = ""; if (f && S.cur) tplPut(f); };
 async function tplAct(act) {
   $("tplm").hidden = true;
+  if (act === "get") return tplGet();
+  if (act === "put") return $("tplf").click();
   if (act === "dir") { await API.template_dir(); return; }
   if (act === "reset") {
     const r = await API.reset_template(S.cur.key).catch(e => ({ ok: false, err: e.message }));
@@ -800,9 +842,13 @@ async function tplAct(act) {
 $("dtpl").onclick = e => {
   e.stopPropagation();
   const ts = S.tpl || [], t = ts[0];
-  if (ts.length === 1 && !t.custom) return openTpl(t.path);
+  if (ts.length === 1 && !t.custom && !WEB) return openTpl(t.path);
   const m = $("tplm");
-  m.innerHTML = t?.custom
+  m.innerHTML = WEB
+    ? `<button role="menuitem" data-tact="get"><b>서식 내려받기 <em>지금 쓰는 것</em></b><small>${t.custom ? "올린 서식" : "실린 서식"} · ${esc(t.name)}${t.mtime ? " · " + esc(t.mtime) : ""}</small></button>`
+      + `<button role="menuitem" data-tact="put"><b>고친 서식 올리기</b><small>한글에서 고친 .hwp · .hwpx — 이 서버로 만드는 모든 보고서에</small></button>`
+      + (t.custom ? `<button role="menuitem" data-tact="reset"><b>원래 서식으로 되돌리기</b><small>올린 것은 지난 서식 폴더로 옮깁니다</small></button>` : "")
+    : t?.custom
     ? `<button role="menuitem" data-tpl="${esc(t.path)}"><b>한글로 열어 고치기 <em>지금 쓰는 것</em></b><small>내 서식\\${esc(t.name)}${t.mtime ? " · " + esc(t.mtime) : ""}</small></button>`
       + `<button role="menuitem" data-tact="reset"><b>원래 서식으로 되돌리기</b><small>고친 것은 지난 서식 폴더로 옮깁니다</small></button>`
       + `<button role="menuitem" data-tact="dir"><b>내 서식 폴더 열기</b><small>${esc(MY_TPL_HINT)}</small></button>`

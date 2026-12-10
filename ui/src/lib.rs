@@ -6,6 +6,7 @@
 //! 창 · 파일 열기 · 폴더 고르기처럼 자리마다 다른 것은 각 입구에 남는다.
 
 pub mod cards;
+pub mod opts;
 
 use jaenan_core::Ctx;
 use serde_json::{Value, json};
@@ -79,6 +80,26 @@ pub fn defaults(ctx: &mut Ctx, job: &str, o: &Value) -> Value {
             .filter(|v| v.len() >= 12)
             .and_then(|v| chrono::NaiveDateTime::parse_from_str(&v[..12], "%Y%m%d%H%M").ok())
     };
+    if job == "nature" {
+        // 호우 대처상황 보고 — 보고서와 같은 기간(nature::period) · 같은 제목 함수. 이름 · 꼬리는 옵션 판(nature_kind · nature_tail)이 넘긴다
+        let txt = |k: &str| {
+            o.get(k)
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string()
+        };
+        let kind = Some(txt("kind"))
+            .filter(|k| !k.is_empty())
+            .unwrap_or_else(|| "호우".into());
+        let t = |x: chrono::NaiveDateTime| x.format("%Y%m%d%H%M").to_string();
+        return match jaenan_reports::nature::period(ctx, dt("start"), dt("end")) {
+            Ok((s, e)) => {
+                json!({"title": jaenan_reports::nature::title_text(s, e, &kind, &txt("tail")), "start": t(s), "end": t(e)})
+            }
+            Err(_) => json!({}),
+        };
+    }
     let typ = o.get("typ").and_then(|v| {
         v.as_f64()
             .or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))

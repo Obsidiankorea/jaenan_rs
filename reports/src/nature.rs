@@ -724,6 +724,8 @@ pub struct NatureArgs {
     pub kind: String,
     /// 제목 꼬리 — (1보) · (최종)
     pub tail: String,
+    /// 직접 쓴 제목(옵션 창 머리 칸 — 비면 기간 · 이름 · 꼬리로 만든다)
+    pub title: Option<String>,
     /// 특보 이력에 넣을 종류
     pub wrn: Vec<String>,
     /// 특보 이력 표 '비상단계'
@@ -741,6 +743,7 @@ impl Default for NatureArgs {
             end: None,
             kind: "호우".into(),
             tail: String::new(),
+            title: None,
             wrn: vec!["호우".into()],
             stage: String::new(),
             daw_mode: "point".into(),
@@ -855,7 +858,13 @@ pub fn nature(
     let (lines, precip, issue) = outlook_lines(ctx, end);
 
     let mut g: BTreeMap<String, String> = BTreeMap::new();
-    g.insert("제목".into(), title_text(start, end, &a.kind, &a.tail));
+    g.insert(
+        "제목".into(),
+        a.title
+            .clone()
+            .filter(|t| !t.trim().is_empty())
+            .unwrap_or_else(|| title_text(start, end, &a.kind, &a.tail)),
+    );
     g.insert("기준시각".into(), basis_text(end));
     g.insert("연도".into(), end.year().to_string());
     g.insert("분포기준".into(), natural::short_time(basis));

@@ -28,8 +28,22 @@
     <div class="grow"></div>
     <button class="nav" id="notice-open" title="공지사항 — 새 판 변경사항 · 알림"><svg viewBox="0 0 24 24"><path d="M3 10v4a1 1 0 0 0 1 1h3l6 4V5L7 9H4a1 1 0 0 0-1 1z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>공지<i class="dot" id="notice-dot" hidden></i></button>
     <button class="nav" id="req-open" title="기능개선요청 — 고쳐 주었으면 하는 것 · 있었으면 하는 기능을 적어 주세요(모두가 같이 봅니다)"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg>요청</button>
+    <button class="nav" id="adm-open" hidden title="관리자 로그인 — 보고서 서식 바꾸기(웹 보고서 창)"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span class="lb">관리자</span></button>
     <button class="nav" id="set-open"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>설정</button>
   </aside>
+  <div class="waiv" id="radmv" role="dialog" aria-modal="true" aria-labelledby="radm-h" hidden>
+    <div class="waib wadmb">
+      <div class="waih"><div><h2 id="radm-h">관리자</h2><p id="radm-p"></p></div>
+        <button class="ic" id="radm-x" title="닫기 (Esc)" aria-label="닫기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+      <form id="radm-f" class="wadmf" autocomplete="off">
+        <label id="radm-l1">아이디 <input id="radm-id" autocomplete="username" spellcheck="false"></label>
+        <label id="radm-l2">비밀번호 <input id="radm-pw" type="password" autocomplete="current-password"></label>
+        <label id="radm-l3" hidden>새 비밀번호(8자 이상) <input id="radm-n1" type="password" autocomplete="new-password"></label>
+        <label id="radm-l4" hidden>새 비밀번호 한 번 더 <input id="radm-n2" type="password" autocomplete="new-password"></label>
+        <div class="wair"><button class="btn pri" id="radm-go">로그인</button><button type="button" class="btn" id="radm-out" hidden>로그아웃</button><span class="msg" id="radm-msg" role="alert"></span></div>
+      </form>
+    </div>
+  </div>
   <div class="main">
     <div class="body">
       <section class="rep">
@@ -42,7 +56,7 @@
         <div class="dh"><div class="th" id="dth"></div><div><b id="dn"></b><small id="dd"></small></div><div class="dha">
           <button class="btn sm" id="dtpl" hidden title="이 보고서 서식을 한글로 열어 직접 고칩니다" aria-haspopup="menu"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/></svg>서식 변경</button>
           <button class="btn" id="dsave" hidden>저장</button><button class="btn pri" id="dgo" title="만들기 (Ctrl + Enter)"><svg viewBox="0 0 24 24"><path d="m6 4 14 8-14 8z"/></svg>만들기 <kbd style="background:none;border-color:rgba(255,255,255,.4);color:#fff">Ctrl ↵</kbd></button><button class="ic" id="dx" title="보고서 목록으로 (Esc)" aria-label="보고서 목록으로"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
-    <div class="tplm" id="tplm" role="menu" hidden></div></div>
+    <div class="tplm" id="tplm" role="menu" hidden></div><input type="file" id="tplf" accept=".hwp,.hwpx" hidden></div>
         <div class="dsmp" id="dsmp" hidden></div></div>
         <div class="db" id="db"></div>
         
@@ -215,5 +229,6 @@
 <script src="app.js"></script>
 <script src="report_guide.js"></script>
 <script src="panels.js"></script>
+<script src="rep_admin.js"></script>
 <script src="wiki.js"></script>
 </body></html>

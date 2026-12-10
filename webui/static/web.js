@@ -34,6 +34,12 @@
     copy_text: t => navigator.clipboard?.writeText(t).then(() => true, () => false) ?? false,
     minimize: () => false, maximize: () => false, close: () => false, drag: () => false,
   };
+  // 관리자 일 — 이 브라우저가 든 관리자 열쇠(rep_admin.js)를 인자로 붙인다(중계가 머리글을 넘기지 않아서)
+  const ak = () => window.REP_ADMIN?.key() || "";
+  LOCAL.templates = k => post("templates", [k, ak()]);
+  LOCAL.reset_template = k => post("reset_template", [k, ak()]);
+  LOCAL.tpl_get = k => post("tpl_get", [k, ak()]);
+  LOCAL.tpl_put = (k, i, n, b64) => post("tpl_put", [k, ak(), i, n, b64]);
   // 서버 하나를 여러 사람이 같이 쓴다 — 내가 건 작업(run 이 돌려준 번호)의 소식만 화면에
   const MINE = new Set();
   LOCAL.run = (...a) => post("run", a).then(id => { MINE.add(id); return id; });

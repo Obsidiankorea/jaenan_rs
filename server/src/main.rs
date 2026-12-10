@@ -18,6 +18,7 @@ mod routes;
 mod sample;
 mod store;
 mod telegram;
+mod tpl;
 mod ui;
 mod watch;
 mod wiki;
@@ -59,6 +60,7 @@ impl App {
             ui: ui::Ui::default(),
         });
         ui::load_boxes(&app); // 웹 [범위] 로 고른 그림 범위
+        jaenan_reports::set_my_dir(app.conf.config.join(jaenan_reports::MY_TPL_DIR)); // 웹 관리자가 올린 서식(tpl.rs)
         app
     }
 

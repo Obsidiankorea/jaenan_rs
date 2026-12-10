@@ -138,6 +138,36 @@ fn slot_preview(app: &Arc<App>, kind: &str, tm: &str) -> Value {
     })
 }
 
+/// 관리자 열쇠 → 아이디(아니면 '')
+fn admin(app: &App, key: &Value) -> String {
+    let k = s(key);
+    if k.trim().is_empty() {
+        String::new()
+    } else {
+        app.wiki.who(&k)
+    }
+}
+
+/// 옵션 서랍 판 — 읽기는 기본값을 얹은 서버 설정, 저장은 바뀐 키만 ui_prefs.json 에(PC 는 main_prefs.json — app/src/panels.rs)
+fn panel(app: &App, ns: &str, f: &str, rest: &[Value]) -> Result<Value, String> {
+    use jaenan_ui::opts;
+    if !opts::PANELS.contains(&ns) {
+        return Err(PC_ONLY.into());
+    }
+    match f {
+        "읽기" => Ok(opts::read(ns, &opts::merged(prefs(app))).unwrap_or_default()),
+        "저장" => {
+            let out = opts::form(ns, rest.first().unwrap_or(&Value::Null)).unwrap_or_default();
+            let mut p = prefs(app);
+            p.extend(out.clone());
+            crate::store::write_json(&prefs_path(app), &Value::Object(p))
+                .map_err(|e| format!("설정 저장 실패 — {e}"))?;
+            Ok(Value::Object(out))
+        }
+        _ => Err(PC_ONLY.into()),
+    }
+}
+
 fn job_fetch(app: &Arc<App>, name: &str) -> crate::fetch::JobFetch {
     crate::fetch::JobFetch::new(
         app.net.clone(),
@@ -227,8 +257,81 @@ pub async fn call(app: &Arc<App>, name: &str, a: &[Value]) -> Result<Value, Stri
             .await
             .unwrap_or_else(|_| json!({}))
         }
-        // 서식 변경은 이 PC 서식 — 웹은 서버 서식 그대로
-        "templates" => json!([]),
+        // ── 관리자(위키 관리자 계정 — wiki_admins.json) — 열쇠는 화면이 들고 있다가 관리자 일에 인자로 넘긴다(web.js) ──
+        "rep_admin" => json!({"login": admin(app, arg(a, 0))}),
+        "rep_admin_login" | "rep_admin_passwd" => {
+            let (w, name) = (app.wiki.clone(), name.to_string());
+            let (id, x, y) = (s(arg(a, 0)), s(arg(a, 1)), s(arg(a, 2)));
+            let r = tokio::task::spawn_blocking(move || {
+                if name == "rep_admin_login" {
+                    w.login(&id, &x).map_err(|e| e.1)
+                } else {
+                    w.change_password(&id, &x, &y)
+                }
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+            match r {
+                Ok(mut d) => {
+                    tracing::info!("[보고서 창] 관리자 로그인 {}", s(&d["login"]));
+                    d["ok"] = json!(true);
+                    d
+                }
+                Err(e) => json!({"ok": false, "err": e.chars().take(200).collect::<String>()}),
+            }
+        }
+
+        // ── 옵션 서랍 판(PC 와 같은 판 화면 · 같은 jaenan_ui::opts) — 서버 한 벌(ui_prefs.json) ──
+        "panels" => json!([
+            "_kit",
+            "opt_kit",
+            "opt_hwp",
+            "opt_weather",
+            "opt_daily",
+            "opt_kakao",
+            "opt_alertimg",
+            "opt_nature"
+        ]),
+        "p" => {
+            let (ns, f) = (s(arg(a, 0)), s(arg(a, 1)));
+            let rest = arg(a, 2).as_array().cloned().unwrap_or_default();
+            match panel(app, &ns, &f, &rest) {
+                Ok(v) => json!({"ok": true, "v": v}),
+                Err(e) => json!({"ok": false, "err": e}),
+            }
+        }
+
+        // ── 서식 변경 — 관리자만(서버가 만드는 모든 보고서에 쓰인다). 내려받아 PC 한글에서 고쳐 올린다(tpl.rs) ──
+        "templates" => {
+            if admin(app, arg(a, 1)).is_empty() {
+                json!([])
+            } else {
+                crate::tpl::list(&app.conf.root, &s(arg(a, 0)))
+            }
+        }
+        "tpl_get" | "tpl_put" | "reset_template" => {
+            let who = admin(app, arg(a, 1));
+            if who.is_empty() {
+                return Err("관리자 로그인이 필요합니다(로그인이 끝났으면 다시)".into());
+            }
+            let root = &app.conf.root;
+            let key = s(arg(a, 0));
+            let r = match name {
+                "tpl_get" => crate::tpl::get(root, &key),
+                "reset_template" => crate::tpl::reset(root, &key),
+                _ => crate::tpl::put(
+                    root,
+                    &key,
+                    arg(a, 2).as_u64().unwrap_or(0) as usize,
+                    arg(a, 3).as_u64().unwrap_or(0) as usize,
+                    &s(arg(a, 4)),
+                ),
+            };
+            if name != "tpl_get" && r.as_ref().is_ok_and(|v| v["done"] != false) {
+                tracing::info!("[보고서 창] 서식 {name} {key} — 관리자 {who}");
+            }
+            r?
+        }
         // 하천 주요지점별 수위 — 회의 보고서와 같은 지점 · 값(지도 서버 /api/river)
         "river_now" => {
             let app2 = app.clone();
@@ -344,20 +447,20 @@ async fn run_job(app: Arc<App>, jid: u64, key: String, task: String, dt: String,
         return fail("실제 사례 샘플은 PC 앱에서만 만듭니다".into());
     }
     let p = prefs(&app);
-    let mut args = if let Some(o) = opts.as_object().filter(|o| !o.is_empty()) {
+    // 옵션 판에 저장된 것(ui_prefs.json) 위에 옵션 창 칸을 얹는다(PC app/src/api.rs 와 같다)
+    let mut args = jaenan_ui::cards::prefs_args(
+        &p,
+        &crate::store::read_json(&app.conf.emergency_prefs),
+        &key,
+    );
+    if let Some(o) = opts.as_object().filter(|o| !o.is_empty()) {
         if let Some(all) = jaenan_ui::cards::remember(&p, &key, o) {
             let mut np = p.clone();
             np.insert("card_opts".into(), Value::Object(all));
             let _ = crate::store::write_json(&prefs_path(&app), &Value::Object(np));
         }
-        o.clone()
-    } else {
-        jaenan_ui::cards::prefs_args(
-            &p,
-            &crate::store::read_json(&app.conf.emergency_prefs),
-            &key,
-        )
-    };
+        args.extend(o.clone());
+    }
     if let Some(e) = extra.as_object() {
         args.extend(e.clone());
     }

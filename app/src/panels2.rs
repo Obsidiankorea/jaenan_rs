@@ -10,11 +10,10 @@ use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
 
-static SCHEMA: LazyLock<Value> =
-    LazyLock::new(|| serde_json::from_str(include_str!("schema.json")).expect("schema.json"));
+use jaenan_ui::opts::SCHEMA;
 
 fn s(v: &Value) -> String {
     match v {
@@ -95,13 +94,20 @@ pub async fn call(
             let r = crate::dashlocal::open(&mode, &dash_url()).await;
             crate::dashlocal::idle();
             r.map(|()| {
-                let _ = app
-                    .opener()
-                    .open_url(crate::dashlocal::url("/map.html"), None::<&str>);
+                let u = crate::dashlocal::url("/map.html");
+                if let Err(e) = dash_window(app, &u) {
+                    // 앱 창을 못 띄우면 예전처럼 브라우저로
+                    DASH.lock().unwrap().msg =
+                        format!("[대시보드] 앱 창을 못 띄워 브라우저로 엽니다 — {e}");
+                    let _ = app.opener().open_url(u, None::<&str>);
+                }
                 dash_state()
             })
         }
         ("opt_dashboard", "런처끄기") => {
+            if let Some(w) = app.get_webview_window(DASH_WIN) {
+                let _ = w.close();
+            }
             crate::dashlocal::stop();
             Ok(dash_state())
         }
@@ -1559,6 +1565,72 @@ async fn dash_on() -> Value {
     };
     dash_state()
 }
+/// [런처 열기] 창 이름
+const DASH_WIN: &str = "dash";
+/// 대시보드 [보고서] 단추가 가는 자리 — 창이 이 주소로 가려 하면 막고 이 앱의 보고서 화면을 앞으로(dash_window on_navigation)
+const DASH_REPORT: &str = "/__jaenan/report";
+/// 대시보드 창에 먼저 까는 것 — 오른쪽 위 [보고서](#b-rep)를 이 앱 보고서 화면으로 돌린다(앱에 보고서가 이미 있어 대시보드 안 보고서 창은 겹친다)
+const DASH_JS: &str = r##"(() => {
+  if (!/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) return;
+  document.addEventListener("click", e => {
+    if (!e.target.closest || !e.target.closest("#b-rep")) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    location.href = "/__jaenan/report";
+  }, true);
+  addEventListener("DOMContentLoaded", () => {
+    const b = document.getElementById("b-rep");
+    if (b) { b.title = "보고서 — 기상재난관리 앱의 보고서 화면으로"; b.removeAttribute("aria-haspopup"); }
+  });
+})();"##;
+
+/// 대시보드를 주소창 없는 앱 창으로 — 이미 있으면 그 창을 새로 읽고 앞으로
+fn dash_window(app: &AppHandle, url: &str) -> Result<(), String> {
+    use tauri::{WebviewUrl, WebviewWindowBuilder};
+    let u: tauri::Url = url
+        .parse()
+        .map_err(|e| format!("주소가 이상합니다 — {e}"))?;
+    if let Some(w) = app.get_webview_window(DASH_WIN) {
+        let _ = w.navigate(u);
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    let h = app.clone();
+    WebviewWindowBuilder::new(app, DASH_WIN, WebviewUrl::External(u))
+        .title("경남 기상 대시보드")
+        .inner_size(1440.0, 900.0)
+        .min_inner_size(900.0, 600.0)
+        .center()
+        .maximized(true)
+        .initialization_script(DASH_JS)
+        .on_navigation(move |u| {
+            if u.path() != DASH_REPORT {
+                return true;
+            }
+            let h = h.clone();
+            tauri::async_runtime::spawn(async move { show_reports(&h) });
+            false
+        })
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// 이 앱 창을 앞으로 · 보고서 화면으로(설정 · 위키를 보고 있었으면 닫고)
+fn show_reports(app: &AppHandle) {
+    let Some(w) = app.get_webview_window("main") else {
+        return;
+    };
+    let _ = w.unminimize();
+    let _ = w.show();
+    let _ = w.set_focus();
+    let _ = w.eval(
+        "try{typeof closeSettings==='function'&&document.body.classList.contains('set-on')&&closeSettings()}catch(e){};\
+         (()=>{const b=document.getElementById('wback');if(b&&b.offsetParent)b.click();document.querySelector('.nav[data-v=all]')?.click()})()",
+    );
+}
+
 async fn dash_open(app: &AppHandle, path: &str) -> Value {
     let st = dash_on().await;
     if st["on"] == json!(true) {
