@@ -40,8 +40,6 @@ fn asset() -> Option<&'static str> {
         Some("windows-x64")
     } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         Some("macos-arm64")
-    } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
-        Some("macos-x64")
     } else {
         None
     }

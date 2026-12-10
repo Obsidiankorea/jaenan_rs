@@ -47,7 +47,7 @@ PANELS.opt_dashboard = {
       if (!q("#db-launch").disabled) {
         lm.className = "msg" + (L.on ? " ok" : "");
         lm.innerHTML = L.busy ? E(L.busy) : L.on ? `이 PC 대시보드 켜짐 — ${L.mode === "kma" ? "자체 API" : "gisang.day 에서 받기"}${L.bangjae ? " + 스방(이 PC 수집)" : " · 스방 없음(행망 밖)"} · <a href="#" data-lurl="${E(L.url)}">${E(L.url)}</a>${L.version ? ` · 판 ${E(L.version)}` : ""}`
-          : L.os ? `런처 — 처음 누르면 이 PC 용 대시보드(${E(L.os)})를 내려받습니다${L.version ? `(받아 둔 판 ${E(L.version)})` : ""}. 앱을 닫으면 같이 꺼집니다.` : "이 운영체제용 대시보드는 아직 없습니다(윈도 64비트 · 맥).";
+          : L.os ? `런처 — 처음 누르면 이 PC 용 대시보드(${E(L.os)})를 내려받습니다${L.version ? `(받아 둔 판 ${E(L.version)})` : ""}. 앱을 닫으면 같이 꺼집니다.` : "이 운영체제용 대시보드는 없습니다(윈도 64비트 · M 시리즈 맥만).";
       }
       const a = q("#db-ask");
       a.hidden = !st.ask;
