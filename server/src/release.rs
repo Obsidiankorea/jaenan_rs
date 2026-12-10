@@ -88,7 +88,11 @@ async fn sync(c: &reqwest::Client, rel: &Value, to: &Path, last: &str) -> Result
     }
     tokio::fs::create_dir_all(to).await?;
     let mut got = 0;
-    let mut names: Vec<&String> = want.keys().filter(|n| *n != last).collect();
+    // 목록 파일(releases.<채널>.json · RELEASES)은 판이 바뀌어도 크기가 같을 수 있다 — 크기로 거르지 않고 맨 끝에 늘 새로
+    let is_list = |n: &str| {
+        n == last || n == "RELEASES" || (n.starts_with("releases.") && n.ends_with(".json"))
+    };
+    let mut names: Vec<&String> = want.keys().filter(|n| !is_list(n)).collect();
     names.sort();
     for n in names {
         let (url, size) = &want[n];
@@ -99,10 +103,19 @@ async fn sync(c: &reqwest::Client, rel: &Value, to: &Path, last: &str) -> Result
             got += 1;
         }
     }
-    // 목록 파일은 늘 새로(작다) — 내용이 바뀌었을 수 있다
-    fetch_to(c, &want[last].0, &to.join(last))
-        .await
-        .with_context(|| last.to_string())?;
+    // 목록 파일은 늘 새로(작다) — 내용이 바뀌었을 수 있다. 맥(releases.osx.json)은 윈도 다음에 따로 올라온다
+    let mut lists: Vec<&String> = want.keys().filter(|n| is_list(n) && *n != last).collect();
+    lists.sort();
+    lists.push(
+        want.get_key_value(last)
+            .map(|(k, _)| k)
+            .expect("위에서 확인"),
+    );
+    for n in lists {
+        fetch_to(c, &want[n].0, &to.join(n))
+            .await
+            .with_context(|| n.clone())?;
+    }
     // 이 릴리즈에 없는 옛 파일은 지운다(받다 만 .part 도)
     let mut rd = tokio::fs::read_dir(to).await?;
     while let Some(e) = rd.next_entry().await? {

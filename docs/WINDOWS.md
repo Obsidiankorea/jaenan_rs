@@ -55,3 +55,15 @@ gh workflow run windows.yml -R Obsidiankorea/jaenan_rs -f publish=true    # 공�
 > `pack.ps1` 은 옛 저장소 `build.py --rust`(+ `release-rust.yml`)를 줄마다 옮긴 것이다 — 리눅스 개발 PC(claude-dev)에는 윈도 · pwsh · vpk 가 없어 돌려 보지 못했다.
 > 처음 한 번은 `publish` 없이 돌려 Artifacts 의 `JaenanGisang-win-Setup.exe` 를 윈도 PC 에 깔아 [[Rust 판 검증]] 목록대로 본 뒤 올린다.
 > 볼 것: 한글 파일 이름(`기상보고서.exe` · `dist\릴리즈`)이 깨지지 않는지, 묶음 파일 수가 옛 `build.py --rust` 와 같은지(`[묶음] … 파일 N개`), 설치 · 업데이트 넘겨받기.
+
+## 맥(Apple Silicon) 설치판 — 서명 없음
+
+`windows.yml` 이 윈도와 나란히 `macos-latest` 에서 `deploy/mac/pack.sh` 로 묶고(Velopack 채널 `osx` → `releases.osx.json` · `.pkg` · Portable zip),
+`publish=true` 면 윈도 릴리즈가 생긴 뒤 같은 태그에 `gh release upload` 로 붙인다. NAS 거울은 릴리즈 파일을 전부 받으므로 `/release/app/` 에 같이 온다.
+
+| | 값 |
+|---|---|
+| 설치 | `JaenanGisang-osx-Setup.pkg` → `/Applications` · 실행 파일 `JaenanGisang` |
+| 쓰는 자리 | `~/Library/Application Support/JaenanGisang`(설정 · 로그 · 출력 · 서식 사본) — 앱 묶음 안에는 쓰지 않는다. 켤 때 판이 바뀌었으면 묶음의 `shipped.txt` 파일을 거기로 옮긴다(`home.rs` `sync_bundle`) |
+| 업데이트 | 윈도와 같은 곳(NAS → GitHub), 목록만 `releases.osx.json` · 넘겨받기 없음 |
+| 서명 | 없음(애플 개발자 인증서 없이) — 처음 열 때 '확인되지 않은 개발자': 우클릭 › 열기, 또는 시스템 설정 › 개인정보 보호 및 보안 › '그래도 열기' |

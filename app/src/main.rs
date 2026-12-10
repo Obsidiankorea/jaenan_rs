@@ -24,6 +24,7 @@ use tauri::{WebviewUrl, WebviewWindowBuilder};
 
 fn main() {
     update::startup(); // Velopack 신호(설치 · 업데이트 · 제거)면 여기서 끝난다 · 넘겨받은 설정 되가져오기
+    home::sync_bundle(); // 맥 설치판 — 앱 묶음에 실린 서식 · 견본을 쓰는 자리(~/Library/Application Support)로
     jaenan_core::rtable::set_prefs_dir(home::root()); // 실측 매분 창(min_window) · logs/매분지연.csv
     tauri::Builder::default()
         // 두 번째로 켜면 새로 뜨지 않고 이미 떠 있는 창을 앞으로(맨 먼저 등록해야 한다)

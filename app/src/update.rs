@@ -1,5 +1,8 @@
 //! 설치판(Velopack) 업데이트 — 확인 · 받기 · 적용, 그리고 업데이트 때 사용자 파일 넘겨받기. 파이썬 `appupdate.py` 와 같은 규칙.
 //!
+//! 맥 설치판(/Applications/….app)은 쓰는 자리가 앱 묶음 밖(~/Library/Application Support/JaenanGisang — home.rs)이라
+//! 넘겨받기가 없다 — 업데이트는 목록 releases.osx.json(채널 osx)을 같은 곳에서 읽는다.
+//!
 //! 설치 폴더(%LOCALAPPDATA%\JaenanGisang)
 //!   current\   앱(기상보고서.exe = 이 Rust 판, template\ …) — ⚠️ 업데이트 때 **통째로 새 판으로 바뀐다**
 //!   _carry\    업데이트 동안 잠깐 맡겨 두는 곳 — 새 판이 뜨면 도로 가져가고 지운다
@@ -23,9 +26,12 @@ fn app_dir() -> PathBuf {
         .unwrap_or_default()
 }
 
-/// Velopack 으로 설치된 exe 인가(…\current\ 이고 위에 Update.exe)
+/// Velopack 으로 설치된 exe 인가 — 윈도 …\current\ 이고 위에 Update.exe, 맥 ….app/Contents/MacOS/ 에 UpdateMac
 pub fn installed() -> bool {
     let a = app_dir();
+    if cfg!(target_os = "macos") {
+        return a.join("UpdateMac").is_file() && a.join("sq.version").is_file();
+    }
     a.file_name()
         .is_some_and(|n| n.eq_ignore_ascii_case("current"))
         && a.parent().is_some_and(|p| p.join("Update.exe").is_file())
@@ -127,7 +133,8 @@ pub fn startup() {
         .on_after_update_fast_callback(|_| after_update());
     let mut v = v;
     v.run();
-    if installed() {
+    // 맥은 쓰는 자리가 앱 묶음 밖(home.rs mac_data_dir)이라 넘겨받을 것이 없다
+    if cfg!(windows) && installed() {
         after_update();
     }
 }

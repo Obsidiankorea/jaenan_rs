@@ -1,4 +1,4 @@
-# PC 앱(Tauri 'JaenanGisang') 윈도 설치 묶음 — 손으로만 시작한다(push 로는 안 돈다). docs/WINDOWS.md
+# PC 앱(Tauri 'JaenanGisang') 윈도 · 맥(Apple Silicon, 서명 없음) 설치 묶음 — 손으로만 시작한다(push 로는 안 돈다). docs/WINDOWS.md
 #   gh workflow run windows.yml                     시험 · 빌드 · 묶기만(올리지 않음) — 묶음은 실행 화면 Artifacts 에서 받는다
 #   gh workflow run windows.yml -f publish=true     공개 배포 저장소(Obsidiankorea/jaenan-report-release)에 릴리즈로 올린다
 # 판 이름은 마지막 커밋 시각(v2026.11.27.1245). 같은 커밋을 두 번 올리면 태그가 겹쳐 실패한다.
@@ -65,3 +65,60 @@ jobs:
           path: dist/릴리즈/
           if-no-files-found: ignore
           retention-days: 7
+
+  # 맥(Apple Silicon) — 윈도와 나란히 빌드 · 묶고(서명 없음), 윈도 릴리즈가 생긴 뒤 같은 태그에 붙인다. deploy/mac/pack.sh
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: vpk(Velopack CLI 1.2.161)
+        run: |
+          dotnet tool install -g vpk --version 1.2.161
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+
+      - name: 빌드 · 묶기
+        run: ./deploy/mac/pack.sh
+
+      - name: 묶음 보관
+        uses: actions/upload-artifact@v4
+        with:
+          name: jaenan-gisang-mac
+          path: dist/릴리즈_mac/
+          if-no-files-found: error
+          retention-days: 7
+
+  mac-publish:
+    if: ${{ inputs.publish }}
+    needs: [pack, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: jaenan-gisang-mac
+          path: mac
+
+      - name: 윈도 릴리즈(같은 태그)에 맥 파일 붙이기
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          VER=$(git log -1 --format=%cd --date=format:v%Y.%m.%d.%H%M)
+          ls -l mac
+          gh release upload "$VER" mac/* --repo Obsidiankorea/jaenan-report-release --clobber

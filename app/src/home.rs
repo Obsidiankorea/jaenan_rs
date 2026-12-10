@@ -36,10 +36,87 @@ pub fn root() -> PathBuf {
             .map(PathBuf::from)
             .unwrap_or_default();
     }
-    std::env::current_exe()
+    let exe_dir = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|p| p.to_path_buf()))
-        .unwrap_or_default()
+        .unwrap_or_default();
+    mac_data_dir(&exe_dir).unwrap_or(exe_dir)
+}
+
+/// 맥 설치판(…/기상재난관리.app/Contents/MacOS/)이면 쓰는 자리는 ~/Library/Application Support/JaenanGisang.
+/// 앱 묶음 안은 업데이트 때 통째로 바뀌고, 안에 쓰면 묶음 서명(ad-hoc)이 깨진다 — 실린 파일은 켤 때 거기로 옮긴다(sync_bundle)
+fn mac_data_dir(exe_dir: &std::path::Path) -> Option<PathBuf> {
+    if !cfg!(target_os = "macos") || !in_app_bundle(exe_dir) {
+        return None;
+    }
+    let h = std::env::var_os("HOME")?;
+    Some(
+        PathBuf::from(h)
+            .join("Library")
+            .join("Application Support")
+            .join("JaenanGisang"),
+    )
+}
+
+/// exe 가 `<이름>.app/Contents/MacOS/` 안인가
+fn in_app_bundle(exe_dir: &std::path::Path) -> bool {
+    exe_dir.file_name().is_some_and(|n| n == "MacOS")
+        && exe_dir
+            .parent()
+            .and_then(|c| c.file_name())
+            .is_some_and(|n| n == "Contents")
+}
+
+/// (맥 설치판) 앱 묶음에 실린 파일(shipped.txt 목록 — template · samples …)을 쓰는 자리로 옮긴다.
+/// 윈도 업데이트와 같은 규칙 — 실린 것은 새 판이 이기고, 앱이 만든 것(설정 · 로그 · 사본)은 그대로.
+/// 판이 바뀔 때만(쓰는 자리의 `.bundle_ver` 가 다를 때) 옮긴다
+pub fn sync_bundle() {
+    let Some(exe_dir) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|p| p.to_path_buf()))
+    else {
+        return;
+    };
+    let Some(data) = mac_data_dir(&exe_dir) else {
+        return;
+    };
+    let _ = copy_shipped(&exe_dir, &data);
+}
+
+/// `from` 의 shipped.txt 목록을 `to` 로(실행 파일 · Velopack 부품은 빼고). 표지 `.bundle_ver` = shipped.txt 내용 + exe 크기
+fn copy_shipped(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<usize> {
+    let list = std::fs::read_to_string(from.join("shipped.txt"))?;
+    let exe_len = std::env::current_exe()
+        .and_then(std::fs::metadata)
+        .map(|m| m.len())
+        .unwrap_or(0);
+    let stamp = format!("{exe_len}\n{list}");
+    let mark = to.join(".bundle_ver");
+    if std::fs::read_to_string(&mark).ok().as_deref() == Some(stamp.as_str()) {
+        return Ok(0);
+    }
+    std::fs::create_dir_all(to)?;
+    let mut n = 0;
+    for rel in list.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        if !rel.contains('/') && !rel.contains('.') {
+            continue; // 실행 파일(확장자 없는 맨 위 이름)
+        }
+        if rel.split('/').any(|c| c == ".." || c.is_empty()) {
+            continue;
+        }
+        let src = from.join(rel);
+        if !src.is_file() {
+            continue;
+        }
+        let dst = to.join(rel);
+        if let Some(p) = dst.parent() {
+            std::fs::create_dir_all(p)?;
+        }
+        std::fs::copy(&src, &dst)?;
+        n += 1;
+    }
+    std::fs::write(mark, stamp)?;
+    Ok(n)
 }
 
 pub fn out_dir() -> PathBuf {
@@ -116,4 +193,39 @@ pub fn server_url() -> String {
         .map(|s| s.trim().trim_end_matches('/').to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "https://report.gisang.day".into())
+}
+
+#[cfg(test)]
+mod bundle_tests {
+    use super::*;
+    #[test]
+    fn 앱_묶음_자리를_가른다() {
+        assert!(in_app_bundle(std::path::Path::new(
+            "/Applications/a.app/Contents/MacOS"
+        )));
+        assert!(!in_app_bundle(std::path::Path::new(
+            "/Users/x/Code/gisang/target/release"
+        )));
+    }
+    #[test]
+    fn 실린_파일만_옮기고_만든_것은_둔다() {
+        let d = std::env::temp_dir().join(format!("jaenan_bundle_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (a, b) = (d.join("MacOS"), d.join("data"));
+        std::fs::create_dir_all(a.join("template")).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(a.join("기상보고서"), "bin").unwrap();
+        std::fs::write(a.join("template/a.template"), "new").unwrap();
+        std::fs::write(a.join("shipped.txt"), "기상보고서\ntemplate/a.template\n").unwrap();
+        std::fs::write(b.join("main_prefs.json"), "{}").unwrap();
+        assert_eq!(copy_shipped(&a, &b).unwrap(), 1);
+        assert_eq!(
+            std::fs::read_to_string(b.join("template/a.template")).unwrap(),
+            "new"
+        );
+        assert!(!b.join("기상보고서").exists());
+        assert!(b.join("main_prefs.json").exists());
+        assert_eq!(copy_shipped(&a, &b).unwrap(), 0); // 같은 판이면 다시 안 옮긴다
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }
