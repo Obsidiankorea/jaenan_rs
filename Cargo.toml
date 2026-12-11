@@ -17,5 +17,6 @@ serde_json = "1"
 
 # rhwp 0.9.2 + 캡션 속 누름틀 수정(edwardkim/rhwp#10192) — 우리 포크의 커밋에 고정한다.
 # 캡션(표·그림·글상자 속 그림) 안 누름틀을 목록에 보이고 값을 넣게 한다. 업스트림에 들어오면 이 줄을 뺀다
+# 가지 jaenan/0.9.2-caption-slim = 수정 커밋 bf01e6dff7 을 cargo package 한 파일만(전체 저장소 24GB 는 윈도 빌드 디스크를 넘는다)
 [patch.crates-io]
-rhwp = { git = "https://github.com/Obsidiankorea/rhwp-.git", rev = "bf01e6dff7b96bca106f855b51b0507bad30a16d" }
+rhwp = { git = "https://github.com/Obsidiankorea/rhwp-.git", rev = "bc419f6528dbf02f06b28934f84c1fed9ae4b4a9" }
