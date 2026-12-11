@@ -191,7 +191,7 @@ pub fn situation(kind: Kind, tm: &str) -> Result<(PathBuf, Vec<String>), String>
     std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
     let out = crate::api::unique(
         &out_dir,
-        &format!("{name}_{}00.hwp", &tm12[..10.min(tm12.len())]),
+        &format!("{name}_{}00.hwpx", &tm12[..10.min(tm12.len())]),
     );
     let made = jaenan_reports::situation(&ctx, &full, &jaenan_reports::tpl(&root, tpl), &out, &o);
     drop(ctx);
@@ -352,7 +352,7 @@ pub fn climate(
         };
         let out_dir = home::out_dir();
         std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
-        let out = crate::api::unique(&out_dir, &format!("{name}_{tm12}.hwp"));
+        let out = crate::api::unique(&out_dir, &format!("{name}_{tm12}.hwpx"));
         let t0 = std::time::Instant::now();
         let mut pre = vec![];
         // 현재기온 출처(한파 · 대설 · 기상전망) — 스방 [기온] 화면 먼저(행망), 못 받으면 기상청 AWS 대표지점(climate.현재기온)

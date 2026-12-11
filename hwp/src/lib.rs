@@ -192,18 +192,43 @@ impl Doc {
             .filter(|(k, _)| lost_spots.contains(&spot(k)))
             .map(|(_, n)| n.clone())
             .collect();
-        if lost.is_empty() {
+        let x = if lost.is_empty() {
+            x
+        } else {
+            for (name, k) in &lost {
+                self.core
+                    .set_field_value_by_name_at(name, *k, " ")
+                    .map_err(e)?;
+                self.core
+                    .set_field_value_by_name_at(name, *k, "")
+                    .map_err(e)?;
+            }
+            self.core.export_hwpx_native().map_err(e)?
+        };
+        // 원본에 끝 표시 없이 남은 반쪽 누름틀(칸으로 안 보임)은 HWPX 가 온전한 빈 칸으로 되살린다 — 본문 문단의 것만 지운다
+        let mut d = Doc::open(&x)?;
+        let extra: Vec<Field> = d
+            .fields()
+            .into_iter()
+            .filter(|f| {
+                !f.name.is_empty()
+                    && f.location.path.is_empty()
+                    && !want.iter().any(|(k, _)| *k == field_key(f))
+            })
+            .collect();
+        if extra.is_empty() {
             return Ok(x);
         }
-        for (name, k) in &lost {
-            self.core
-                .set_field_value_by_name_at(name, *k, " ")
-                .map_err(e)?;
-            self.core
-                .set_field_value_by_name_at(name, *k, "")
+        for f in extra.iter().rev() {
+            d.core
+                .remove_field_at(
+                    f.location.section_index,
+                    f.location.para_index,
+                    f.start_char_idx,
+                )
                 .map_err(e)?;
         }
-        self.core.export_hwpx_native().map_err(e)
+        d.core.export_hwpx_native().map_err(e)
     }
     /// 이름 있는 칸마다 (이름|자리, (이름, 같은 이름 중 몇째))
     fn field_keys(&self) -> Vec<(String, (String, usize))> {
