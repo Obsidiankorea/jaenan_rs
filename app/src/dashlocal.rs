@@ -243,6 +243,11 @@ pub async fn open(mode: &str, server: &str) -> Result<(), String> {
             }
             c.env("GN_ORIGIN", server.trim().trim_end_matches('/'))
                 .env("GN_ORIGIN_KEY", key);
+            // 자가 점검 보고(gn-server pccheck) — 있으면 넘긴다(없으면 대시보드가 같은 키 파일을 한 번 더 찾아보고, 없으면 보내지 않는다)
+            let rk = home::key("GN_PC_REPORT_KEY");
+            if !rk.is_empty() {
+                c.env("GN_PC_REPORT_KEY", rk);
+            }
         }
         _ => {
             if home::key("ORG_API_KEY").is_empty() {
