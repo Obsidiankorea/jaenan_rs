@@ -11,6 +11,7 @@ pub mod climate;
 pub mod defaults;
 pub mod emergency;
 pub mod kakao;
+pub mod mois;
 pub mod nature;
 pub mod put;
 pub mod quick;
@@ -229,6 +230,8 @@ pub struct WeatherOpts {
     /// 일일상황보고 [다우지점] — [(mm, 시군, 지점)] 넣을 차례대로. 비면 칸을 건드리지 않는다
     /// (서버판 `_일일다우조각` 이 [] 일 때 — 비 온 곳이 없거나, '강우/강풍 보고서 기준'인데 스방을 못 받았다)
     pub daw: Vec<(f64, String, String)>,
+    /// 일일상황보고 2쪽 「재난안전 예방활동 등」([예방활동] 칸) — None 이면 그 쪽(제목 상자 · 칸)을 지운다
+    pub page2: Option<mois::Page2>,
 }
 
 /// [다우지점] 칸 머리(kma_data_processor.다우지점_머리글)
@@ -297,11 +300,18 @@ fn run(text: &str) -> Run {
     }
 }
 
-/// [상황날짜] 칸 — '11.⁠ 17.(화)' · 줄 바꿈 · 빨간 '20:00'. 월 · 일 사이는 고정폭 빈 칸(U+2007, 한 자리 월은 두 칸 — 서식 견본대로)
+/// [상황날짜] 칸 — '11.⁠ 16.(월)' · 줄 바꿈 · 빨간 '20:00'. 월 · 일 사이는 고정폭 빈 칸(U+2007, 한 자리 월은 두 칸 — 서식 견본대로).
+/// 날짜는 기준일 **전날** — 07시 보고에 넣는 사건 · 사고는 대개 전날 것이다(2026-12 사용자). 시각은 기준 시각 그대로(손으로 고치는 자리)
 fn situation_date(tm: &str) -> Option<Vec<Run>> {
+    use chrono::Datelike;
     const WD: [&str; 7] = ["월", "화", "수", "목", "금", "토", "일"];
-    let d = jaenan_core::dates::parse_day(tm)?;
-    let (m, day, wd) = (d.0, d.1, WD[d.2 as usize]);
+    let d =
+        chrono::NaiveDate::parse_from_str(tm.get(..8)?, "%Y%m%d").ok()? - chrono::Duration::days(1);
+    let (m, day, wd) = (
+        d.month(),
+        d.day(),
+        WD[d.weekday().num_days_from_monday() as usize],
+    );
     let sp = "\u{2007}".repeat(if m >= 10 { 1 } else { 2 });
     let hh = tm.get(8..10)?;
     let mi = tm.get(10..12).filter(|x| !x.is_empty()).unwrap_or("00");
@@ -481,6 +491,17 @@ pub fn situation(
             }
             Ok(_) => {}
             Err(e) => made.skipped.push(format!("{cell}: {e}")),
+        }
+    }
+    if names.contains("예방활동") {
+        match &o.page2 {
+            Some(p) => {
+                doc.para_lines("예방활동", &mois::lines(p))?;
+                made.rich.push("예방활동".into());
+            }
+            None => {
+                doc.drop_paras("예방활동", 1, false)?;
+            }
         }
     }
     // 4. 나머지 칸 글자 — 빈 글 · 'none'(미수집) 은 빈칸 하나(빈 글이면 한글이 칸 안내문을 보인다). 서버판 서식채우기 와 같다

@@ -110,6 +110,83 @@ fn notes(log: &mut Vec<String>) {
     );
 }
 
+/// 일일상황보고 2쪽 「재난안전 예방활동 등」 — 옵션(p2_*)과 고른 행안부 일일상황 파일. 끄면 None(그 쪽을 지운다)
+fn page2(
+    p: &serde_json::Map<String, serde_json::Value>,
+    tm12: &str,
+    log: &mut Vec<String>,
+) -> Option<jaenan_reports::mois::Page2> {
+    use jaenan_reports::mois;
+    if p.get("p2_on").and_then(|v| v.as_bool()) == Some(false) {
+        return None;
+    }
+    let s = |k: &str, d: &str| {
+        p.get(k)
+            .and_then(|v| v.as_str())
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or(d)
+            .to_string()
+    };
+    let day = chrono::NaiveDate::parse_from_str(tm12.get(..8).unwrap_or(""), "%Y%m%d").ok();
+    let mut pg = mois::Page2 {
+        day,
+        ndms_kind: s("p2_ndms_kind", "한파"),
+        ndms_time: s("p2_ndms_time", "11:00"),
+        ndms_sigun: s("p2_ndms_sigun", ""),
+        etc: s("p2_etc", ""),
+        ..Default::default()
+    };
+    let path = s("p2_mois", "");
+    if path.is_empty() {
+        log.push(
+            "[행안부] 일일상황 파일을 고르지 않아 대처상황 · 주요 사고는 비웠습니다(옵션 › 2쪽)"
+                .into(),
+        );
+        return Some(pg);
+    }
+    let f = std::path::Path::new(&path);
+    let name = f
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    match mois::read(f) {
+        Ok(m) => {
+            // 고른 것 — 저장된 목록이 없으면(처음) 다
+            let picked = |k: &str, t: &str| match p.get(k).and_then(|v| v.as_array()) {
+                Some(a) => a.iter().any(|x| x.as_str() == Some(t)),
+                None => true,
+            };
+            pg.blocks = m
+                .blocks
+                .into_iter()
+                .filter(|b| picked("p2_pick_b", &b.title))
+                .collect();
+            pg.accidents = m
+                .accidents
+                .into_iter()
+                .filter(|b| picked("p2_pick_a", &b.title))
+                .collect();
+            log.push(format!(
+                "[행안부] {name} — 대처상황 {}개 · 주요 사고 {}건",
+                pg.blocks.len(),
+                pg.accidents.len()
+            ));
+            // 파일 이름 앞 'yymmdd' 가 보고일과 다르면 알림(어제 파일을 그대로 둔 것)
+            if let (Some(d), Some(y)) = (day, name.get(..6))
+                && y.chars().all(|c| c.is_ascii_digit())
+                && y != d.format("%y%m%d").to_string()
+            {
+                log.push(format!(
+                    "⚠️ [행안부] 파일 날짜({y})가 보고일({})과 다릅니다",
+                    d.format("%y%m%d")
+                ));
+            }
+        }
+        Err(e) => log.push(format!("⚠️ [행안부] {name} 을 읽지 못했습니다: {e}")),
+    }
+    Some(pg)
+}
+
 pub fn situation(kind: Kind, tm: &str) -> Result<(PathBuf, Vec<String>), String> {
     jaenan_core::temps::take_notes(); // 지난 작업이 남긴 것(같은 일꾼 스레드)
     let root = home::root();
@@ -186,6 +263,9 @@ pub fn situation(kind: Kind, tm: &str) -> Result<(PathBuf, Vec<String>), String>
         logo: logo(),
         maps,
         daw,
+        page2: (kind == Kind::Daily)
+            .then(|| page2(&p, &tm12, &mut log))
+            .flatten(),
     };
     let out_dir = home::out_dir();
     std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;

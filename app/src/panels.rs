@@ -54,6 +54,21 @@ pub async fn call(app: &tauri::AppHandle, ns: &str, f: &str, a: &[Value]) -> Res
         ("set_keys", "저장") => keys_save(&arg(0)),
         ("set_keys", "확인") => Ok(keys_check(&s(&arg(0))).await),
         ("set_source", "읽기") => Ok(source_read()),
+        // 일일상황보고 2쪽 — 고른 행안부 일일상황 파일의 대처상황 묶음 · 주요 사고(옵션 창 고르기 목록)
+        ("opt_daily", "행안부") => {
+            let f = PathBuf::from(s(&arg(0)));
+            let m = jaenan_reports::mois::read(&f)?;
+            let b = |v: Vec<jaenan_reports::mois::Block>| -> Vec<Value> {
+                v.into_iter()
+                    .map(|b| json!({"title": b.title, "lines": b.lines}))
+                    .collect()
+            };
+            Ok(json!({
+                "name": f.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+                "blocks": b(m.blocks),
+                "accidents": b(m.accidents),
+            }))
+        }
         ("set_source", "저장") => source_save(&arg(0)),
         ("set_source", "확인") => Ok(source_check(&arg(0)).await),
         ("set_update", "상태") => Ok(json!({"available": false})),

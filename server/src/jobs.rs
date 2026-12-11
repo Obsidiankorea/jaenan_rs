@@ -681,6 +681,7 @@ fn situation(
         logo: logo(env),
         maps,
         daw,
+        page2: None, // 서버판은 2쪽을 지운다(행안부 파일은 PC 에서 고른다)
     };
     let name = kind.name();
     let out = env.work.join(format!("{name}_{tm}.hwpx"));

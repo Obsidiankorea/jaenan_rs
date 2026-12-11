@@ -892,6 +892,23 @@ impl Doc {
 }
 
 impl Doc {
+    /// 쪽 수 · 쪽 하나를 SVG 로(눈으로 보는 시험용)
+    pub fn page_count(&self) -> u32 {
+        self.core.page_count()
+    }
+    pub fn page_svg(&self, page: u32) -> Result<String> {
+        self.core.render_page_svg_native(page).map_err(e)
+    }
+
+    /// 본문 최상위 문단 글 — 문단 하나에 한 줄(구역 차례대로). 표 · 글상자 안 글은 넣지 않는다(행안부 일일상황 읽기 — reports::mois)
+    pub fn body_lines(&self) -> Vec<String> {
+        let doc = self.core.document();
+        doc.sections
+            .iter()
+            .flat_map(|s| s.paragraphs.iter().map(|p| p.text.clone()))
+            .collect()
+    }
+
     /// 기준 자료(골든) — 누름틀 값(문서 차례, 같은 이름은 차례로) · 본문 최상위 표 글자 · 그림 수/크기(mm, 0.1 단위).
     /// 파이썬 판이 만든 hwp 와 Rust 판이 만든 hwp 를 이 꼴로 뽑아 견준다(docs/Rust 리빌드 계획.md 0단계).
     /// 그림은 바이트가 아니라 개수 · 크기만 — 그림 파일 자체의 비교는 4단계(그림)에서 눈으로.

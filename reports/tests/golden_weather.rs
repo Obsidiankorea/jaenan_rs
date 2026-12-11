@@ -65,6 +65,7 @@ fn check(kind: Kind, golden: &str, template: &str) {
         logo: Some(root().join("template/logos/도민과 함께 경남 대도약.png")),
         maps: vec![],
         daw: vec![],
+        page2: None,
     };
     let made = situation(&ctx, &fl, &root().join(template), &out, &o).unwrap();
     println!(
@@ -114,6 +115,24 @@ fn check(kind: Kind, golden: &str, template: &str) {
     if got["tables"] != want["tables"] {
         bad += 1;
         println!("  ✗ 표 글자가 다르다");
+        // 처음 다른 줄 몇 개 — 어디가 다른지 바로 보이게
+        let rows = |v: &Value| -> Vec<Value> {
+            v.as_array()
+                .into_iter()
+                .flatten()
+                .flat_map(|t| t.as_array().cloned().unwrap_or_default())
+                .collect()
+        };
+        let (g, w) = (rows(&got["tables"]), rows(&want["tables"]));
+        for (i, (a, b)) in g
+            .iter()
+            .zip(&w)
+            .enumerate()
+            .filter(|(_, (a, b))| a != b)
+            .take(3)
+        {
+            println!("    줄 {i}: 파이썬 {b} · Rust {a}");
+        }
     }
     if got["pictures"] != want["pictures"] {
         bad += 1;
@@ -235,6 +254,12 @@ fn daily_daw_field_text() {
             (5.5, "함양군".into(), "평정".into()),
             (4.5, "산청군".into(), "지리산".into()),
         ],
+        page2: Some(jaenan_reports::mois::Page2 {
+            ndms_kind: "한파".into(),
+            ndms_time: "11:00".into(),
+            etc: "교통안전 모니터링 철저".into(),
+            ..Default::default()
+        }),
     };
     let made = situation(
         &ctx,
@@ -245,6 +270,18 @@ fn daily_daw_field_text() {
     )
     .unwrap();
     assert!(made.rich.contains(&"다우지점".to_string()), "{made:?}");
+    assert!(made.rich.contains(&"예방활동".to_string()), "{made:?}");
+    // 2쪽 — 제목 상자 뒤 줄마다 문단(휴먼명조 13pt)
+    let body = Doc::open_path(&out).unwrap().body_lines();
+    assert!(
+        body.iter()
+            .any(|l| l.contains("(기타 조치사항) 교통안전 모니터링 철저")),
+        "{body:?}"
+    );
+    assert!(
+        body.iter()
+            .any(|l| l.starts_with("\u{F02B3} 국내 주요 사고"))
+    );
     let got = Doc::open_path(&out).unwrap().snapshot();
     let daw = got["fields"]
         .as_array()

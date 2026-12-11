@@ -1,0 +1,431 @@
+//! 일일상황보고 2쪽 「재난안전 예방활동 등」 — 행정안전부 「국민 안전관리 일일상황(06시)」 hwpx 를 읽어 채운다(2026-12 사용자).
+//!
+//! 행안부 문서 「2. 주요 재난안전 관리상황」 아래의 `□ … 대처상황` 묶음(구제역 · ASF · AI · 대설 …)과 `□ 주요 사고` 의
+//! `○(화재)…` 같은 항목을 나눠 읽고([`parse`]), 사용자가 옵션 창에서 고른 것만 우리 서식 꼴로 옮긴다([`lines`]).
+//! 우리 꼴 — 맨 앞 `○` 를 떼고, `○발생현황(12.10.): 2건` → `(발생현황) 12.10.(목) 2건`, 사고 날짜에는 요일을 붙인다.
+//! `< … >` 꼬리표와 표(한랭질환 · 전력수급 · 현장점검)는 옮기지 않는다(우리 보고서도 대개 뺀다).
+//! 글꼴은 전부 휴먼명조 13pt(사용자) — 제목 줄만 굵게.
+
+use chrono::{Datelike, NaiveDate};
+use jaenan_hwp::{Doc, ParaRun};
+use regex::Regex;
+use std::sync::LazyLock;
+
+/// 행안부 묶음 하나 — 제목(`□` 뗀 것)과 그 아래 줄(행안부 글 그대로, 앞 칸 포함)
+#[derive(Debug, Clone, PartialEq)]
+pub struct Block {
+    pub title: String,
+    pub lines: Vec<String>,
+}
+
+/// 읽은 행안부 문서 — 대처상황 묶음들 · 주요 사고 항목들(항목 제목 = 첫 줄)
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Mois {
+    pub blocks: Vec<Block>,
+    pub accidents: Vec<Block>,
+}
+
+/// 행안부 hwpx(hwp) 를 열어 나눈다
+pub fn read(path: &std::path::Path) -> Result<Mois, String> {
+    let doc = Doc::open_path(path)?;
+    Ok(parse(&doc.body_lines()))
+}
+
+fn t(l: &str) -> &str {
+    l.trim_matches(|c: char| c.is_whitespace() || c == '\u{3000}')
+}
+
+/// 한 줄로 고르게 — 문단 안 줄 바꿈(제목 뒤 ※ 줄) · 탭 · 한글 고정폭 빈칸(U+2007)은 보통 빈칸으로, 글 사이 빈칸 여럿은 하나로(앞 들여쓰기는 둔다)
+fn norm(l: &str) -> String {
+    let l = l.replace(['\n', '\r', '\t', '\u{2007}'], " ");
+    let body = l.trim_start();
+    let lead = &l[..l.len() - body.len()];
+    let mut out = lead.to_string();
+    let mut sp = false;
+    for c in body.chars() {
+        if c == ' ' {
+            if !sp {
+                out.push(c);
+            }
+            sp = true;
+        } else {
+            out.push(c);
+            sp = false;
+        }
+    }
+    out.trim_end().to_string()
+}
+
+/// 본문 줄 → 묶음 · 사고. 「2. 주요 재난안전」 줄부터 「참고」 줄 앞까지(못 찾으면 처음 `□` 부터 끝까지)
+pub fn parse(lines: &[String]) -> Mois {
+    let start = lines
+        .iter()
+        .position(|l| t(l).starts_with("2.") && t(l).contains("주요 재난안전"))
+        .map(|i| i + 1)
+        .unwrap_or(0);
+    let mut m = Mois::default();
+    let mut cur: Option<Block> = None; // 지금 묶음(대처상황)
+    let mut acc = false; // 주요 사고 묶음 안
+    let mut skip = false; // < … > 꼬리표 뒤(표) — 다음 ○ · □ 까지 건너뛴다
+    let flush = |cur: &mut Option<Block>, m: &mut Mois, acc: bool| {
+        if let Some(b) = cur.take() {
+            if acc {
+                m.accidents.push(b);
+            } else {
+                m.blocks.push(b);
+            }
+        }
+    };
+    for l in &lines[start.min(lines.len())..] {
+        let l = &norm(l);
+        let s = t(l);
+        if s.starts_with("참고") {
+            break;
+        }
+        if s.is_empty() {
+            continue;
+        }
+        if let Some(title) = s.strip_prefix('□') {
+            flush(&mut cur, &mut m, acc);
+            let title = t(title).to_string();
+            acc = title.replace(' ', "").starts_with("주요사고");
+            skip = false;
+            if !acc {
+                cur = Some(Block {
+                    title,
+                    lines: vec![],
+                });
+            }
+            continue;
+        }
+        if s.starts_with('<') {
+            skip = true;
+            if acc {
+                flush(&mut cur, &mut m, acc);
+            }
+            continue;
+        }
+        if acc {
+            if s.starts_with('○') {
+                flush(&mut cur, &mut m, acc);
+                skip = false;
+                cur = Some(Block {
+                    title: s.to_string(),
+                    lines: vec![l.trim_end().to_string()],
+                });
+            } else if !skip && let Some(b) = cur.as_mut() {
+                b.lines.push(l.trim_end().to_string());
+            }
+        } else {
+            if s.starts_with('○') {
+                skip = false;
+            }
+            if !skip && let Some(b) = cur.as_mut() {
+                b.lines.push(l.trim_end().to_string());
+            }
+        }
+    }
+    flush(&mut cur, &mut m, acc);
+    m
+}
+
+const WD: [&str; 7] = ["월", "화", "수", "목", "금", "토", "일"];
+
+/// '12.10.' 의 날짜 — 해는 기준일에서(기준일보다 두 달 넘게 뒤면 지난해)
+fn date_of(day: NaiveDate, mo: u32, d: u32) -> Option<NaiveDate> {
+    let y = if mo > day.month() + 1 {
+        day.year() - 1
+    } else {
+        day.year()
+    };
+    NaiveDate::from_ymd_opt(y, mo, d)
+}
+
+static DATE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(\d{1,2})\.\s?(\d{1,2})\.(\s*\()?").unwrap());
+
+/// 처음 나오는 'M.D.' 에 요일을 붙인다('12.10.08:09' → '12.10.(목)08:09'). 이미 '(' 가 붙어 있으면 그대로
+fn add_wd(s: &str, day: NaiveDate) -> String {
+    let Some(c) = DATE.captures(s) else {
+        return s.to_string();
+    };
+    let all = c.get(0).unwrap();
+    if c.get(3).is_some() {
+        return s.to_string();
+    }
+    let (mo, d) = (c[1].parse().unwrap_or(0), c[2].parse().unwrap_or(0));
+    let Some(dt) = date_of(day, mo, d) else {
+        return s.to_string();
+    };
+    format!(
+        "{}({}){}",
+        &s[..all.end()],
+        WD[dt.weekday().num_days_from_monday() as usize],
+        &s[all.end()..]
+    )
+}
+
+static LABEL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^○\s*([^:：()]+(?:\([^()]*\)[^:：()]+)?)(?:\(([^()]*)\))?\s*[:：]\s*").unwrap()
+});
+
+/// 대처상황 묶음 줄 하나 → 우리 꼴. '○발생(확진)현황(12.10.): 2건' → '(발생(확진)현황) 12.10.(목) 2건'
+fn block_line(l: &str, day: NaiveDate) -> String {
+    let lead: String = l.chars().take_while(|c| c.is_whitespace()).collect();
+    let s = t(l);
+    if !s.starts_with('○') {
+        return l.to_string();
+    }
+    if let Some(c) = LABEL.captures(s) {
+        let rest = &s[c.get(0).unwrap().end()..];
+        let when = c.get(2).map(|w| add_wd(w.as_str(), day));
+        return match when {
+            Some(w) => format!("{lead}({}) {w} {rest}", t(&c[1])),
+            None => format!("{lead}({}) {rest}", t(&c[1])),
+        };
+    }
+    format!("{lead}{}", t(s.trim_start_matches('○')))
+}
+
+/// 사고 첫 줄 → '(화재)12.10.(목)08:09경/…'
+fn accident_line(l: &str, day: NaiveDate) -> String {
+    let lead: String = l.chars().take_while(|c| c.is_whitespace()).collect();
+    format!("{lead}{}", add_wd(t(t(l).trim_start_matches('○')), day))
+}
+
+/// 2쪽에 넣을 것 — 앱 옵션(재난대응 훈련 · 기타 조치사항)과 고른 행안부 묶음 · 사고
+#[derive(Debug, Clone, Default)]
+pub struct Page2 {
+    /// 보고 기준일(07시 보고의 그날). 훈련 · 점검 날짜는 그 전날
+    pub day: Option<NaiveDate>,
+    /// NDMS 정기 훈련 — 종류(한파 · 가축질병 …) · 시각
+    pub ndms_kind: String,
+    pub ndms_time: String,
+    /// 훈련 시군 — 비면 요일 차례([`ndms_sigun`])
+    pub ndms_sigun: String,
+    /// (기타 조치사항) 글
+    pub etc: String,
+    pub blocks: Vec<Block>,
+    pub accidents: Vec<Block>,
+}
+
+/// NDMS 도 주관 정기 훈련 — 요일마다 3개 시군(우리 보고서 11.30.~12.11. 차례). 주말은 없다
+pub fn ndms_sigun(d: NaiveDate) -> &'static str {
+    match d.weekday().num_days_from_monday() {
+        0 => "창원, 진주, 통영",
+        1 => "사천, 김해, 밀양",
+        2 => "거제, 양산, 의령",
+        3 => "함안, 창녕, 고성",
+        4 => "남해, 하동, 산청",
+        _ => "",
+    }
+}
+
+/// '12. 10.(목)' — 우리 서식 1항 날짜 꼴
+fn md(d: NaiveDate) -> String {
+    format!(
+        "{}. {}.({})",
+        d.month(),
+        d.day(),
+        WD[d.weekday().num_days_from_monday() as usize]
+    )
+}
+
+/// 번호 글자 󰊱 󰊲 … (한컴 글자 U+F02B1~)
+pub fn num(i: usize) -> String {
+    char::from_u32(0xF02B1 + i as u32)
+        .map(String::from)
+        .unwrap_or_else(|| format!("{}.", i + 1))
+}
+
+pub const FONT: &str = "휴먼명조";
+pub const PT: f64 = 13.0;
+
+fn run(text: String, bold: bool) -> Vec<ParaRun> {
+    vec![ParaRun {
+        text,
+        bold,
+        pt: Some(PT),
+        spacing: 0,
+        font: Some(FONT.into()),
+    }]
+}
+
+/// 2쪽 줄들(줄마다 문단 하나) — 제목 줄은 굵게
+pub fn lines(p: &Page2) -> Vec<Vec<ParaRun>> {
+    let day = p.day.unwrap_or_else(|| chrono::Local::now().date_naive());
+    let prev = day.pred_opt().unwrap_or(day);
+    let mut out = vec![];
+    let mut n = 0;
+    let mut head = |out: &mut Vec<Vec<ParaRun>>, title: &str| {
+        out.push(run(format!("{} {title}", num(n)), true));
+        n += 1;
+    };
+    head(&mut out, "재난대응 능력강화 훈련 및 점검 실시");
+    let sigun = if p.ndms_sigun.trim().is_empty() {
+        ndms_sigun(prev).to_string()
+    } else {
+        p.ndms_sigun.trim().to_string()
+    };
+    if !sigun.is_empty() {
+        out.push(run(
+            format!(
+                "  국가재난관리시스템(NDMS) 도 주관 정기 훈련 ({}{}): {} / {sigun}",
+                md(prev),
+                p.ndms_time.trim(),
+                p.ndms_kind.trim()
+            ),
+            false,
+        ));
+    }
+    out.push(run(
+        format!(
+            "  국가재난안전통신망(PS-LTE) 정기교신 점검 ({}16:00): 50개 기관 (시․군 18, 소방․경찰 등 재난대응기관 32)",
+            md(prev)
+        ),
+        false,
+    ));
+    head(&mut out, "경상남도 안전관리대책 추진현황");
+    if !p.etc.trim().is_empty() {
+        out.push(run(format!(" (기타 조치사항) {}", p.etc.trim()), false));
+    }
+    for b in &p.blocks {
+        head(&mut out, &b.title);
+        for l in &b.lines {
+            out.push(run(block_line(l, day), false));
+        }
+    }
+    head(&mut out, "국내 주요 사고");
+    if p.accidents.is_empty() {
+        out.push(run("  특이사항 없음".into(), false));
+    }
+    for a in &p.accidents {
+        for (i, l) in a.lines.iter().enumerate() {
+            let l = if i == 0 {
+                accident_line(l, day)
+            } else {
+                l.clone()
+            };
+            out.push(run(l, false));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> Vec<String> {
+        [
+            "1. 기상상황",
+            "2. 주요 재난안전 관리상황",
+            "□ 12.8.~10일 대설‧강수 대처상황 ※행안부대설‧강수초기대응반 가동(12.10. 04:00~18:00)",
+            " ○인명/시설피해(12.10. 18시): 없음잠정   ※ (소방) 20건",
+            " ○통제상황(05시):(여객선)1개항로1척(울릉~독도) ※기상악화",
+            "    (국립공원)2개공원 38개구간(태백21,설악17) ※시설물점검",
+            "< 한랭질환 응급실감시체계 운영 현황 >",
+            "",
+            "□ 구제역(FMD) 대처상황       ※ 위기경보 ´심각´",
+            " ○발생(확진)현황(12.10.): 2건*(경기 안성)",
+            " ○조치사항:(농식품부) 발생농장 차량 등 출입차단",
+            "      (행안부) 지대본 운영 철저",
+            "□ 주요 사고",
+            " ○(화재)12.10.08:09경/서울광진구광장동/연기발생(완진10:08)/인명피해없음",
+            "   ※안전안내문자발송(2회)",
+            " ○(지진)12.10.20:58경/제주 제주시 서쪽 57km 해역",
+            "< (행안부)자연재난실장,현장점검(12.10.) >",
+            "",
+            "참고. 기상상황",
+            "□ 기상특보",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect()
+    }
+
+    #[test]
+    fn 행안부_묶음과_사고를_나눈다() {
+        let m = parse(&sample());
+        assert_eq!(m.blocks.len(), 2);
+        assert!(m.blocks[0].title.starts_with("12.8.~10일 대설"));
+        assert_eq!(m.blocks[0].lines.len(), 3, "< > 꼬리표 뒤는 뺀다");
+        assert_eq!(m.blocks[1].lines.len(), 3);
+        assert_eq!(m.accidents.len(), 2);
+        assert_eq!(m.accidents[0].lines.len(), 2);
+        assert_eq!(
+            m.accidents[1].lines.len(),
+            1,
+            "현장점검 꼬리표는 사고가 아니다"
+        );
+    }
+
+    #[test]
+    fn 우리_꼴로_바꾼다() {
+        let d = NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+        assert_eq!(
+            block_line(" ○발생(확진)현황(12.10.): 2건*(경기 안성)", d),
+            " (발생(확진)현황) 12.10.(목) 2건*(경기 안성)"
+        );
+        assert_eq!(
+            block_line(" ○인명/시설피해(12.10. 18시): 없음잠정", d),
+            " (인명/시설피해) 12.10.(목) 18시 없음잠정"
+        );
+        assert_eq!(
+            block_line(" ○조치사항:(농식품부) 출입차단", d),
+            " (조치사항) (농식품부) 출입차단"
+        );
+        assert_eq!(
+            accident_line(" ○(화재)12.10.08:09경/서울", d),
+            " (화재)12.10.(목)08:09경/서울"
+        );
+        assert_eq!(
+            accident_line(" ○(화재)12.1.(화) 22:53경", d),
+            " (화재)12.1.(화) 22:53경"
+        );
+        // 1월 보고서의 12월 사고는 지난해
+        let j = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+        assert_eq!(
+            accident_line("○(화재)12.31.23:00경", j),
+            "(화재)12.31.(목)23:00경"
+        );
+    }
+
+    #[test]
+    fn 둘째_쪽_줄() {
+        let m = parse(&sample());
+        let p = Page2 {
+            day: NaiveDate::from_ymd_opt(2026, 12, 11),
+            ndms_kind: "한파".into(),
+            ndms_time: "11:00".into(),
+            etc: "교통안전 모니터링 철저".into(),
+            blocks: vec![m.blocks[1].clone()],
+            accidents: m.accidents.clone(),
+            ..Default::default()
+        };
+        let txt: Vec<String> = lines(&p)
+            .iter()
+            .map(|r| r.iter().map(|x| x.text.as_str()).collect())
+            .collect();
+        assert!(
+            txt[1].contains("(12. 10.(목)11:00): 한파 / 함안, 창녕, 고성"),
+            "{}",
+            txt[1]
+        );
+        assert!(txt[2].contains("(12. 10.(목)16:00)"));
+        assert!(txt[3].starts_with('\u{F02B2}'));
+        assert_eq!(txt[4], " (기타 조치사항) 교통안전 모니터링 철저");
+        assert!(txt[5].starts_with("\u{F02B3} 구제역"));
+        assert!(txt[9].starts_with("\u{F02B4} 국내 주요 사고"));
+        assert_eq!(
+            txt[10],
+            " (화재)12.10.(목)08:09경/서울광진구광장동/연기발생(완진10:08)/인명피해없음"
+        );
+        assert!(
+            lines(&p)
+                .iter()
+                .flatten()
+                .all(|r| r.font.as_deref() == Some(FONT) && r.pt == Some(PT))
+        );
+    }
+}
