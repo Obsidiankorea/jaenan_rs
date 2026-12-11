@@ -432,11 +432,18 @@ pub fn check_and_download() -> serde_json::Value {
     json!({"state": "error", "err": errs.join(" · ")})
 }
 
-/// 받아 둔 새 판으로 바꾸고 다시 켠다(이 프로그램은 끝난다)
+/// 받아 둔 새 판으로 바꾸고 다시 켠다(이 프로그램은 끝난다).
+/// Velopack 은 곧바로 exit(0) 해서 앱 끝내기(RunEvent::Exit — 대시보드 내리기)가 돌지 않는다. 이 앱이 띄운 대시보드(gn-server)가
+/// current 안 파일 · DB 를 잡고 있으면 current 를 못 바꿔 옛 판으로 되돌아간다 — 먼저 내리고, 대시보드 자료도 current 밖으로(이름만)
 pub fn apply() -> bool {
     let Some((um, info)) = READY.lock().unwrap().take() else {
         return false;
     };
+    crate::dashlocal::stop();
+    let app = app_dir();
+    if let Some(root) = app.parent() {
+        move_state_out(&app, root);
+    }
     um.apply_updates_and_restart(&info).is_ok()
 }
 
