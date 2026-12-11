@@ -77,10 +77,26 @@ fn check(kind: Kind, golden: &str, template: &str) {
     )
     .unwrap();
     let want = modernize(want);
-    let (gf, wf) = (
-        got["fields"].as_array().unwrap(),
-        want["fields"].as_array().unwrap(),
-    );
+    // 캡션 속 칸(일일상황보고 '기준강수량' — 글상자 속 그림 캡션)은 rhwp #10192 전까지 못 찾아 파이썬 판도 비워 두었다.
+    // 그 수정이 든 rhwp 에서는 보이고 채워진다 — 파이썬 기준 문서에 없는 그 칸만 빼고 견준다
+    let caption_only = ["기준강수량"];
+    let wf_names: Vec<&str> = want["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|f| f[0].as_str())
+        .collect();
+    let gf_kept: Vec<Value> = got["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| {
+            let n = f[0].as_str().unwrap_or("");
+            !(caption_only.contains(&n) && !wf_names.contains(&n))
+        })
+        .cloned()
+        .collect();
+    let (gf, wf) = (&gf_kept, want["fields"].as_array().unwrap());
     let mut bad = 0;
     for (i, w) in wf.iter().enumerate() {
         let g = gf.get(i).cloned().unwrap_or(Value::Null);
