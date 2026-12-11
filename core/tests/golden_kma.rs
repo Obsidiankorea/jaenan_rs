@@ -97,11 +97,11 @@ fn values_match_python() {
                     continue;
                 }
                 let w = w.as_str().unwrap_or("");
-                // 예보 표 강수(+1~+10 g)는 개편(2026-12) 뒤 강수가능성 낱말 — 녹화 때 파이썬 값(%)도 같은 낱말로 바꿔 견준다
+                // 중기 예보 강수(+4~+10 g)는 개편(2026-12) 뒤 강수가능성 낱말 — 녹화 때 파이썬 값(%)도 같은 낱말로 바꿔 견준다
                 let is_mid_g = k
                     .strip_prefix('+')
                     .and_then(|x| x.split_once('g'))
-                    .is_some_and(|(n, _)| n.parse::<i64>().is_ok_and(|n| (1..=10).contains(&n)));
+                    .is_some_and(|(n, _)| n.parse::<i64>().is_ok_and(|n| (4..=10).contains(&n)));
                 let w_mid;
                 let w = if is_mid_g && w != "none" {
                     w_mid = jaenan_core::mid::rpos_grade(w);

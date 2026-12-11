@@ -330,8 +330,6 @@ pub fn situation(
         // 서식 날짜 옆에 박힌 '17시' → 07시 보고(아침). 채우기 전에 바꿔 특보 글의 '17시'는 건드리지 않는다
         let _ = doc.replace_all("17시", "07시");
     }
-    // 예보 표 줄 이름 — 기상청 중기예보 개편(2026-12): 강수확률(%) → 강수가능성(거의없음 · 조금 · 보통 · 높음). 채우기 전에(특보 · 통보문 글은 그대로)
-    let _ = doc.replace_all("강수확률", "강수가능성");
     let names = doc.field_names();
     let mut placed: BTreeSet<String> = BTreeSet::new();
     // 1. 날씨 아이콘 · 로고

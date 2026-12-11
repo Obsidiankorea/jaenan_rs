@@ -77,6 +77,8 @@ fn check(kind: Kind, golden: &str, template: &str) {
     )
     .unwrap();
     let want = modernize(want);
+    let mut got = got;
+    grade_rain_row(&mut got);
     // 캡션 속 칸(일일상황보고 '기준강수량' — 글상자 속 그림 캡션)은 rhwp #10192 전까지 못 찾아 파이썬 판도 비워 두었다.
     // 그 수정이 든 rhwp 에서는 보이고 채워진다 — 파이썬 기준 문서에 없는 그 칸만 빼고 견준다
     let caption_only = ["기준강수량"];
@@ -129,7 +131,28 @@ fn check(kind: Kind, golden: &str, template: &str) {
     assert_eq!(bad, 0, "{golden}: 파이썬 서버판과 다른 곳이 있다(위 ✗)");
 }
 
-/// 파이썬 기준 문서는 기상청 중기예보 개편(2026-12) 전 — 예보 표 '강수확률' 줄(%)을 지금 모양('강수가능성' · 네 단계 낱말)으로 바꿔 견준다
+/// 표 '강수확률' 줄은 단기(%) · 중기(낱말)가 한 줄에 섞인다 — 칸마다 어느 날인지 몰라 양쪽 다 낱말로 맞춰 견준다
+fn grade_rain_row(v: &mut Value) {
+    for t in v["tables"].as_array_mut().into_iter().flatten() {
+        for row in t.as_array_mut().into_iter().flatten() {
+            let Some(cells) = row.as_array_mut() else {
+                continue;
+            };
+            if cells.first().and_then(Value::as_str) == Some("강수확률") {
+                for c in cells.iter_mut().skip(1) {
+                    if let Some(s) = c.as_str()
+                        && s != "none"
+                        && !s.is_empty()
+                    {
+                        *c = Value::from(jaenan_core::mid::rpos_grade(s));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// 파이썬 기준 문서는 기상청 중기예보 개편(2026-12) 전 — 중기(+4~+10) 강수 칸(%)을 지금 모양(네 단계 낱말)으로 바꿔 견준다
 fn modernize(mut want: Value) -> Value {
     let grade = |v: &mut Value| {
         if let Some(s) = v.as_str()
@@ -143,23 +166,13 @@ fn modernize(mut want: Value) -> Value {
         let is_g = f[0].as_str().is_some_and(|n| {
             n.strip_prefix('+')
                 .and_then(|x| x.split_once('g'))
-                .is_some_and(|(d, _)| d.parse::<u8>().is_ok())
+                .is_some_and(|(d, _)| d.parse::<u8>().is_ok_and(|d| (4..=10).contains(&d)))
         });
         if is_g {
             grade(&mut f[1]);
         }
     }
-    for t in want["tables"].as_array_mut().into_iter().flatten() {
-        for row in t.as_array_mut().into_iter().flatten() {
-            let Some(cells) = row.as_array_mut() else {
-                continue;
-            };
-            if cells.first().and_then(Value::as_str) == Some("강수확률") {
-                cells[0] = Value::from("강수가능성");
-                cells.iter_mut().skip(1).for_each(grade);
-            }
-        }
-    }
+    grade_rain_row(&mut want);
     want
 }
 

@@ -1,4 +1,4 @@
-//! 중기예보 — +4~+10 강수확률(보고서 칸은 강수가능성 낱말, rpos_grade) · 날씨(fct_afs_wl, 경남 11H20000) · 기온(fct_afs_wc, 창원 · 통영 · 거창 · 진주 4구역).
+//! 중기예보 — +4~+10 강수확률(보고서 칸은 강수가능성 낱말, rpos_grade — 단기 +1~+3 은 % 그대로) · 날씨(fct_afs_wl, 경남 11H20000) · 기온(fct_afs_wc, 창원 · 통영 · 거창 · 진주 4구역).
 //! 파이썬 process_forecast_data_and_set_variables · process_temperature_data_and_set_variables · put_weather_fields(중기=True).
 //!
 //! - 날짜는 '기준일로부터 며칠'로 칸을 고른다(18시 발표는 +5 부터 — 그글피는 단기예보 몫).
@@ -100,7 +100,11 @@ pub fn run(ctx: &mut Ctx) -> Mid {
     if let Some((h, rows)) = kma::get_text(ctx.fetch, &url).and_then(|t| table(&t)) {
         let rows = latest_only(&h, rows);
         let col = |n: &str| h.iter().position(|x| x == n);
-        let (ief, imod, irn, iwf) = (col("TM_EF"), col("MOD"), col("RN_ST"), col("WF"));
+        // 강수 열 — RN_ST(강수확률 %). 기상청 중기예보 개편(2026-12) 뒤 이름이 바뀌었을 수 있어 RN 으로 시작하는 열도 본다
+        let irn = col("RN_ST").or_else(|| h.iter().position(|x| x.starts_with("RN")));
+        let (ief, imod, iwf) = (col("TM_EF"), col("MOD"), col("WF"));
+        let mut any_rn = false;
+        let n_rows = rows.len();
         let mut seen = std::collections::HashSet::new();
         for r in rows {
             if !seen.insert(r.clone()) {
@@ -130,7 +134,8 @@ pub fn run(ctx: &mut Ctx) -> Mid {
                 .map(|i| r[i].trim_matches('"').trim().to_string())
                 .unwrap_or_default();
             for name in names {
-                if !rn.is_empty() && rn != "nan" && rn != "None" {
+                if !rn.is_empty() && rn != "nan" && rn != "None" && rn != "-999" {
+                    any_rn = true;
                     m.gw.insert(name.replace("{k}", "g"), rn.clone());
                 }
                 if !wf.is_empty() && wf != "nan" && wf != "None" {
@@ -138,9 +143,16 @@ pub fn run(ctx: &mut Ctx) -> Mid {
                 }
             }
         }
+        if n_rows > 0 && !any_rn {
+            crate::temps::push_note(format!(
+                "중기예보 강수 칸이 비었다 — 기상청 fct_afs_wl 열: {}",
+                h.join(" ")
+            ));
+        }
     }
     // ── 기온 — 4구역 합쳐 날마다 최저 중 가장 낮은 것 · 최고 중 가장 높은 것 ──
     let mut by_day: BTreeMap<String, (Vec<f64>, Vec<f64>)> = BTreeMap::new();
+    let mut wc_heads: Vec<String> = vec![];
     for reg in ["11H20301", "11H20401", "11H20502", "11H20701"] {
         let url = format!(
             "{}/api/typ01/url/fct_afs_wc.php?disp=0&help=0&reg={reg}{}&authKey=",
@@ -148,11 +160,19 @@ pub fn run(ctx: &mut Ctx) -> Mid {
             tmfc_range(base)
         );
         let Some((h, rows)) = kma::get_text(ctx.fetch, &url).and_then(|t| table(&t)) else {
+            wc_heads.push(format!("{reg} 응답 없음"));
             continue;
         };
+        wc_heads.push(format!("{reg}: {}", h.join(" ")));
         let rows = latest_only(&h, rows);
         let col = |n: &str| h.iter().position(|x| x == n);
-        let (Some(ief), imin, imax) = (col("TM_EF"), col("MIN"), col("MAX")) else {
+        let any = |ns: &[&str]| ns.iter().find_map(|n| col(n));
+        // MIN · MAX — 개편 뒤 이름이 바뀌었을 수 있어 TA_MIN · TMN 따위도 본다
+        let (Some(ief), imin, imax) = (
+            col("TM_EF"),
+            any(&["MIN", "TA_MIN", "TMN", "TMIN"]),
+            any(&["MAX", "TA_MAX", "TMX", "TMAX"]),
+        ) else {
             continue;
         };
         for r in rows {
@@ -178,6 +198,12 @@ pub fn run(ctx: &mut Ctx) -> Mid {
                 e.1.push(v);
             }
         }
+    }
+    if by_day.values().all(|(a, b)| a.is_empty() && b.is_empty()) {
+        crate::temps::push_note(format!(
+            "중기예보 기온 칸이 비었다 — 기상청 fct_afs_wc 열: {}",
+            wc_heads.join(" / ")
+        ));
     }
     for (day, (mins, maxs)) in by_day {
         let Some(n) = days_from(base, &day) else {
