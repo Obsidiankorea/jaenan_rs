@@ -9,7 +9,10 @@ use chrono::{Local, NaiveDateTime};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{
+    LazyLock, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
 
@@ -83,7 +86,8 @@ pub async fn call(
         ("opt_emergency", "파일열기") => em_open(app, &s(&arg(0))),
         // ── 대시보드 ──
         ("opt_dashboard", "읽기") => Ok(
-            json!({"kma": dash_kma(), "bangjae": false, "server": dash_url(), "state": dash_state()}),
+            json!({"kma": dash_kma(), "bangjae": false, "server": dash_url(), "state": dash_state(),
+                   "auto": dash_flag("dash_auto"), "fallback": dash_flag("dash_fallback")}),
         ),
         // [런처 열기] — 이 PC 에서 대시보드를 띄운다(dashlocal.rs). arg0 = 자료 받는 곳(kma · server), 비면 저장된 것
         ("opt_dashboard", "런처열기") => {
@@ -91,18 +95,8 @@ pub async fn call(
                 m @ ("kma" | "server") => m.to_string(),
                 _ => dash_kma(),
             };
-            let r = crate::dashlocal::open(&mode, &dash_url()).await;
-            crate::dashlocal::idle();
-            r.map(|()| {
-                let u = crate::dashlocal::url("/map.html");
-                if let Err(e) = dash_window(app, &u) {
-                    // 앱 창을 못 띄우면 예전처럼 브라우저로
-                    DASH.lock().unwrap().msg =
-                        format!("[대시보드] 앱 창을 못 띄워 브라우저로 엽니다 — {e}");
-                    let _ = app.opener().open_url(u, None::<&str>);
-                }
-                dash_state()
-            })
+            FALLBACK.store(false, Ordering::Relaxed); // 손으로 고른 받는 곳 — 자동 전환 중이던 것을 풀고
+            launch(app, &mode).await
         }
         ("opt_dashboard", "런처끄기") => {
             if let Some(w) = app.get_webview_window(DASH_WIN) {
@@ -113,7 +107,9 @@ pub async fn call(
         }
         ("opt_dashboard", "상태") => Ok(dash_state()),
         ("opt_dashboard", "연결확인") => Ok(json!(dash_alive(&s(&arg(0))).await)),
-        ("opt_dashboard", "저장") => dash_save(&s(&arg(0)), &s(&arg(2))),
+        ("opt_dashboard", "저장") => {
+            dash_save(&s(&arg(0)), &s(&arg(2)), arg(3).as_bool(), arg(4).as_bool())
+        }
         ("opt_dashboard", "켜기" | "확인하기") => Ok(dash_on().await),
         ("opt_dashboard", "끄기") => {
             *DASH.lock().unwrap() = DashState::default();
@@ -1523,7 +1519,12 @@ async fn dash_alive(url: &str) -> bool {
         _ => false,
     }
 }
-fn dash_save(kma: &str, url: &str) -> Result<Value, String> {
+fn dash_save(
+    kma: &str,
+    url: &str,
+    auto: Option<bool>,
+    fallback: Option<bool>,
+) -> Result<Value, String> {
     let u = url.trim().trim_end_matches('/');
     if !(u.starts_with("http://") || u.starts_with("https://")) {
         return Err("서버 주소는 https://주소 꼴이어야 합니다".into());
@@ -1539,6 +1540,11 @@ fn dash_save(kma: &str, url: &str) -> Result<Value, String> {
         ("dash_bangjae", json!(false)),
     ] {
         ch.insert(k.into(), x);
+    }
+    for (k, v) in [("dash_auto", auto), ("dash_fallback", fallback)] {
+        if let Some(v) = v {
+            ch.insert(k.into(), json!(v));
+        }
     }
     panels::save(ch)?;
     Ok(dash_state())
@@ -1565,6 +1571,161 @@ async fn dash_on() -> Value {
     };
     dash_state()
 }
+/// 켜고 끄는 대시보드 설정(없으면 켜짐) — dash_auto: 앱을 켤 때 대시보드도 띄운다 · dash_fallback: gisang.day 에서 못 받으면 기상청 API 로
+fn dash_flag(k: &str) -> bool {
+    home::prefs()
+        .get(k)
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+}
+
+/// [런처 열기] — 이 PC 에서 대시보드를 띄우고 앱 창으로 연다(창이 있으면 새로 읽는다). 받는 곳 지킴이도 켠다(한 번)
+pub(crate) async fn launch(app: &AppHandle, mode: &str) -> Result<Value, String> {
+    let v = relaunch(app, mode).await?;
+    if !WATCHING.swap(true, Ordering::Relaxed) {
+        let h = app.clone();
+        tauri::async_runtime::spawn(async move { watch(h).await });
+    }
+    Ok(v)
+}
+
+/// 띄우고 창만 연다(지킴이는 건드리지 않는다 — 지킴이가 받는 곳을 바꿀 때도 이것)
+async fn relaunch(app: &AppHandle, mode: &str) -> Result<Value, String> {
+    let r = crate::dashlocal::open(mode, &dash_url()).await;
+    crate::dashlocal::idle();
+    r?;
+    let u = crate::dashlocal::url("/map.html");
+    if let Err(e) = dash_window(app, &u) {
+        // 앱 창을 못 띄우면 예전처럼 브라우저로
+        DASH.lock().unwrap().msg = format!("[대시보드] 앱 창을 못 띄워 브라우저로 엽니다 — {e}");
+        let _ = app.opener().open_url(u, None::<&str>);
+    }
+    Ok(dash_state())
+}
+
+/// 앱을 켤 때 — 설정(dash_auto, 기본 켜짐)이 켜 있고 대시보드를 받아 둔 PC 면 저장된 받는 곳으로 띄운다
+pub fn autostart(app: AppHandle) {
+    if !dash_flag("dash_auto") || !crate::dashlocal::has_bundle() {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = launch(&app, &dash_kma()).await {
+            DASH.lock().unwrap().msg = format!("[대시보드] 켤 때 자동으로 띄우지 못했습니다 — {e}");
+        }
+    });
+}
+
+static WATCHING: AtomicBool = AtomicBool::new(false);
+/// gisang.day 가 안 돼 기상청 API 로 바꿔 띄운 중인가(서버가 돌아오면 되돌린다)
+static FALLBACK: AtomicBool = AtomicBool::new(false);
+/// 서버 쪽이 몇 번 연이어 안 되면 API 로(1분마다 — 3분), 돌아온 뒤 몇 번 연이어 되면 되돌린다(5분)
+const DOWN_N: u32 = 3;
+const BACK_N: u32 = 5;
+/// 서버 강수 수집(rain)이 이보다 오래 멎었으면 '자료를 못 받는' 것으로 본다
+const STALE_MIN: i64 = 30;
+
+/// 그 주소의 /api/status 가 답하고 강수 수집이 STALE_MIN 안이면 true(수집 기록이 없으면 답만으로)
+async fn server_fresh(status_url: &str) -> bool {
+    let Ok(r) = server::client(10).get(status_url).send().await else {
+        return false;
+    };
+    if !r.status().is_success() {
+        return false;
+    }
+    let Ok(j) = r.json::<Value>().await else {
+        return false;
+    };
+    fresh_at(
+        j["collect"]["rain"]["ok_at"].as_str(),
+        Local::now().naive_local(),
+    )
+}
+
+/// 강수 수집 마지막 성공(YYYY-MM-DD HH:MM)이 now 에서 STALE_MIN 안인가. 없으면 true
+fn fresh_at(ok_at: Option<&str>, now: NaiveDateTime) -> bool {
+    match ok_at.and_then(|t| NaiveDateTime::parse_from_str(t, "%Y-%m-%d %H:%M").ok()) {
+        Some(t) => now - t <= chrono::Duration::minutes(STALE_MIN),
+        None => ok_at.is_none(),
+    }
+}
+
+/// 받는 곳 지킴이 — 1분마다. gisang.day 모드로 떠 있는데 서버가 3번 연이어 안 되면(답 없음 · 자료 멎음) 기상청 API 로 다시 띄우고,
+/// 그렇게 바꾼 동안 서버가 5번 연이어 되면 gisang.day 로 되돌린다. 대시보드를 끈 동안 · 설정(dash_fallback)이 꺼진 동안은 쉰다
+async fn watch(app: AppHandle) {
+    let (mut down, mut back) = (0u32, 0u32);
+    loop {
+        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        let Some(mode) = crate::dashlocal::running_mode() else {
+            (down, back) = (0, 0);
+            continue;
+        };
+        if !dash_flag("dash_fallback") {
+            (down, back) = (0, 0);
+            continue;
+        }
+        match (mode.as_str(), FALLBACK.load(Ordering::Relaxed)) {
+            ("server", _) => {
+                // 이 PC 대시보드를 거쳐(열쇠를 붙여) 서버에 묻는다 — 열쇠 · 서버 · 자료 셋 다 본다
+                back = 0;
+                down = if server_fresh(&crate::dashlocal::url("/api/status")).await {
+                    0
+                } else {
+                    down + 1
+                };
+                if down < DOWN_N {
+                    continue;
+                }
+                down = 0;
+                if home::key("ORG_API_KEY").is_empty() {
+                    DASH.lock().unwrap().msg = "[대시보드] gisang.day 에서 자료를 못 받습니다 — 기상청 키(ORG_API_KEY)가 없어 API 로 바꾸지 못했습니다".into();
+                    continue;
+                }
+                match relaunch(&app, "kma").await {
+                    Ok(_) => {
+                        FALLBACK.store(true, Ordering::Relaxed);
+                        DASH.lock().unwrap().msg = format!(
+                            "[대시보드] {} 에서 자료를 못 받아 기상청 API(이 PC 가 직접)로 바꿨습니다 — 서버가 돌아오면 되돌립니다",
+                            dash_url()
+                        );
+                        reload_dash(&app);
+                    }
+                    Err(e) => {
+                        DASH.lock().unwrap().msg = format!(
+                            "[대시보드] gisang.day 가 안 돼 API 로 바꾸려 했으나 못 했습니다 — {e}"
+                        );
+                    }
+                }
+            }
+            ("kma", true) => {
+                down = 0;
+                back = if server_fresh(&format!("{}/api/status", dash_url())).await {
+                    back + 1
+                } else {
+                    0
+                };
+                if back < BACK_N {
+                    continue;
+                }
+                back = 0;
+                if relaunch(&app, "server").await.is_ok() {
+                    FALLBACK.store(false, Ordering::Relaxed);
+                    DASH.lock().unwrap().msg =
+                        format!("[대시보드] {} 가 돌아와 다시 서버에서 받습니다", dash_url());
+                    reload_dash(&app);
+                }
+            }
+            _ => (down, back) = (0, 0), // 손으로 고른 API 모드 — 건드리지 않는다
+        }
+    }
+}
+
+/// 받는 곳을 바꿔 대시보드를 다시 띄운 뒤 — 열린 창을 새로 읽는다
+fn reload_dash(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(DASH_WIN) {
+        let _ = w.eval("location.reload()");
+    }
+}
+
 /// [런처 열기] 창 이름
 const DASH_WIN: &str = "dash";
 /// 대시보드 [보고서] 단추가 가는 자리 — 창이 이 주소로 가려 하면 막고 이 앱의 보고서 화면을 앞으로(dash_window on_navigation)
@@ -1733,5 +1894,25 @@ mod tests {
         assert_eq!(d["daw_src"], "bangjae");
         let d = em_collect(&json!({"codes": ["R"], "daw_src": "x"})).unwrap();
         assert_eq!(d["daw_src"], "kma");
+    }
+}
+
+#[cfg(test)]
+mod dash_watch_tests {
+    use super::fresh_at;
+    use chrono::NaiveDateTime;
+
+    fn t(s: &str) -> NaiveDateTime {
+        NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap()
+    }
+
+    #[test]
+    fn 서버_강수_수집이_30분_넘게_멎으면_못_받는_것() {
+        let now = t("2026-12-12 06:30");
+        assert!(fresh_at(Some("2026-12-12 06:02"), now));
+        assert!(fresh_at(Some("2026-12-12 06:00"), now), "딱 30분");
+        assert!(!fresh_at(Some("2026-12-12 05:59"), now));
+        assert!(fresh_at(None, now), "수집 기록이 없으면 답만으로");
+        assert!(!fresh_at(Some("엉뚱"), now), "읽을 수 없는 시각");
     }
 }

@@ -181,6 +181,16 @@ fn unpack(b: &[u8], d: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// 받아 둔 대시보드 묶음이 있나(한 번이라도 [런처 열기]를 했나) — 앱을 켤 때 자동으로 띄울지
+pub fn has_bundle() -> bool {
+    local_version().is_some() && exe().is_file()
+}
+
+/// 이 앱이 띄운 대시보드가 돌고 있으면 그 받는 곳(kma · server)
+pub fn running_mode() -> Option<String> {
+    alive()
+}
+
 /// 돌고 있나(끝났으면 치운다)
 fn alive() -> Option<String> {
     let mut g = RUN.lock().unwrap();

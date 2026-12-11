@@ -53,6 +53,8 @@ fn main() {
                 .background_color(tauri::window::Color(0xf3, 0xf5, 0xf8, 0xff))
                 .initialization_script(include_str!("shim.js"))
                 .build()?;
+            // 대시보드를 받아 둔 PC 면 켤 때 같이 띄운다(설정 › 대시보드 '앱을 켤 때 띄우기', 기본 켜짐)
+            panels2::autostart(app.handle().clone());
             Ok(())
         })
         .build(tauri::generate_context!())

@@ -26,7 +26,10 @@ PANELS.opt_dashboard = {
         <div class="hint" style="margin:4px 0 8px">스방(경남 AWS 212곳 · 내부망) — 행망 PC 에서 [런처 열기]를 누르면 위에서 무엇을 골랐든 스방은 이 PC 가 따로 모아 같이 보여 줍니다(계정: API 키의 BANGJAE_ID · BANGJAE_PW 또는 스방 프로그램 계정). 행망 밖이면 스방 없이 뜹니다.</div>
         <div style="display:flex;gap:6px;align-items:center"><label class="hint">기상 서버 주소</label><input class="in2" id="db-url" style="flex:1" value="${E(D.server)}" aria-label="서버 주소"><button class="btn" id="db-chk">연결 확인</button></div>
         <div class="msg" id="db-chkm"></div>
-        <div class="hint">폴더 위치(자체 호스팅)는 설정 → 연결 프로그램.</div></div></div>`;
+        <div class="hint">폴더 위치(자체 호스팅)는 설정 → 연결 프로그램.</div></div>
+      <div class="card2"><h3>자동</h3>
+        <label class="row2" style="cursor:pointer"><input type="checkbox" id="db-auto" ${D.auto !== false ? "checked" : ""}><div class="lab"><b>앱을 켤 때 대시보드도 띄우기</b><small>한 번이라도 [런처 열기]를 한 PC 에서 · 업데이트 뒤 다시 켜질 때도</small></div></label>
+        <label class="row2" style="cursor:pointer"><input type="checkbox" id="db-fb" ${D.fallback !== false ? "checked" : ""}><div class="lab"><b>gisang.day 가 안 되면 기상청 API 로</b><small>서버가 3분 연이어 답하지 않거나 자료가 30분 넘게 멎으면 이 PC 가 직접 받는 모드로 바꿔 다시 띄우고, 서버가 5분 연이어 되면 되돌립니다(기상청 키 ORG_API_KEY 가 있어야)</small></div></label></div></div>`;
     /* [런처 열기]가 쓰는 받는 곳(스방 말고 나머지 자료). 스방은 고르지 않는다 — 행망 PC 면 늘 이 PC 가 모은다(dashlocal.rs) */
     const 조합 = { kma: ["자체 API — 이 PC 가 기상청에서", "[런처 열기]가 이 PC 에 대시보드를 띄우고 이 PC 의 기상청 키(ORG_API_KEY)로 직접 모읍니다. 처음 몇 분은 지도가 비어 있다가 채워집니다."],
                    server: ["gisang.day 에서 받기", "[런처 열기]가 이 PC 에 대시보드를 띄우고 gisang.day 가 받아 둔 자료를 서버 읽기 열쇠(GN_SERVER_KEY)로 보여 줍니다 — 기상청 호출 없음 · 보기만. [실황 열기]는 서버 화면을 바로 엽니다."] };
@@ -79,6 +82,6 @@ PANELS.opt_dashboard = {
     drawMode(); draw();
     call("확인하기").then(s => { st = s; draw(); }).catch(() => {});
     const poll = setInterval(async () => { if (!el.isConnected) { if (el.dataset.seen) clearInterval(poll); return; } el.dataset.seen = 1; try { st = await call("상태"); draw(); } catch {} }, 1500);
-    return { save: async () => { st = await call("저장", kmaOf(), false, q("#db-url").value); draw(); toast("<b>✓</b> 대시보드 설정을 저장했습니다"); } };
+    return { save: async () => { st = await call("저장", kmaOf(), false, q("#db-url").value, q("#db-auto").checked, q("#db-fb").checked); draw(); toast("<b>✓</b> 대시보드 설정을 저장했습니다"); } };
   },
 };
