@@ -7,6 +7,10 @@
 //!   current\   앱(기상보고서.exe = 이 Rust 판, template\ …) — ⚠️ 업데이트 때 **통째로 새 판으로 바뀐다**
 //!   _carry\    업데이트 동안 잠깐 맡겨 두는 곳 — 새 판이 뜨면 도로 가져가고 지운다
 //!
+//! 덮어쓰기 설치(이미 깔린 PC 에서 Setup.exe → '덮어쓰기' 승낙)는 Velopack 이 설치 폴더를 통째로 비운다 —
+//! 옛 폴더를 `JaenanGisang.<16자>` 로 이름만 바꿔 두고 새 판을 깐 뒤, 설치 훅이 끝나면 지운다. 그 훅(after_install)에서
+//! 옛 폴더의 사용자 파일(같은 규칙 — to_keep)과 설치 폴더 바로 아래 둔 것을 새 판으로 **옮긴다**(같은 디스크라 이름만 바뀐다 — DB 가 커도 빠르다)
+//!
 //! 넘겨받는 것 = 설치파일에 **없던** 파일(설정 · 로그 · 견본 그림 … 앱이 만든 것 전부, `shipped.txt` 로 가른다) + KEEP(이 PC 판이 이긴다).
 //! 파이썬 판 → Rust 판으로 바뀔 때도 같다 — 파이썬 판이 맡기고(appupdate.업데이트전), 이 판이 켜지며 되가져온다.
 //! 출처는 NAS(보고서 서버 배포 거울, 기본) → 안 되면 공개 배포 저장소 GitHub 릴리즈(relsrc.rs). 시험은 환경변수 GISANG_UPDATE_SOURCE(폴더)로 바꾼다.
@@ -123,12 +127,85 @@ pub fn after_update() {
     }
 }
 
+/// Velopack 자기 것(설치 폴더 바로 아래) — 덮어쓰기 설치 때 옮기지 않는다
+const VELO: [&str; 5] = ["current", "packages", "Update.exe", "_carry", "sq.version"];
+
+/// 덮어쓰기 설치 훅 — 옛 설치 폴더(이름만 바뀐 것)가 있으면 사용자 자료를 새 판으로
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn after_install() {
+    let app = app_dir();
+    if let Some(old) = old_root(&app) {
+        carry_install(&old, &app);
+    }
+}
+
+/// Velopack 이 덮어쓰며 비켜 둔 옛 설치 폴더 — 설치 폴더 옆 `<이름>.<영숫자 16자>` 이고 안에 current\ 가 있는 것(여럿이면 가장 최근)
+fn old_root(app: &Path) -> Option<PathBuf> {
+    let root = app.parent()?;
+    let name = root.file_name()?.to_str()?.to_owned();
+    let pre = format!("{name}.");
+    std::fs::read_dir(root.parent()?)
+        .ok()?
+        .flatten()
+        .filter(|e| {
+            let n = e.file_name().to_string_lossy().into_owned();
+            n.strip_prefix(&pre).is_some_and(|r| {
+                r.chars().count() == 16 && r.chars().all(|c| c.is_ascii_alphanumeric())
+            }) && e.path().join("current").is_dir()
+        })
+        .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok())
+        .map(|e| e.path())
+}
+
+/// 옮기기 — 파일 하나. 이름 바꾸기가 안 되면(다른 디스크 등) 복사
+fn move_file(src: &Path, dst: &Path) -> bool {
+    if let Some(p) = dst.parent() {
+        let _ = std::fs::create_dir_all(p);
+    }
+    std::fs::rename(src, dst).is_ok() || std::fs::copy(src, dst).is_ok()
+}
+
+/// 옛 설치 폴더(old_root) → 새 판(app = 새 current). 먼저 설치 폴더 바로 아래 둔 것(Velopack 것 빼고 — 예: 행망 PC 의
+/// state 정션 대상)을 새 설치 폴더로, 그다음 옛 current 의 넘겨받을 파일을 새 current 로(새 판에 같은 이름이 실려 있으면
+/// 새 판이 이긴다, KEEP 은 이 PC 판). 정션은 절대 경로라 먼저 옮긴 자리를 가리켜 그 안 파일도 따라온다. 옮긴 파일 수
+pub(crate) fn carry_install(old_root: &Path, app: &Path) -> usize {
+    let mut n = 0;
+    if let Some(root) = app.parent() {
+        for e in std::fs::read_dir(old_root).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let dst = root.join(&name);
+            if VELO.iter().any(|v| v.eq_ignore_ascii_case(&name)) || dst.exists() {
+                continue;
+            }
+            if std::fs::rename(e.path(), &dst).is_ok() {
+                n += 1;
+            }
+        }
+    }
+    let old_app = old_root.join("current");
+    for r in to_keep(&old_app) {
+        let dst = app.join(&r);
+        let name = r.rsplit('/').next().unwrap_or(&r);
+        if dst.exists() {
+            if !KEEP.contains(&name) {
+                continue;
+            }
+            let _ = std::fs::remove_file(&dst);
+        }
+        if move_file(&old_app.join(&r), &dst) {
+            n += 1;
+        }
+    }
+    n
+}
+
 /// main 맨 앞 — Velopack 신호(설치 · 업데이트 · 제거)를 받고, 걸린 신호면 여기서 끝난다.
 /// 업데이트 고리가 못 돌았어도(파이썬 판에서 넘어온 첫 실행 등) 켤 때 한 번 더 되가져온다
 pub fn startup() {
     let v = velopack::VelopackApp::build();
     #[cfg(windows)] // 업데이트 고리는 윈도에만 있다(맥 개발 빌드도 컴파일되게)
     let v = v
+        .on_after_install_fast_callback(|_| after_install())
         .on_before_update_fast_callback(|_| before_update())
         .on_after_update_fast_callback(|_| after_update());
     let mut v = v;
@@ -302,6 +379,64 @@ pub fn apply() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 덮어쓰기_설치는_옛_폴더_자료를_새_판으로_옮긴다() {
+        let base = std::env::temp_dir().join(format!("jaenan_reinst_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let new_root = base.join("JaenanGisang");
+        let app = new_root.join("current");
+        let old = base.join("JaenanGisang.Ab3dEfGh1jKlMn0p");
+        let oapp = old.join("current");
+        let w = |p: PathBuf, t: &str| {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, t).unwrap();
+        };
+        // 새 판(실린 것만)
+        w(app.join("기상보고서.exe"), "new");
+        w(app.join("template/a.template"), "new");
+        w(app.join(SHIPPED), "기상보고서.exe\ntemplate/a.template\n");
+        // 옛 판 — 실린 것 + 사용자 자료
+        w(oapp.join("기상보고서.exe"), "old");
+        w(oapp.join("template/a.template"), "old");
+        w(oapp.join(SHIPPED), "기상보고서.exe\ntemplate/a.template\n");
+        w(oapp.join("main_prefs.json"), "prefs");
+        w(oapp.join("dashboard/state/gnweather.db"), "db");
+        w(oapp.join("보고서/2026-12-11.hwpx"), "rep");
+        w(old.join("Update.exe"), "velo");
+        w(old.join("packages/x.nupkg"), "velo");
+        w(old.join("state/gnweather.db"), "junction-target");
+        // 지나가는 다른 이름 — 고르지 않는다
+        std::fs::create_dir_all(base.join("JaenanGisang.short/current")).unwrap();
+
+        assert_eq!(old_root(&app).as_deref(), Some(old.as_path()));
+        assert!(carry_install(&old, &app) >= 4);
+        let r = |p: PathBuf| std::fs::read_to_string(p).unwrap();
+        assert_eq!(r(app.join("main_prefs.json")), "prefs");
+        assert_eq!(r(app.join("dashboard/state/gnweather.db")), "db");
+        assert_eq!(r(app.join("보고서/2026-12-11.hwpx")), "rep");
+        assert_eq!(r(app.join("template/a.template")), "new", "실린 것은 새 판");
+        assert_eq!(r(app.join("기상보고서.exe")), "new");
+        assert_eq!(
+            r(new_root.join("state/gnweather.db")),
+            "junction-target",
+            "설치 폴더 바로 아래 둔 것"
+        );
+        assert!(
+            !new_root.join("Update.exe").exists() && !new_root.join("packages").exists(),
+            "Velopack 것은 두고"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn 옛_폴더가_없으면_아무것도_안_한다() {
+        let base = std::env::temp_dir().join(format!("jaenan_reinst0_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("JaenanGisang/current")).unwrap();
+        assert!(old_root(&base.join("JaenanGisang/current")).is_none());
+        let _ = std::fs::remove_dir_all(&base);
+    }
     #[test]
     fn 실린_것은_두고_만든_것과_키는_넘긴다() {
         let d = std::env::temp_dir().join(format!("jaenan_carry_{}", std::process::id()));
