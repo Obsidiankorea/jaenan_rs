@@ -2,7 +2,7 @@
 //! 지도 서버에 길이 없고, 자료 받는 곳 '서버만'에서 바깥을 부르지 않게). 화면에서 누르면 가장 최신 발표의 주소를 브라우저로 연다.
 //!
 //! - 단기(예보 통보문): `…/w/repositary/xml/fct/rpt_wid_day_<YYYYMMDDHHMM>_159.pdf`, 05 · 11 · 17시
-//! - 중기(중기예보 통보문): `…/rpt_wid_week_<YYYYMMDDHHMM>_159.pdf`, 06 · 18시 — 06시 판은 PDF 가 없는 날이 있다(그러면 날씨누리가 안내 쪽을 보인다)
+//! - 중기(중기예보 통보문): `…/rpt_wid_week_<YYYYMMDDHHMM>_159.pdf`, 18시 — 2026-12 부터 06시 발표가 없다(전에는 06시 판 PDF 가 없어 날씨누리 안내 쪽이 뜨곤 했다)
 
 use chrono::{Duration, Local, NaiveDateTime, Timelike};
 
@@ -21,7 +21,7 @@ impl Kind {
     fn hours(self) -> &'static [u32] {
         match self {
             Kind::Day => &[5, 11, 17],
-            Kind::Week => &[6, 18],
+            Kind::Week => &[18],
         }
     }
     fn code(self) -> &'static str {
@@ -79,7 +79,7 @@ mod t {
         assert_eq!(slots(Kind::Day, at("202611271700"), 1), ["202611271700"]);
         assert_eq!(
             slots(Kind::Week, at("202611271430"), 3),
-            ["202611270600", "202611261800", "202611260600"]
+            ["202611261800", "202611251800", "202611241800"]
         );
     }
 }

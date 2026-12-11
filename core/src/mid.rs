@@ -120,19 +120,9 @@ pub fn run(ctx: &mut Ctx) -> Mid {
         kma::HOST
     );
     if let Some((h, rows)) = get_mid(ctx, base, &pre) {
+        // 범위 안 가장 늦은 발표로 — 날짜는 TM_EF 로 맞추니 칸은 그대로 맞는다.
+        // 2026-12 부터 중기예보는 18시 하루 한 번(06시 발표 없음) — 전날 18시 판을 쓰는 것이 보통이라 알리지 않는다
         let rows = latest_only(&h, rows);
-        // 오늘 06시 발표가 아직 없으면 범위 안 가장 늦은 것(전날 18시)으로 — 날짜는 TM_EF 로 맞추니 칸은 그대로 맞는다
-        if let Some(fc) = h
-            .iter()
-            .position(|x| x == "TM_FC")
-            .and_then(|i| rows.first().map(|r| r[i].clone()))
-            && fc.get(..8) < Some(&base.format("%Y%m%d").to_string()[..])
-        {
-            crate::temps::push_note(format!(
-                "오늘 06시 중기예보가 아직 없어 전날 {}시 발표로 채웠다",
-                fc.get(8..10).unwrap_or("18")
-            ));
-        }
         let col = |n: &str| h.iter().position(|x| x == n);
         // 강수 열 — RN_ST(강수확률 %). 기상청 중기예보 개편(2026-12) 뒤 이름이 바뀌었을 수 있어 RN 으로 시작하는 열도 본다
         let irn = col("RN_ST").or_else(|| h.iter().position(|x| x.starts_with("RN")));
@@ -375,8 +365,9 @@ mod tests {
         assert_eq!(m.gw.get("+5w2").map(String::as_str), Some("흐리고_비"));
         assert_eq!(m.c.get(&4), Some(&("4".to_string(), "10".to_string())));
         assert_eq!(m.c.get(&5), Some(&("4".to_string(), "11".to_string())));
+        // 18시 하루 한 번(06시 발표 없음) — 전날 18시 판은 보통이라 알리지 않는다
         assert!(
-            crate::temps::take_notes()
+            !crate::temps::take_notes()
                 .iter()
                 .any(|n| n.contains("전날 18시 발표"))
         );
