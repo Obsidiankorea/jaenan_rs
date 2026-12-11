@@ -34,8 +34,9 @@
     copy_text: t => navigator.clipboard?.writeText(t).then(() => true, () => false) ?? false,
     minimize: () => false, maximize: () => false, close: () => false, drag: () => false,
   };
-  // 관리자 일 — 이 브라우저가 든 관리자 열쇠(rep_admin.js)를 인자로 붙인다(중계가 머리글을 넘기지 않아서)
-  const ak = () => window.REP_ADMIN?.key() || "";
+  // 서식 변경 — 관리자 열쇠(rep_admin.js)나 이 창에 넣은 핀번호(app.js tplPin)를 인자로 붙인다(중계가 머리글을 넘기지 않아서)
+  const ak = () => window.REP_ADMIN?.key() || (window.TPL_PIN?.get() ? "pin:" + TPL_PIN.get() : "");
+  LOCAL.tpl_pin = p => post("tpl_pin", ["pin:" + p]);
   LOCAL.templates = k => post("templates", [k, ak()]);
   LOCAL.reset_template = k => post("reset_template", [k, ak()]);
   LOCAL.tpl_get = k => post("tpl_get", [k, ak()]);

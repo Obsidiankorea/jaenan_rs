@@ -1,4 +1,4 @@
-//! 웹 보고서 창 [서식 변경] — 관리자만. PC 앱(`app/src/tpl.rs`)과 같은 '내 서식' 규칙을 서버에서.
+//! 웹 보고서 창 [서식 변경] — 핀번호(설정 폴더 `tpl_pin.txt`, 없으면 1234)나 관리자 로그인으로. PC 앱(`app/src/tpl.rs`)과 같은 '내 서식' 규칙을 서버에서.
 //!
 //! - 서버는 한글을 열 수 없으니 [서식 내려받기] → PC 한글에서 고쳐 → [고친 서식 올리기] 로 바꾼다.
 //! - 올린 서식은 설정 폴더 `내 서식/<이름>.hwp(x)`(`jaenan_reports::set_my_dir`, main.rs) — 이 서버로 만드는 모든 보고서가 그것을 쓴다.
@@ -172,9 +172,92 @@ pub fn put(root: &Path, key: &str, i: usize, n: usize, b64: &str) -> Result<Valu
     save(root, key, &whole)
 }
 
+/// 서식 변경 핀번호 파일(설정 폴더) — 한 줄에 숫자. 없거나 비면 처음 핀번호 1234
+pub const PIN_FILE: &str = "tpl_pin.txt";
+const FIRST_PIN: &str = "1234";
+/// 이만큼 틀리면 LOCK 동안 잠근다(이 서버를 쓰는 모두 함께 — 네 자리라 마구 넣어 보기를 막는다)
+const TRIES: u32 = 5;
+const LOCK: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+/// (연달아 틀린 수, 잠긴 때)
+type Fails = (u32, Option<Instant>);
+static FAILS: LazyLock<Mutex<Fails>> = LazyLock::new(Mutex::default);
+
+pub fn pin_of(config: &Path) -> String {
+    std::fs::read_to_string(config.join(PIN_FILE))
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| FIRST_PIN.to_string())
+}
+
+/// 핀번호 확인 — 틀리면 까닭(남은 횟수 · 잠김)
+pub fn check_pin(config: &Path, pin: &str) -> Result<(), String> {
+    check_with(
+        &mut FAILS.lock().unwrap(),
+        &pin_of(config),
+        pin,
+        Instant::now(),
+    )
+}
+
+fn check_with(f: &mut Fails, want: &str, pin: &str, now: Instant) -> Result<(), String> {
+    if let Some(t) = f.1 {
+        if now < t + LOCK {
+            let m = (t + LOCK - now).as_secs().div_ceil(60);
+            return Err(format!(
+                "핀번호를 {TRIES}번 틀려 잠겼습니다 — {m}분 뒤 다시"
+            ));
+        }
+        *f = (0, None);
+    }
+    if pin.trim() == want {
+        *f = (0, None);
+        return Ok(());
+    }
+    f.0 += 1;
+    if f.0 >= TRIES {
+        f.1 = Some(now);
+        return Err(format!("핀번호를 {TRIES}번 틀려 5분 동안 잠갔습니다"));
+    }
+    Err(format!("핀번호가 틀립니다({}번 남음)", TRIES - f.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 핀번호_처음은_1234_파일로_바꾸고_다섯번_틀리면_잠근다() {
+        let d = std::env::temp_dir().join(format!("jaenan_srv_pin_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        assert_eq!(pin_of(&d), "1234");
+        std::fs::write(d.join(PIN_FILE), " 7788\n").unwrap();
+        assert_eq!(pin_of(&d), "7788");
+        let _ = std::fs::remove_dir_all(&d);
+
+        let (mut f, t0) = (Fails::default(), Instant::now());
+        assert!(check_with(&mut f, "1234", "1234", t0).is_ok());
+        for i in 1..TRIES {
+            let e = check_with(&mut f, "1234", "0000", t0).unwrap_err();
+            assert!(e.contains(&format!("{}번 남음", TRIES - i)), "{e}");
+        }
+        assert!(
+            check_with(&mut f, "1234", "0000", t0)
+                .unwrap_err()
+                .contains("잠갔")
+        );
+        // 잠긴 동안은 맞아도 안 된다
+        assert!(
+            check_with(&mut f, "1234", "1234", t0 + LOCK / 2)
+                .unwrap_err()
+                .contains("잠겼")
+        );
+        // 풀리면 다시
+        assert!(check_with(&mut f, "1234", "1234", t0 + LOCK).is_ok());
+        assert_eq!(f, (0, None));
+    }
 
     #[test]
     fn 내려받고_올리고_되돌린다() {

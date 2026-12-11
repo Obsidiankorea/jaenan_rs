@@ -44,6 +44,16 @@
       </form>
     </div>
   </div>
+  <div class="waiv" id="pinv" role="dialog" aria-modal="true" aria-labelledby="pin-h" hidden>
+    <div class="waib wadmb">
+      <div class="waih"><div><h2 id="pin-h">서식 변경</h2><p>핀번호를 넣으면 이 서버가 쓰는 서식을 내려받고 · 고친 서식을 올릴 수 있습니다.</p></div>
+        <button class="ic" id="pin-x" type="button" title="닫기 (Esc)" aria-label="닫기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+      <form id="pin-f" class="wadmf" autocomplete="off">
+        <label>핀번호 <input id="pin-in" type="password" inputmode="numeric" autocomplete="off" spellcheck="false"></label>
+        <div class="wair"><button class="btn pri">확인</button><span class="msg" id="pin-msg" role="alert"></span></div>
+      </form>
+    </div>
+  </div>
   <div class="main">
     <div class="body">
       <section class="rep">

@@ -138,6 +138,18 @@ fn slot_preview(app: &Arc<App>, kind: &str, tm: &str) -> Value {
     })
 }
 
+/// 서식 변경 열쇠 — 'pin:<핀번호>'(tpl.rs check_pin) 또는 관리자 열쇠. 누가 했는지(로그) 아니면 까닭
+fn tpl_who(app: &App, key: &Value) -> Result<String, String> {
+    let k = s(key);
+    if let Some(pin) = k.strip_prefix("pin:") {
+        return crate::tpl::check_pin(&app.conf.config, pin).map(|_| "핀번호".to_string());
+    }
+    match admin(app, key) {
+        w if w.is_empty() => Err("핀번호를 넣어 주세요".into()),
+        w => Ok(format!("관리자 {w}")),
+    }
+}
+
 /// 관리자 열쇠 → 아이디(아니면 '')
 fn admin(app: &App, key: &Value) -> String {
     let k = s(key);
@@ -301,19 +313,15 @@ pub async fn call(app: &Arc<App>, name: &str, a: &[Value]) -> Result<Value, Stri
             }
         }
 
-        // ── 서식 변경 — 관리자만(서버가 만드는 모든 보고서에 쓰인다). 내려받아 PC 한글에서 고쳐 올린다(tpl.rs) ──
-        "templates" => {
-            if admin(app, arg(a, 1)).is_empty() {
-                json!([])
-            } else {
-                crate::tpl::list(&app.conf.root, &s(arg(a, 0)))
-            }
-        }
+        // ── 서식 변경 — 핀번호(또는 관리자)로(서버가 만드는 모든 보고서에 쓰인다). 내려받아 PC 한글에서 고쳐 올린다(tpl.rs) ──
+        // 목록(버튼)은 누구나 본다 — 내려받기 · 올리기 · 되돌리기만 핀번호
+        "templates" => crate::tpl::list(&app.conf.root, &s(arg(a, 0))),
+        "tpl_pin" => match tpl_who(app, arg(a, 0)) {
+            Ok(_) => json!({"ok": true}),
+            Err(e) => json!({"ok": false, "err": e}),
+        },
         "tpl_get" | "tpl_put" | "reset_template" => {
-            let who = admin(app, arg(a, 1));
-            if who.is_empty() {
-                return Err("관리자 로그인이 필요합니다(로그인이 끝났으면 다시)".into());
-            }
+            let who = tpl_who(app, arg(a, 1))?;
             let root = &app.conf.root;
             let key = s(arg(a, 0));
             let r = match name {
@@ -328,7 +336,7 @@ pub async fn call(app: &Arc<App>, name: &str, a: &[Value]) -> Result<Value, Stri
                 ),
             };
             if name != "tpl_get" && r.as_ref().is_ok_and(|v| v["done"] != false) {
-                tracing::info!("[보고서 창] 서식 {name} {key} — 관리자 {who}");
+                tracing::info!("[보고서 창] 서식 {name} {key} — {who}");
             }
             r?
         }

@@ -786,8 +786,8 @@ function loadTpl(r) {
     const b = $("dtpl"), t = S.tpl[0];
     b.hidden = !S.tpl.length;
     b.classList.toggle("on", !!t?.custom);
-    b.title = WEB ? (t?.custom ? `관리자가 올린 서식(${t.name}${t.mtime ? " · " + t.mtime : ""})으로 만듭니다 — 내려받기 · 새로 올리기 · 원래 서식으로`
-      : "이 서버가 쓰는 서식 — 내려받아 한글에서 고친 뒤 올리면 다음 만들기부터 그 서식으로(관리자)")
+    b.title = WEB ? (t?.custom ? `올린 서식(${t.name}${t.mtime ? " · " + t.mtime : ""})으로 만듭니다 — 내려받기 · 새로 올리기 · 원래 서식으로`
+      : "이 서버가 쓰는 서식 — 내려받아 한글에서 고친 뒤 올리면 다음 만들기부터 그 서식으로(핀번호)")
       : t?.custom ? `직접 고친 서식(내 서식\\${t.name}${t.mtime ? " · " + t.mtime : ""})으로 만듭니다 — 눌러서 다시 고치기 · 원래 서식으로`
       : "이 보고서 서식을 한글로 열어 직접 고칩니다 — 저장하면 다음 만들기부터 그 서식으로";
     if (t?.custom && (t.missing?.length || t.broken))
@@ -805,6 +805,7 @@ const WEB = document.documentElement.classList.contains("web");
 /* 웹(관리자) — 서버는 한글을 못 여니 내려받아 PC 한글에서 고친 뒤 올린다(server/src/tpl.rs). 올리기는 600KB 조각으로(중계 본문 한도 1MB) */
 async function tplGet() {
   const r = await API.tpl_get(S.cur.key).catch(e => ({ err: e.message }));
+  if (!r?.b64) pinGone(r?.err);
   if (!r?.b64) return toast(`<b style="color:var(--bad)">서식을 못 받았습니다</b> ${esc(r?.err || "")}`, 6000);
   const bin = atob(r.b64), u = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
@@ -821,7 +822,7 @@ async function tplPut(file) {
     for (let j = 0; j < part.length; j += 0x8000) s += String.fromCharCode.apply(null, part.subarray(j, j + 0x8000));
     toast(`서식 올리는 중… ${i + 1}/${n}`, 2000);
     r = await API.tpl_put(key, i, n, btoa(s)).catch(e => ({ ok: false, err: e.message }));
-    if (!r?.ok) break;
+    if (!r?.ok) { pinGone(r?.err); break; }
   }
   toast(r?.ok ? `<b>✓</b> 서식을 바꿨습니다 — 다음 만들기부터 이 서식으로(앞 것은 '지난 서식'에)${r.missing?.length ? ` · <b style="color:var(--warn)">빠진 칸</b> ${r.missing.map(esc).join(", ")}` : ""}`
     : `<b style="color:var(--bad)">올리지 못함</b> ${esc(r?.err || "")}`, 9000);
@@ -835,12 +836,40 @@ async function tplAct(act) {
   if (act === "dir") { await API.template_dir(); return; }
   if (act === "reset") {
     const r = await API.reset_template(S.cur.key).catch(e => ({ ok: false, err: e.message }));
+    if (!r?.ok) pinGone(r?.err);
     toast(r?.ok ? "<b>✓</b> 원래 서식으로 되돌렸습니다 — 고친 것은 '내 서식\\지난 서식'에 있습니다" : `<b style="color:var(--bad)">되돌리지 못함</b> ${esc(r?.err || "")}`, 7000);
     loadTpl(S.cur);
   }
 }
-$("dtpl").onclick = e => {
+/* 웹 서식 변경 핀번호 — 처음 한 번 묻고 이 탭에 둔다(sessionStorage). 서버가 틀렸다 하면 지우고 다시 묻는다 */
+const TPL_PIN = window.TPL_PIN = {
+  get: () => { try { return sessionStorage.getItem("tpl_pin") || ""; } catch { return ""; } },
+  set: v => { try { v ? sessionStorage.setItem("tpl_pin", v) : sessionStorage.removeItem("tpl_pin"); } catch {} },
+};
+function tplPin() {
+  if (window.REP_ADMIN?.login || TPL_PIN.get()) return Promise.resolve(true);
+  const dlg = $("pinv"), inp = $("pin-in"), msg = $("pin-msg");
+  inp.value = ""; msg.textContent = ""; dlg.hidden = false; inp.focus();
+  return new Promise(done => {
+    const end = ok => { dlg.hidden = true; $("pin-f").onsubmit = $("pin-x").onclick = dlg.onclick = null; done(ok); };
+    $("pin-x").onclick = () => end(false);
+    dlg.onclick = e => { if (e.target === dlg) end(false); };
+    dlg.onkeydown = e => { if (e.key === "Escape") { e.stopPropagation(); end(false); } };
+    $("pin-f").onsubmit = async e => {
+      e.preventDefault();
+      const p = inp.value.trim();
+      if (!p) { msg.textContent = "핀번호를 넣어 주세요"; return; }
+      const r = await API.tpl_pin(p).catch(e => ({ ok: false, err: e.message }));
+      if (!r?.ok) { msg.textContent = r?.err || "핀번호가 틀립니다"; inp.select(); return; }
+      TPL_PIN.set(p); end(true);
+    };
+  });
+}
+/* 서버가 핀번호를 받지 않으면(바뀌었거나 잠김) 들고 있던 것을 지운다 */
+const pinGone = err => { if (/핀번호/.test(err || "")) TPL_PIN.set(""); };
+$("dtpl").onclick = async e => {
   e.stopPropagation();
+  if (WEB && !(await tplPin())) return;
   const ts = S.tpl || [], t = ts[0];
   if (ts.length === 1 && !t.custom && !WEB) return openTpl(t.path);
   const m = $("tplm");
