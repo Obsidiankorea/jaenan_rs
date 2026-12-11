@@ -547,6 +547,10 @@ impl Got {
     }
 }
 
+/// 지도 서버에만 있는 길(gn-report://…)을 지도 서버를 쓰지 않는 때(기상청 직접 · 서버 쉼) 건너뛴 까닭 — 못 받은 것이 아니다.
+/// 부르는 쪽이 직접 길(산림청 등)로 따로 받으므로 '기상청 못 받음' 집계에 넣지 않는다(app kma.rs JobFetch)
+pub const SERVER_ONLY: &str = "지도 서버 길만 있는 자료(직접 길은 부르는 쪽이 따로)";
+
 /// 주소 하나([`governed`])를 고른 곳에서. `slow` = 오래 걸린 작업(지도 서버 대신 받기는 25초, 직접은 한 번만)
 ///
 /// 서버 갈래: 길을 차례로 — `soft` 길은 200 이 아니면 다음 길, 마지막 길의 200 이나 '바깥 실패'(502 + X-GN-*-Fail)는 그 답을 쓴다.
@@ -637,7 +641,7 @@ pub async fn fetch<T: Transport>(
         }
     }
     if server_only_path {
-        let e = format!("{it} — 지도 서버 길만 있는 자료(직접 길은 부르는 쪽이 따로)");
+        let e = format!("{it} — {SERVER_ONLY}");
         return Got::new(Err(e), None, fell_back);
     }
     let r = t.kma(url, slow).await;

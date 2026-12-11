@@ -177,6 +177,56 @@ pub fn set_aside_stale(app: &Path, root: &Path) -> bool {
 
 /// PC 대시보드 자료 자리 — 윈도 설치판이면 설치 폴더 바로 아래 state\(처음이면 옛 자리에서 옮긴다). 아니면 None(앱 폴더 dashboard\state).
 /// 대시보드를 내린 뒤에 부른다(열린 DB 는 옮겨지지 않는다 — 못 옮기면 옛 자리를 그대로 쓴다)
+/// 만든 문서 폴더를 current 밖으로(윈도 설치판만) — `root`\output. 옛 `app`\output 의 파일을 옮겨 합친다(같은 이름이 이미 있으면 옛 것은 둔다).
+/// 옛 폴더가 비면 지운다. 반환: 새 폴더(설치판이 아니면 None — 부르는 쪽이 앱 폴더 output)
+pub fn out_dir_outside() -> Option<PathBuf> {
+    if !cfg!(windows) || !installed() {
+        return None;
+    }
+    let app = app_dir();
+    let root = app.parent()?.to_path_buf();
+    move_output_out(&app, &root);
+    Some(root.join("output"))
+}
+
+/// `app`\output 의 파일 → `root`\output(하위 폴더째). 옮긴 수
+pub fn move_output_out(app: &Path, root: &Path) -> usize {
+    let old = app.join("output");
+    let new = root.join("output");
+    if std::fs::symlink_metadata(&old).is_ok_and(|m| m.file_type().is_symlink()) || !old.is_dir() {
+        return 0;
+    }
+    if !new.exists() && std::fs::rename(&old, &new).is_ok() {
+        let mut n = vec![];
+        walk(&new, &mut n);
+        return n.len();
+    }
+    let mut files = vec![];
+    walk(&old, &mut files);
+    let mut n = 0;
+    for f in files {
+        let Ok(rel) = f.strip_prefix(&old) else {
+            continue;
+        };
+        let dst = new.join(rel);
+        if dst.exists() {
+            continue;
+        }
+        if let Some(p) = dst.parent() {
+            let _ = std::fs::create_dir_all(p);
+        }
+        if move_file(&f, &dst) {
+            n += 1;
+        }
+    }
+    let mut left = vec![];
+    walk(&old, &mut left);
+    if left.is_empty() {
+        let _ = std::fs::remove_dir_all(&old);
+    }
+    n
+}
+
 pub fn dash_state_dir() -> Option<PathBuf> {
     if !cfg!(windows) || !installed() {
         return None;
@@ -551,6 +601,39 @@ mod tests {
             );
         }
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn 만든_문서는_앱_폴더_밖으로_옮기고_같은_이름은_두다() {
+        let d = std::env::temp_dir().join(format!("jaenan-out-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (app, root) = (d.join("current"), d.clone());
+        for f in ["output/회의.hwpx", "output/사진/a.png", "output/겹침.hwpx"] {
+            std::fs::create_dir_all(app.join(f).parent().unwrap()).unwrap();
+            std::fs::write(app.join(f), "old").unwrap();
+        }
+        std::fs::create_dir_all(root.join("output")).unwrap();
+        std::fs::write(root.join("output/겹침.hwpx"), "new").unwrap();
+        assert_eq!(super::move_output_out(&app, &root), 2);
+        assert_eq!(
+            std::fs::read_to_string(root.join("output/회의.hwpx")).unwrap(),
+            "old"
+        );
+        assert!(root.join("output/사진/a.png").is_file());
+        assert_eq!(
+            std::fs::read_to_string(root.join("output/겹침.hwpx")).unwrap(),
+            "new",
+            "새 자리 것이 이긴다"
+        );
+        assert!(
+            app.join("output/겹침.hwpx").is_file(),
+            "겹친 옛 것은 지우지 않고 둔다"
+        );
+        // 새 자리가 없으면 폴더째 옮긴다
+        let _ = std::fs::remove_dir_all(root.join("output"));
+        assert_eq!(super::move_output_out(&app, &root), 1);
+        assert!(!app.join("output").exists());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

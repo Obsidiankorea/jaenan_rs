@@ -390,6 +390,8 @@ impl jaenan_core::Fetch for JobFetch {
         let s = self.stat.entry(l).or_default();
         match &r {
             Ok(_) => s.0 += 1,
+            // 지도 서버 길만 있는 자료를 건너뛴 것 — 부르는 쪽이 직접 길로 받는다(산사태 그림 → 산림청). 못 받음으로 세지 않는다
+            Err(e) if e.contains(source::SERVER_ONLY) => {}
             Err(e) => {
                 s.1 += 1;
                 s.2 = e.clone();

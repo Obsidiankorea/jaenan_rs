@@ -119,8 +119,13 @@ fn copy_shipped(from: &std::path::Path, to: &std::path::Path) -> std::io::Result
     Ok(n)
 }
 
+/// 만든 문서 폴더 — 윈도 설치판이면 업데이트 때 통째로 바뀌는 current 밖 `JaenanGisang\output`(처음 한 번 옛 current\output 을 옮긴다),
+/// 아니면(맥 · 개발) 앱 폴더 output
 pub fn out_dir() -> PathBuf {
-    root().join("output")
+    static OUT: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    OUT.get_or_init(crate::update::out_dir_outside)
+        .clone()
+        .unwrap_or_else(|| root().join("output"))
 }
 pub fn joblog_dir() -> PathBuf {
     root().join("logs").join("jobs")
