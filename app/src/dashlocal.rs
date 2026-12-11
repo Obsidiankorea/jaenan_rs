@@ -5,7 +5,8 @@
 //!   (못 물어보면 있는 것으로 띄운다).
 //! - 자료 받는 곳(대시보드 판 '자료를 어디서 받을까요'):
 //!   - `kma` 자체 API — 이 PC 가 기상청 API허브에서 직접 수집(키 = 이 PC 공용 키 파일, `GN_KEYS_FILE` 로 넘김 — 앱은 값을 읽어 넘기지 않는다).
-//!     DB · 수집 자료는 `dashboard/state/`.
+//!     DB · 수집 자료는 윈도 설치판이면 설치 폴더 바로 아래 `state\`(current 밖 — 업데이트에 끼지 않는다, update::dash_state_dir),
+//!     그 밖(개발 · 맥)은 `dashboard/state/`.
 //!   - `server` gisang.day — 수집 없이 서버가 받아 둔 것을 서버 읽기 열쇠(`GN_SERVER_KEY`)로 받아 보여 준다(gn-server `GN_ORIGIN`, 보기만).
 //! - 늘 127.0.0.1 에만 연다(이 PC 에서만). 앱을 닫으면 이 앱이 띄운 대시보드도 내린다(`stop`).
 //! - 기록: `dashboard/dashboard.log`(대시보드가 낸 글 — 키 값은 대시보드가 찍지 않는다).
@@ -209,7 +210,7 @@ pub async fn open(mode: &str, server: &str) -> Result<(), String> {
     stop();
     let mut c = Command::new(exe());
     let d = dir();
-    let state = d.join("state");
+    let state = crate::update::dash_state_dir().unwrap_or_else(|| d.join("state"));
     std::fs::create_dir_all(&state).map_err(|e| e.to_string())?;
     c.current_dir(prog_dir())
         .env("GN_BIND", format!("127.0.0.1:{PORT}"))

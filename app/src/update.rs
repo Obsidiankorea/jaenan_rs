@@ -6,6 +6,10 @@
 //! 설치 폴더(%LOCALAPPDATA%\JaenanGisang)
 //!   current\   앱(기상보고서.exe = 이 Rust 판, template\ …) — ⚠️ 업데이트 때 **통째로 새 판으로 바뀐다**
 //!   _carry\    업데이트 동안 잠깐 맡겨 두는 곳 — 새 판이 뜨면 도로 가져가고 지운다
+//!   state\     PC 대시보드 자료(DB · 수집 — dashlocal). current 밖이라 업데이트 · 덮어쓰기에 끼지 않는다.
+//!              옛 자리(current\dashboard\state)의 실제 폴더는 처음 한 번 이리로 옮긴다(이름만 — dash_state_dir · move_state_out)
+//!
+//! 넘겨받기는 정션 · 링크 안으로 들어가지 않는다(walk) — 1GB 넘는 DB 를 업데이트 때마다 복사하고 정션을 실제 폴더로 바꾸던 것
 //!
 //! 덮어쓰기 설치(이미 깔린 PC 에서 Setup.exe → '덮어쓰기' 승낙)는 Velopack 이 설치 폴더를 통째로 비운다 —
 //! 옛 폴더를 `JaenanGisang.<16자>` 로 이름만 바꿔 두고 새 판을 깐 뒤, 설치 훅이 끝나면 지운다. 그 훅(after_install)에서
@@ -45,10 +49,17 @@ fn carry_dir(app: &Path) -> PathBuf {
     app.parent().unwrap_or(app).join("_carry")
 }
 
+/// 폴더 아래 파일 전부 — 정션 · 링크는 따라가지 않는다(가리키는 곳은 current 밖 자료다)
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let Ok(ft) = e.file_type() else {
+            continue;
+        };
+        if ft.is_symlink() {
+            continue;
+        }
         let p = e.path();
-        if p.is_dir() {
+        if ft.is_dir() {
             walk(&p, out);
         } else {
             out.push(p);
@@ -89,6 +100,10 @@ pub fn to_keep(app: &Path) -> Vec<String> {
 #[cfg_attr(not(windows), allow(dead_code))] // 업데이트 고리(윈도)만 부른다
 pub fn before_update() {
     let app = app_dir();
+    // 대시보드 자료가 아직 current 안에 있으면 먼저 밖으로(복사 없이) — 1GB 넘는 DB 를 맡기지 않게
+    if let Some(root) = app.parent() {
+        move_state_out(&app, root);
+    }
     let c = carry_dir(&app);
     let _ = std::fs::remove_dir_all(&c);
     for r in to_keep(&app) {
@@ -129,6 +144,52 @@ pub fn after_update() {
 
 /// Velopack 자기 것(설치 폴더 바로 아래) — 덮어쓰기 설치 때 옮기지 않는다
 const VELO: [&str; 5] = ["current", "packages", "Update.exe", "_carry", "sq.version"];
+
+/// 대시보드 자료를 옛 자리(`app`\dashboard\state — 실제 폴더일 때만)에서 `root`\state 로 옮긴다(이름만).
+/// 새 자리가 이미 있거나 옛 자리가 정션 · 링크면 그대로. 옮겼으면 true
+pub fn move_state_out(app: &Path, root: &Path) -> bool {
+    let old = app.join("dashboard").join("state");
+    let new = root.join("state");
+    let link = std::fs::symlink_metadata(&old).is_ok_and(|m| m.file_type().is_symlink());
+    if link || !old.is_dir() || new.exists() {
+        return false;
+    }
+    std::fs::rename(&old, &new).is_ok()
+}
+
+/// 새 자리(`root`\state)가 이미 있는데 옛 자리(`app`\dashboard\state)에 실제 폴더가 또 있으면 — 옛 판 업데이트가 정션을
+/// 따라 복사해 둔 것(2026-12 행망 PC). 대시보드는 새 자리를 쓰니 낡은 복사본이다. 지우지 않고 current 밖
+/// `root`\state.old-<초> 로 비켜 둔다(업데이트 때마다 다시 복사되지 않게). 비켰으면 true
+pub fn set_aside_stale(app: &Path, root: &Path) -> bool {
+    let old = app.join("dashboard").join("state");
+    let link = std::fs::symlink_metadata(&old).is_ok_and(|m| m.file_type().is_symlink());
+    if link || !old.is_dir() || !root.join("state").is_dir() {
+        return false;
+    }
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    std::fs::rename(&old, root.join(format!("state.old-{secs}"))).is_ok()
+}
+
+/// PC 대시보드 자료 자리 — 윈도 설치판이면 설치 폴더 바로 아래 state\(처음이면 옛 자리에서 옮긴다). 아니면 None(앱 폴더 dashboard\state).
+/// 대시보드를 내린 뒤에 부른다(열린 DB 는 옮겨지지 않는다 — 못 옮기면 옛 자리를 그대로 쓴다)
+pub fn dash_state_dir() -> Option<PathBuf> {
+    if !cfg!(windows) || !installed() {
+        return None;
+    }
+    let app = app_dir();
+    let root = app.parent()?.to_path_buf();
+    move_state_out(&app, &root);
+    set_aside_stale(&app, &root);
+    let new = root.join("state");
+    let old = app.join("dashboard").join("state");
+    // 못 옮겼거나(잠김) 옛 자리가 다른 곳을 가리키는 정션이면 그것을
+    if !new.exists() && old.is_dir() {
+        return Some(old);
+    }
+    Some(new)
+}
 
 /// 덮어쓰기 설치 훅 — 옛 설치 폴더(이름만 바뀐 것)가 있으면 사용자 자료를 새 판으로
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -183,6 +244,9 @@ pub(crate) fn carry_install(old_root: &Path, app: &Path) -> usize {
         }
     }
     let old_app = old_root.join("current");
+    if let Some(root) = app.parent() {
+        n += usize::from(move_state_out(&old_app, root)); // 옛 판의 current 안 대시보드 자료 → 새 설치 폴더 state\
+    }
     for r in to_keep(&old_app) {
         let dst = app.join(&r);
         let name = r.rsplit('/').next().unwrap_or(&r);
@@ -402,10 +466,10 @@ mod tests {
         w(oapp.join(SHIPPED), "기상보고서.exe\ntemplate/a.template\n");
         w(oapp.join("main_prefs.json"), "prefs");
         w(oapp.join("dashboard/state/gnweather.db"), "db");
+        w(old.join("notes/x.txt"), "note");
         w(oapp.join("보고서/2026-12-11.hwpx"), "rep");
         w(old.join("Update.exe"), "velo");
         w(old.join("packages/x.nupkg"), "velo");
-        w(old.join("state/gnweather.db"), "junction-target");
         // 지나가는 다른 이름 — 고르지 않는다
         std::fs::create_dir_all(base.join("JaenanGisang.short/current")).unwrap();
 
@@ -413,19 +477,69 @@ mod tests {
         assert!(carry_install(&old, &app) >= 4);
         let r = |p: PathBuf| std::fs::read_to_string(p).unwrap();
         assert_eq!(r(app.join("main_prefs.json")), "prefs");
-        assert_eq!(r(app.join("dashboard/state/gnweather.db")), "db");
+        assert_eq!(
+            r(new_root.join("state/gnweather.db")),
+            "db",
+            "대시보드 자료는 current 밖으로"
+        );
+        assert!(!app.join("dashboard/state").exists());
         assert_eq!(r(app.join("보고서/2026-12-11.hwpx")), "rep");
         assert_eq!(r(app.join("template/a.template")), "new", "실린 것은 새 판");
         assert_eq!(r(app.join("기상보고서.exe")), "new");
         assert_eq!(
-            r(new_root.join("state/gnweather.db")),
-            "junction-target",
+            r(new_root.join("notes/x.txt")),
+            "note",
             "설치 폴더 바로 아래 둔 것"
         );
         assert!(
             !new_root.join("Update.exe").exists() && !new_root.join("packages").exists(),
             "Velopack 것은 두고"
         );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn 대시보드_자료는_한_번만_밖으로_옮기고_링크는_넘겨받지_않는다() {
+        let base = std::env::temp_dir().join(format!("jaenan_state_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let app = base.join("current");
+        std::fs::create_dir_all(app.join("dashboard/state")).unwrap();
+        std::fs::write(app.join("dashboard/state/gnweather.db"), "db").unwrap();
+        assert!(move_state_out(&app, &base));
+        assert_eq!(
+            std::fs::read_to_string(base.join("state/gnweather.db")).unwrap(),
+            "db"
+        );
+        // 다시 — 새 자리가 있으면 옮기지 않고, 옛 자리에 또 생긴 실제 폴더(낡은 복사본)는 current 밖으로 비켜 둔다
+        std::fs::create_dir_all(app.join("dashboard/state")).unwrap();
+        std::fs::write(app.join("dashboard/state/gnweather.db"), "stale").unwrap();
+        assert!(!move_state_out(&app, &base));
+        assert!(set_aside_stale(&app, &base));
+        assert!(!app.join("dashboard/state").exists());
+        assert_eq!(
+            std::fs::read_to_string(base.join("state/gnweather.db")).unwrap(),
+            "db",
+            "새 자리는 그대로"
+        );
+        let aside: Vec<_> = std::fs::read_dir(&base)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("state.old-"))
+            .collect();
+        assert_eq!(aside.len(), 1, "지우지 않고 비켜 둔다");
+        std::fs::create_dir_all(app.join("dashboard/state")).unwrap();
+        // 링크(윈도 정션 같은 것)는 따라 들어가 넘겨받지 않는다
+        #[cfg(unix)]
+        {
+            std::fs::remove_dir_all(app.join("dashboard/state")).unwrap();
+            std::os::unix::fs::symlink(base.join("state"), app.join("dashboard/state")).unwrap();
+            assert!(!move_state_out(&app, &base), "링크는 옮기지 않는다");
+            assert!(
+                to_keep(&app).iter().all(|r| !r.contains("gnweather")),
+                "{:?}",
+                to_keep(&app)
+            );
+        }
         let _ = std::fs::remove_dir_all(&base);
     }
 
