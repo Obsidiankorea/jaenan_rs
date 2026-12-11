@@ -56,6 +56,29 @@ pub fn tmfc_range(base: NaiveDate) -> String {
     )
 }
 
+/// 중기 표 받기 — 기준일 18시까지로 부른다(녹화 주소와 같게). 18시 전이면 기상청이 표 없이
+/// '현재시간 이후의 자료는 제공되지 않으니 tmfc2 의 입력값을 확인해 주시기 바랍니다' 한 줄만 주므로(2026-12-11 확인),
+/// 표가 없으면 끝을 지금 정시로 줄여 다시 부른다. `pre` 는 주소의 앞부분(범위 앞까지)
+fn get_mid(ctx: &mut Ctx, base: NaiveDate, pre: &str) -> Option<(Vec<String>, Vec<Vec<String>>)> {
+    let url = format!("{pre}{}&authKey=", tmfc_range(base));
+    if let Some(t) = kma::get_text(ctx.fetch, &url).and_then(|t| table(&t))
+        && !t.1.is_empty()
+    {
+        return Some(t);
+    }
+    let end = base.and_hms_opt(18, 0, 0)?.min(ctx.now);
+    let start = (base - chrono::Duration::days(1)).and_hms_opt(6, 0, 0)?;
+    if end >= base.and_hms_opt(18, 0, 0)? || end < start {
+        return None;
+    }
+    let url = format!(
+        "{pre}&tmfc1={}&tmfc2={}&authKey=",
+        start.format("%Y%m%d%H"),
+        end.format("%Y%m%d%H")
+    );
+    kma::get_text(ctx.fetch, &url).and_then(|t| table(&t))
+}
+
 /// 범위로 부르면 발표 여럿이 온다 — 가장 늦은 발표(TM_FC) 줄만
 fn latest_only(h: &[String], rows: Vec<Vec<String>>) -> Vec<Vec<String>> {
     let Some(i) = h.iter().position(|x| x == "TM_FC") else {
@@ -92,13 +115,24 @@ pub fn run(ctx: &mut Ctx) -> Mid {
         return m;
     };
     // ── 강수확률 · 날씨 ──
-    let url = format!(
-        "{}/api/typ01/url/fct_afs_wl.php?reg=11H20000&disp=0&help=0{}&authKey=",
-        kma::HOST,
-        tmfc_range(base)
+    let pre = format!(
+        "{}/api/typ01/url/fct_afs_wl.php?reg=11H20000&disp=0&help=0",
+        kma::HOST
     );
-    if let Some((h, rows)) = kma::get_text(ctx.fetch, &url).and_then(|t| table(&t)) {
+    if let Some((h, rows)) = get_mid(ctx, base, &pre) {
         let rows = latest_only(&h, rows);
+        // 오늘 06시 발표가 아직 없으면 범위 안 가장 늦은 것(전날 18시)으로 — 날짜는 TM_EF 로 맞추니 칸은 그대로 맞는다
+        if let Some(fc) = h
+            .iter()
+            .position(|x| x == "TM_FC")
+            .and_then(|i| rows.first().map(|r| r[i].clone()))
+            && fc.get(..8) < Some(&base.format("%Y%m%d").to_string()[..])
+        {
+            crate::temps::push_note(format!(
+                "오늘 06시 중기예보가 아직 없어 전날 {}시 발표로 채웠다",
+                fc.get(8..10).unwrap_or("18")
+            ));
+        }
         let col = |n: &str| h.iter().position(|x| x == n);
         // 강수 열 — RN_ST(강수확률 %). 기상청 중기예보 개편(2026-12) 뒤 이름이 바뀌었을 수 있어 RN 으로 시작하는 열도 본다
         let irn = col("RN_ST").or_else(|| h.iter().position(|x| x.starts_with("RN")));
@@ -154,12 +188,11 @@ pub fn run(ctx: &mut Ctx) -> Mid {
     let mut by_day: BTreeMap<String, (Vec<f64>, Vec<f64>)> = BTreeMap::new();
     let mut wc_heads: Vec<String> = vec![];
     for reg in ["11H20301", "11H20401", "11H20502", "11H20701"] {
-        let url = format!(
-            "{}/api/typ01/url/fct_afs_wc.php?disp=0&help=0&reg={reg}{}&authKey=",
-            kma::HOST,
-            tmfc_range(base)
+        let pre = format!(
+            "{}/api/typ01/url/fct_afs_wc.php?disp=0&help=0&reg={reg}",
+            kma::HOST
         );
-        let Some((h, rows)) = kma::get_text(ctx.fetch, &url).and_then(|t| table(&t)) else {
+        let Some((h, rows)) = get_mid(ctx, base, &pre) else {
             wc_heads.push(format!("{reg} 응답 없음"));
             continue;
         };
@@ -294,7 +327,60 @@ pub fn fill(m: &Mid, v: &mut Values) {
 
 #[cfg(test)]
 mod tests {
-    use super::rpos_grade;
+    use super::*;
+
+    /// 18시 전 — 기준일 18시까지로 부르면 거절 한 줄, 지금 정시까지로 다시 부르면 전날 18시 발표(2026-12-11 14시 응답 모양)
+    struct Kma(Vec<String>);
+    impl crate::Fetch for Kma {
+        fn get(&mut self, url: &str) -> Result<Vec<u8>, String> {
+            self.0.push(url.to_string());
+            if url.contains("tmfc2=2026121118") {
+                return Ok("#START7777\n# 현재시간 이후의 자료는 제공되지 않으니 tmfc2의 입력값을 확인해 주시기 바랍니다.\n".into());
+            }
+            assert!(url.contains("tmfc1=2026121006&tmfc2=2026121114"), "{url}");
+            let body = if url.contains("fct_afs_wl") {
+                "#START7777\n# REG_ID TM_FC TM_EF MOD STN C SKY PRE CONF WF RN_ST\n\
+                 11H20000 202612101800 202612150000 A02 11 1 WB01 WB00 \"\" \"맑음\" 10\n\
+                 11H20000 202612101800 202612151200 A02 11 1 WB01 WB00 \"\" \"맑음\" 10\n\
+                 11H20000 202612101800 202612160000 A02 11 1 WB03 WB00 \"\" \"구름많음\" 10\n\
+                 11H20000 202612101800 202612161200 A02 11 1 WB04 WB01 \"\" \"흐리고 비\" 60\n\
+                 11H20000 202612101800 202612180000 A01 11 1 WB03 WB00 \"\" \"구름많음\" 10\n"
+            } else {
+                "#START7777\n# REG_ID TM_FC TM_EF MOD STN C MIN MAX MIN_L MIN_H MAX_L MAX_H\n\
+                 11H20301 202612101800 202612150000 A01 155 3 4 10 2 5 9 11\n\
+                 11H20301 202612101800 202612160000 A01 155 3 4 11 2 5 9 12\n"
+            };
+            Ok(body.as_bytes().to_vec())
+        }
+    }
+
+    #[test]
+    fn 열여덟시_전에는_지금까지로_다시_불러_전날_18시_발표로() {
+        let mut f = Kma(vec![]);
+        let mut ctx = Ctx {
+            tm: "202612111300".into(),
+            now: NaiveDate::from_ymd_opt(2026, 12, 11)
+                .unwrap()
+                .and_hms_opt(14, 11, 0)
+                .unwrap(),
+            kind: crate::Kind::Weather,
+            fetch: &mut f,
+        };
+        crate::temps::take_notes();
+        let m = run(&mut ctx);
+        assert_eq!(m.gw.get("+4g1").map(String::as_str), Some("10"));
+        assert_eq!(m.gw.get("+5g2").map(String::as_str), Some("60"));
+        assert_eq!(m.gw.get("+7g1").map(String::as_str), Some("10"));
+        assert_eq!(m.gw.get("+7g2").map(String::as_str), Some("10"));
+        assert_eq!(m.gw.get("+5w2").map(String::as_str), Some("흐리고_비"));
+        assert_eq!(m.c.get(&4), Some(&("4".to_string(), "10".to_string())));
+        assert_eq!(m.c.get(&5), Some(&("4".to_string(), "11".to_string())));
+        assert!(
+            crate::temps::take_notes()
+                .iter()
+                .any(|n| n.contains("전날 18시 발표"))
+        );
+    }
 
     #[test]
     fn 강수가능성_네_단계() {
