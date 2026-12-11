@@ -413,6 +413,45 @@ async fn list3_with(
     c.get("/dt090/list3", &list3_query(st, en)).await
 }
 
+/// 스방 [보고서 › 강우/강풍]의 강풍 목록(list2) — 시군마다 한 줄(org_name · winds_val · tm · lnk_id). 쿼리는 list3 와 같다(없으면 HTTP 400)
+async fn list2_with(
+    c: &mut Client,
+    st: NaiveDateTime,
+    en: NaiveDateTime,
+) -> Result<Vec<serde_json::Value>, String> {
+    c.get("/dt090/list2", &list3_query(st, en)).await
+}
+
+/// list2 행 → {시군: 풍속 m/s}. winds_val 은 '숫자.숫자' 글(숫자로 와도 받는다), 못 읽는 줄은 건너뛴다
+pub fn parse_list2(raw: &[serde_json::Value]) -> HashMap<String, f64> {
+    raw.iter()
+        .filter_map(|r| {
+            let name = r.get("org_name")?.as_str()?.trim().to_string();
+            let v = r.get("winds_val")?;
+            let v = v
+                .as_f64()
+                .or_else(|| v.as_str().and_then(|t| t.trim().parse().ok()))?;
+            (!name.is_empty() && v >= 0.0).then_some((name, v))
+        })
+        .collect()
+}
+
+/// 스방 시군 최대풍속 {시군: m/s} — 강우/강풍 화면의 강풍 목록(list2). 못 받거나 비면 Err(부르는 쪽이 기상청 AWS 로 대신하고 알린다)
+pub fn sigun_wind(st: NaiveDateTime, en: NaiveDateTime) -> Result<HashMap<String, f64>, String> {
+    if !reachable() {
+        return Err(not_reachable());
+    }
+    tauri::async_runtime::block_on(async {
+        let mut c = Client::new()?;
+        let m = parse_list2(&list2_with(&mut c, st, en).await?);
+        if m.is_empty() {
+            Err("스방 강풍 목록이 비어 왔다".into())
+        } else {
+            Ok(m)
+        }
+    })
+}
+
 fn not_reachable() -> String {
     format!(
         "스방 서버 {} 에 닿지 않는다(행망 밖이거나 방화벽 · 보안 프로그램이 막음)",
@@ -620,5 +659,24 @@ mod tests {
             seen[1],
             "GET /dt090/list3?frDate=20261029&toDate=20261030&toTime=07 HTTP/1.1"
         );
+    }
+}
+
+#[cfg(test)]
+mod list2_tests {
+    #[test]
+    fn 강풍_목록은_시군_풍속만_읽는다() {
+        let raw: Vec<serde_json::Value> = serde_json::from_str(
+            r#"[{"org_name":"창원시","winds_val":"12.3","tm":"2026-12-12 05:10:00","lnk_id":"1_2","alin_seq_ord":"1"},
+                {"org_name":"거창군","winds_val":4.5},
+                {"org_name":"고성군","winds_val":"-"},
+                {"winds_val":"9.9"}]"#,
+        )
+        .unwrap();
+        let m = super::parse_list2(&raw);
+        assert_eq!(m.len(), 2);
+        assert_eq!(m["창원시"], 12.3);
+        assert_eq!(m["거창군"], 4.5);
+        assert_eq!(jaenan_core::rain::find(&m, "거창"), Some(4.5));
     }
 }

@@ -1593,11 +1593,26 @@ pub fn sigun_rain(
     start: NaiveDateTime,
     end: NaiveDateTime,
 ) -> (Vec<String>, Option<f64>) {
+    sigun_rain_with(ctx, start, end, None)
+}
+
+/// [`sigun_rain`] — 시군 값을 받아 둔 것(스방 기간누적)이 있으면 그것으로(`given`, 기상청 AWS 대신)
+pub fn sigun_rain_with(
+    ctx: &mut Ctx,
+    start: NaiveDateTime,
+    end: NaiveDateTime,
+    given: Option<&jaenan_core::rain::Given>,
+) -> (Vec<String>, Option<f64>) {
     let (tm, kind) = (ctx.tm.clone(), ctx.kind);
     ctx.tm = end.format("%Y%m%d%H00").to_string();
     ctx.kind = jaenan_core::Kind::Daily;
     let mut v = jaenan_core::Values::new();
-    jaenan_core::rain::fill(ctx, &mut v, Some(&start.format("%Y%m%d%H00").to_string()));
+    jaenan_core::rain::fill_with(
+        ctx,
+        &mut v,
+        Some(&start.format("%Y%m%d%H00").to_string()),
+        given,
+    );
     (ctx.tm, ctx.kind) = (tm, kind);
     let vals: Vec<String> = (1..=18)
         .map(|n| {

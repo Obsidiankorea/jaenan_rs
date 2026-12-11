@@ -206,6 +206,7 @@ pub fn specs(job: &str) -> Vec<(&'static str, Spec)> {
                 "kinds",
                 Multi(&["호우", "태풍", "강풍", "풍랑", "대설", "한파", "폭염"]),
             ),
+            ("rain_src", Choice(&["kma", "bangjae"])),
         ],
         "outlook" | "winter5" => vec![("tm", Dt), ("title", Text(60))],
         "rainfc" => vec![("tm", Dt), ("title", Text(60)), ("start", Dt), ("end", Dt)],
@@ -930,7 +931,15 @@ fn hangul(
                     .get("attend")
                     .map(crate::jobs::as_text)
                     .filter(|v| !v.is_empty()),
+                // 스방은 행망 PC 에서만 — 서버는 늘 기상청 AWS
+                rain_bangjae: None,
+                wind_bangjae: None,
             };
+            if raw.get("rain_src").map(crate::jobs::as_text).as_deref() == Some("bangjae") {
+                jaenan_core::temps::push_note(
+                    "서버에서는 스방에 닿지 않아 강우 · 풍속을 기상청 AWS 로 채웠다(스방은 행망 PC 의 [이 PC 에서 만들기])".into(),
+                );
+            }
             n::meeting(&mut ctx, &cenv, &ma, &out).map(|b| o.basis.extend(b))
         }
         _ => {

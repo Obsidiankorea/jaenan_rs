@@ -24,7 +24,7 @@ const FAKE = {
     { key: "dashboard", name: "대시보드", icon: "📊", desc: "경남 기상 대시보드 켜기·열기", side: true, gui: true, tasks: [] },
     { key: "watch", name: "감시모드", icon: "👁️", desc: "초단기예측 시우량·기상특보 감시", side: true, gui: true, tasks: [] }],
     server: [
-      { key: "meeting", name: "상황판단회의", group: "풍수해", ext: "hwp", server: true, desc: "기상전망 · 예상강우 · 특보 + 중점 유의사항 · 조치계획", opts: [{ k: "kinds", label: "재난 종류", type: "multi", values: ["호우", "태풍", "강풍", "풍랑", "대설", "한파", "폭염"], default: ["호우"] }, { k: "title", label: "회의 제목", type: "text", hint: "비우면 「기간 종류 대비」" }, { k: "start", label: "기간 시작", type: "dt", hint: "비우면 전일 00시" }, { k: "end", label: "기간 끝", type: "dt", hint: "비우면 지금" }, { k: "place", label: "회의 장소", type: "text", hint: "비우면 자연재난과" }, { k: "chair", label: "회의주재", type: "text", hint: "비우면 자연재난과장" }, { k: "attend", label: "참석대상", type: "text", hint: "비우면 자연재난과, 재난상황과, 도로과" }] },
+      { key: "meeting", name: "상황판단회의", group: "풍수해", ext: "hwp", server: true, desc: "기상전망 · 예상강우 · 특보 + 중점 유의사항 · 조치계획", opts: [{ k: "kinds", label: "재난 종류", type: "multi", values: ["호우", "태풍", "강풍", "풍랑", "대설", "한파", "폭염"], default: ["호우"] }, { k: "title", label: "회의 제목", type: "text", hint: "비우면 「기간 종류 대비」" }, { k: "start", label: "기간 시작", type: "dt", hint: "비우면 전일 00시" }, { k: "end", label: "기간 끝", type: "dt", hint: "비우면 지금" }, {k: "rain_src", label: "강우 · 풍속 자료", type: "choice", values: [["kma", "기상청 AWS"], ["bangjae", "스방"]], default: "kma", hint: "강우 현황 · 순간최대 풍속 표 — 스방 = 스마트방재 [보고서 › 강우/강풍] 시군 기간누적 · 강풍(행망에서만, 못 받으면 기상청 AWS 로 채우고 알림) · 기상청 AWS = 시군 대표 지점"}, { k: "place", label: "회의 장소", type: "text", hint: "비우면 자연재난과" }, { k: "chair", label: "회의주재", type: "text", hint: "비우면 자연재난과장" }, { k: "attend", label: "참석대상", type: "text", hint: "비우면 자연재난과, 재난상황과, 도로과" }] },
       { key: "outlook", name: "기상전망보고", group: "풍수해", ext: "hwp", server: true, desc: "통보문 · 예상 강수량 · 3시간 강수량 분포도(사흘)", opts: [{ k: "title", label: "제목", type: "text" }] },
       { key: "typhoon", name: "태풍 예상경로보고", group: "풍수해", ext: "hwp", server: true, desc: "태풍 표 · 진로도 · 이름 뜻 · 예상진로 비교", opts: [{ k: "title", label: "제목", type: "text" }, { k: "typ", label: "태풍 번호", type: "int", hint: "비우면 진행 중인 태풍" }] },
       { key: "typhoon_brief", name: "태풍 4기관 브리핑", group: "풍수해", ext: "html", server: true, desc: "휴대폰으로 보는 예상진로 · 반경 · 경남 강풍권 시간(HTML 한 파일). 태풍이 있을 때만 — 없으면 [샘플 보기]", opts: [{ k: "typ", label: "태풍 번호", type: "int", hint: "비우면 진행 중인 태풍" }] },
@@ -220,7 +220,7 @@ const REL = [
   { n: "단기예보", hs: [5, 11, 17], m: 0, pdf: "day", page: "/w/forecast/notice.do?stnId=159", d: "예보 통보문(부산·울산·경남) PDF · 05 · 11 · 17시" },
   { n: "초단기예보", hs: [...Array(24).keys()], m: 30, url: WGO + "/w/forecast/overall/short-term.do", d: "매시 30분 · 앞으로 6시간 · API 는 +15분쯤" },
   { n: "날씨해설(통보문)", hs: [5, 11, 17], m: 0, url: WGO + "/w/forecast/commentary.do", d: "05 · 11 · 17시" },
-  { n: "중기예보", hs: [6, 18], m: 0, pdf: "week", page: "/w/forecast/overall/mid-term.do", d: "중기예보 통보문(부산·울산·경남) PDF · 06 · 18시 · 3~10일 뒤" },
+  { n: "중기예보", hs: [18], m: 0, pdf: "week", page: "/w/forecast/overall/mid-term.do", d: "중기예보 통보문(부산·울산·경남) PDF · 18시(06시 발표 없음) · 4~10일 뒤" },
 ];
 const hm = t => `${pad((t / 60 | 0) % 24)}:${pad(t % 60)}`;
 function relTm(tm) {   // "YYYYMMDDHHMM" → 오늘이면 "HH:MM", 아니면 "D일 HH:MM"

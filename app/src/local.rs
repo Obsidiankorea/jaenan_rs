@@ -545,6 +545,11 @@ pub fn climate(
                     place: s("place"),
                     chair: s("chair"),
                     attend: s("attend"),
+                    // 강우 현황 자료 — 스방(행망)을 고르면 스방 [강우/강풍] 기간누적, 아니면 기상청 AWS
+                    rain_bangjae: (s("rain_src").as_deref() == Some("bangjae"))
+                        .then_some(crate::bangjae::sigun_avg as n::BangjaeRain),
+                    wind_bangjae: (s("rain_src").as_deref() == Some("bangjae"))
+                        .then_some(crate::bangjae::sigun_wind as n::BangjaeRain),
                 };
                 n::meeting(&mut ctx, &env, &a, &out).map(|b| basis = b)
             }

@@ -3,7 +3,7 @@
 //!
 //! 차례(rhwp_pictures.mjs 와 같다): 그림 → 조각 글자 → 문단 목록 → 문단 지우기 → 표(누름틀 자리에 새로) → 글자 칸 → 예시 글 바꾸기.
 //! shortcut: 특보 이력은 기상청 '특보자료'(wrn_met_data) 길만 — 두 번 다 못 받으면 현황 훑기 대신 '받지 못했다'로 적는다.
-//! shortcut: 강우는 기상청 AWS(스방 [강우/강풍] 화면 · 스방 다우지점 · 스방 풍속은 내부망이라 없다 — 서버판과 같다).
+//! 강우 · 풍속은 기상청 AWS 가 기본. 상황판단회의는 이 PC(행망)에서 만들 때 스방 [강우/강풍] 기간누적 · 강풍 목록을 고를 수 있다(MeetingArgs.rain_bangjae · wind_bangjae, 서버판은 늘 기상청).
 //! shortcut: 옛 서식의 3시간 예상강우 16칸([예상강우N] · [예상범례])은 없다 — 지금 서식은 [분포도] 한 칸.
 
 use crate::climate::{self, Env, ViewArgs};
@@ -1036,7 +1036,15 @@ pub struct MeetingArgs {
     pub place: Option<String>,
     pub chair: Option<String>,
     pub attend: Option<String>,
+    /// 강우 현황 표를 스방에서 — 이 PC(행망)가 스방 [강우/강풍] 기간누적 {시군: mm} 를 주는 함수. None 이면 기상청 AWS.
+    /// 못 받으면 기상청 AWS 로 채우고 알린다
+    pub rain_bangjae: Option<BangjaeRain>,
+    /// 순간최대 풍속 표를 스방에서 — 스방 [강우/강풍] 강풍 목록 {시군: m/s}. None 이면 기상청 AWS(못 받으면 기상청으로 채우고 알린다)
+    pub wind_bangjae: Option<BangjaeRain>,
 }
+
+/// (기간 시작, 끝) → 스방 시군 기간누적 {시군 이름: mm}
+pub type BangjaeRain = fn(NaiveDateTime, NaiveDateTime) -> Result<HashMap<String, f64>, String>;
 
 /// 상황판단회의 개최 문단 — 사유(특보 첫 줄) · 일시 · 장소 · 회의주재 · 참석대상(2026-07-18 회의 원본 꼴)
 pub fn meeting_open_lines(
@@ -1572,10 +1580,35 @@ pub fn meeting(
     step("특보 이력");
     let hist = history(ctx, start, end, &kinds);
     step("풍속");
-    let wind = if names.contains("표_풍속") || wind_wanted(&kinds) {
-        wind_max(ctx, start, end)
-    } else {
-        None
+    let want_wind = names.contains("표_풍속") || wind_wanted(&kinds);
+    let wind_bj = a
+        .wind_bangjae
+        .filter(|_| want_wind)
+        .and_then(|f| match f(start, end) {
+            Ok(m) if !m.is_empty() => Some(
+                SIGUN
+                    .iter()
+                    .map(|s| jaenan_core::rain::find(&m, s))
+                    .collect::<Vec<_>>(),
+            ),
+            Ok(_) => {
+                jaenan_core::temps::push_note(
+                    "스방 풍속이 비어 와 순간최대 풍속을 기상청 AWS 로 채웠다".into(),
+                );
+                None
+            }
+            Err(e) => {
+                jaenan_core::temps::push_note(format!(
+                    "스방 풍속을 못 받아 순간최대 풍속을 기상청 AWS 로 채웠다 — {e}"
+                ));
+                None
+            }
+        });
+    let wind_by = if wind_bj.is_some() { "(스방)" } else { "" };
+    let wind = match wind_bj {
+        Some(w) => Some(w),
+        None if want_wind => wind_max(ctx, start, end),
+        None => None,
     };
     step("3시간 강수량 분포도");
     let (dist, dist_issue) = if names.contains("분포도") {
@@ -1584,7 +1617,24 @@ pub fn meeting(
         (None, end)
     };
     step("시군 강우");
-    let (vals, avg) = climate::sigun_rain(ctx, start, end);
+    let given = a.rain_bangjae.and_then(|f| match f(start, end) {
+        Ok(m) if !m.is_empty() => Some(jaenan_core::rain::Given::Avg(m)),
+        Ok(_) => {
+            jaenan_core::temps::push_note(
+                "스방 강우가 비어 와 강우 현황을 기상청 AWS 로 채웠다".into(),
+            );
+            None
+        }
+        Err(e) => {
+            jaenan_core::temps::push_note(format!(
+                "스방 강우를 못 받아 강우 현황을 기상청 AWS 로 채웠다 — {e}"
+            ));
+            None
+        }
+    });
+    // 기본(기상청 AWS)은 원래 글 그대로 — 스방일 때만 꼬리 줄에 (스방)
+    let rain_by = if given.is_some() { "(스방)" } else { "" };
+    let (vals, avg) = climate::sigun_rain_with(ctx, start, end, given.as_ref());
     step("통보문");
     let (lines, precip, issue) = outlook_lines(ctx, end);
     step("산사태 · 조위");
@@ -1846,11 +1896,16 @@ pub fn meeting(
             "강우(㎜)",
             vals.clone(),
             format!(
-                "※ 누적 평균강우량 : {}",
+                "※ 누적 평균강우량{rain_by} : {}",
                 if avg_t.is_empty() { "-" } else { &avg_t }
             ),
         ),
-        ("표_풍속", "풍속(m/s)", winds, wf["풍속순위"].clone()),
+        (
+            "표_풍속",
+            "풍속(m/s)",
+            winds,
+            wf["풍속순위"].replacen("※ 풍속순위", &format!("※ 풍속순위{wind_by}"), 1),
+        ),
     ] {
         if !names.contains(f) {
             continue;
