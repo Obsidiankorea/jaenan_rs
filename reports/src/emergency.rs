@@ -1097,5 +1097,5 @@ pub fn report(ctx: &mut Ctx, env: &Env, a: &ReportArgs, out: &Path) -> Result<()
     for (k, v) in fields {
         doc.fill(k, &v)?;
     }
-    std::fs::write(out, doc.export_hwpx()?).map_err(|e| e.to_string())
+    std::fs::write(out, doc.export_hwp()?).map_err(|e| e.to_string())
 }
