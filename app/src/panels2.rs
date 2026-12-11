@@ -1569,9 +1569,17 @@ async fn dash_on() -> Value {
 const DASH_WIN: &str = "dash";
 /// 대시보드 [보고서] 단추가 가는 자리 — 창이 이 주소로 가려 하면 막고 이 앱의 보고서 화면을 앞으로(dash_window on_navigation)
 const DASH_REPORT: &str = "/__jaenan/report";
-/// 대시보드 창에 먼저 까는 것 — 오른쪽 위 [보고서](#b-rep)를 이 앱 보고서 화면으로 돌린다(앱에 보고서가 이미 있어 대시보드 안 보고서 창은 겹친다)
+/// 대시보드 창 F11 — 창이 이 주소로 가려 하면 막고 전체화면을 켜고 끈다(dash_window on_navigation)
+const DASH_FULL: &str = "/__jaenan/fullscreen";
+/// 대시보드 창에 먼저 까는 것 — 오른쪽 위 [보고서](#b-rep)를 이 앱 보고서 화면으로 돌린다(앱에 보고서가 이미 있어 대시보드 안 보고서 창은 겹친다).
+/// F11 은 앱 창(WebView2)이 스스로 전체화면을 하지 않아 앱에 알린다
 const DASH_JS: &str = r##"(() => {
   if (!/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) return;
+  addEventListener("keydown", e => {
+    if (e.key !== "F11" || e.repeat) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    location.href = "/__jaenan/fullscreen";
+  }, true);
   document.addEventListener("click", e => {
     if (!e.target.closest || !e.target.closest("#b-rep")) return;
     e.preventDefault(); e.stopImmediatePropagation();
@@ -1605,11 +1613,21 @@ fn dash_window(app: &AppHandle, url: &str) -> Result<(), String> {
         .maximized(true)
         .initialization_script(DASH_JS)
         .on_navigation(move |u| {
-            if u.path() != DASH_REPORT {
-                return true;
-            }
             let h = h.clone();
-            tauri::async_runtime::spawn(async move { show_reports(&h) });
+            match u.path() {
+                DASH_REPORT => {
+                    tauri::async_runtime::spawn(async move { show_reports(&h) });
+                }
+                DASH_FULL => {
+                    tauri::async_runtime::spawn(async move {
+                        if let Some(w) = h.get_webview_window(DASH_WIN) {
+                            let on = w.is_fullscreen().unwrap_or(false);
+                            let _ = w.set_fullscreen(!on);
+                        }
+                    });
+                }
+                _ => return true,
+            }
             false
         })
         .build()
