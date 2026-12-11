@@ -682,7 +682,7 @@ fn situation(
         daw,
     };
     let name = kind.name();
-    let out = env.work.join(format!("{name}_{tm}.hwp"));
+    let out = env.work.join(format!("{name}_{tm}.hwpx"));
     let tpl = jaenan_reports::template_of(job).ok_or_else(|| format!("{job} 서식이 없습니다"))?;
     jaenan_core::steps::step("한글 채우기");
     let made = jaenan_reports::situation(&ctx, &full, &jaenan_reports::tpl(root, tpl), &out, &wo)?; // 관리자가 올린 서식이 있으면 그것(tpl.rs)
@@ -809,7 +809,7 @@ fn hangul(
         root: root.clone(),
         logo: logo(env),
     };
-    let out = env.work.join(format!("{name}_{tm12}.hwp"));
+    let out = env.work.join(format!("{name}_{tm12}.hwpx"));
     if matches!(job, "cold" | "snow" | "winter") {
         let src = s("temp_src").unwrap_or_default();
         o.log.push(if src == "bangjae" {

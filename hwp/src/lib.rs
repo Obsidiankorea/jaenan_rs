@@ -26,6 +26,28 @@ pub fn mm(v: f64) -> u32 {
     (v * 7200.0 / 25.4).round() as u32
 }
 
+/// 칸 하나의 이름과 자리(구역 · 문단 · 표/글상자/캡션 길) — 형식을 바꿔 적은 뒤 같은 칸인지 견줄 때
+pub fn field_key(f: &Field) -> String {
+    let l = &f.location;
+    let path: Vec<String> = l
+        .path
+        .iter()
+        .map(|q| {
+            format!(
+                "{}:{}:{}:{}",
+                q.kind, q.control_index, q.cell_index, q.para_index
+            )
+        })
+        .collect();
+    format!(
+        "{}|{}|{}|{}",
+        f.name,
+        l.section_index,
+        l.para_index,
+        path.join("/")
+    )
+}
+
 /// `getFieldList` 한 줄(쓰는 것만).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -141,10 +163,61 @@ impl Doc {
     pub fn open_path(p: impl AsRef<std::path::Path>) -> Result<Self> {
         Self::open(&std::fs::read(p).map_err(e)?)
     }
-    /// .hwp 바이트(저장은 늘 .hwp — hwpx 변환은 누름틀 안 둘째 줄을 잃었다, 0.9.0)
+    /// .hwp 바이트(옛 형식 — 보고서는 export_hwpx. 0.9.0 의 hwpx 는 누름틀 안 둘째 줄을 잃었으나 0.9.2 는 지킨다)
     pub fn export_hwp(&self) -> Result<Vec<u8>> {
         // 어댑터 길 — HWPX 서식(호우 대처상황)을 압축 HWP 로 맞춘다. native 는 비압축으로 써서 한글이 '손상된 스크립트' 경고(2026-11-26 윈도)
         self.core.export_hwp_with_adapter().map_err(e)
+    }
+
+    /// .hwpx 바이트 — 표준 문서 형식(OWPML). 보고서 · 서식 저장은 이것으로.
+    /// rhwp 가 HWPX 로 적으며 빈 누름틀을 잃는 일이 있어(상황판단회의 `기상전망1` — 같은 문단 둘째 빈 칸) 다시 열어 칸을 견주고,
+    /// 잃은 칸이 든 문단의 칸만 한 번 채웠다 비워 범위를 바로 세운 뒤 다시 적는다(모든 칸에 하면 빈 칸 안내문 그림이 달라져 그 문단만)
+    pub fn export_hwpx(&mut self) -> Result<Vec<u8>> {
+        let x = self.core.export_hwpx_native().map_err(e)?;
+        let want = self.field_keys();
+        let got = Doc::open(&x)?.field_keys();
+        // 잃은 칸이 든 문단(같은 자리)의 칸 모두 — 앞 빈 칸과 붙어 있어 같이 바로 세워야 한다
+        let spot = |k: &str| {
+            k.split_once('|')
+                .map(|(_, at)| at.to_string())
+                .unwrap_or_default()
+        };
+        let lost_spots: Vec<String> = want
+            .iter()
+            .filter(|(k, _)| !got.iter().any(|(g, _)| g == k))
+            .map(|(k, _)| spot(k))
+            .collect();
+        let lost: Vec<(String, usize)> = want
+            .iter()
+            .filter(|(k, _)| lost_spots.contains(&spot(k)))
+            .map(|(_, n)| n.clone())
+            .collect();
+        if lost.is_empty() {
+            return Ok(x);
+        }
+        for (name, k) in &lost {
+            self.core
+                .set_field_value_by_name_at(name, *k, " ")
+                .map_err(e)?;
+            self.core
+                .set_field_value_by_name_at(name, *k, "")
+                .map_err(e)?;
+        }
+        self.core.export_hwpx_native().map_err(e)
+    }
+    /// 이름 있는 칸마다 (이름|자리, (이름, 같은 이름 중 몇째))
+    fn field_keys(&self) -> Vec<(String, (String, usize))> {
+        let mut seen: std::collections::HashMap<String, usize> = Default::default();
+        self.fields()
+            .into_iter()
+            .filter(|f| !f.name.is_empty())
+            .map(|f| {
+                let k = seen.entry(f.name.clone()).or_default();
+                let at = (f.name.clone(), *k);
+                *k += 1;
+                (field_key(&f), at)
+            })
+            .collect()
     }
 
     /// 문서의 글을 모두 바꾼다(CLI replace-text) — 서식에 박힌 예시 글(일일상황보고 '17시' → '07시'). 바꾼 결과 JSON

@@ -513,7 +513,7 @@ pub fn fill_with(
             doc.fill(k, &v.replace("\r\n", "\n"))?;
         }
     }
-    std::fs::write(out, doc.export_hwp()?).map_err(|e| e.to_string())
+    std::fs::write(out, doc.export_hwpx()?).map_err(|e| e.to_string())
 }
 
 /// 'YYYYMMDDHHMM' → 시각

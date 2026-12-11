@@ -1005,7 +1005,7 @@ pub fn nature(
     for (f, t) in EXAMPLES {
         let _ = doc.replace_all(f, t);
     }
-    std::fs::write(out, doc.export_hwp()?).map_err(|e| e.to_string())?;
+    std::fs::write(out, doc.export_hwpx()?).map_err(|e| e.to_string())?;
     Ok(basis)
 }
 
@@ -1874,6 +1874,6 @@ pub fn meeting(
     }
     let g: BTreeMap<String, String> = g.into_iter().filter(|(k, _)| names.contains(k)).collect();
     fill_text(&mut doc, &g)?;
-    std::fs::write(out, doc.export_hwp()?).map_err(|e| e.to_string())?;
+    std::fs::write(out, doc.export_hwpx()?).map_err(|e| e.to_string())?;
     Ok(basis)
 }

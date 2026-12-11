@@ -174,7 +174,7 @@ async fn health(State(app): S) -> Response {
         json!({
             "ok": true, "version": app.conf.version, "time": now.format("%Y-%m-%d %H:%M:%S").to_string(),
             "tz": now.format("%Z").to_string(), "token_set": !app.conf.token().is_empty(),
-            "busy": app.queue.busy.load(std::sync::atomic::Ordering::SeqCst), "rhwp": "v0.9.1", "engine": "rust",
+            "busy": app.queue.busy.load(std::sync::atomic::Ordering::SeqCst), "rhwp": "v0.9.2", "engine": "rust",
             "bot": bot,
             "data_source": app.net.source_json(),
             "parallel": app.queue.parallel_json(),

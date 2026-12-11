@@ -502,6 +502,6 @@ pub fn situation(
         };
         doc.fill(k, v)?;
     }
-    std::fs::write(out, doc.export_hwp()?).map_err(|e| e.to_string())?;
+    std::fs::write(out, doc.export_hwpx()?).map_err(|e| e.to_string())?;
     Ok(made)
 }
