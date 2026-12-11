@@ -89,6 +89,9 @@ pub fn to_keep(app: &Path) -> Vec<String> {
     all.iter()
         .map(|p| rel(p, app))
         .filter(|r| r != SHIPPED)
+        // 대시보드 자료 · 그 복사본(state.copy-* · state.bak · state.old-* …)은 current 밖 state\ 에 있다 — 넘겨받지 않는다
+        // (1GB 넘는 복사본이 업데이트마다 따라오던 것, 2026-12 행망 PC)
+        .filter(|r| !r.starts_with("dashboard/state"))
         .filter(|r| {
             let name = r.rsplit('/').next().unwrap_or(r);
             KEEP.contains(&name) || shipped.as_ref().is_some_and(|s| !s.contains(r))
@@ -581,6 +584,26 @@ mod tests {
         let mut k = to_keep(&d);
         k.sort();
         assert_eq!(k, ["api_keys.txt", "logs/x.csv", "main_prefs.json"]);
+        // 대시보드 자료 복사본은 넘겨받지 않는다
+        for f in [
+            "dashboard/state.copy-0406/gnweather.db",
+            "dashboard/state.bak/a",
+            "dashboard/state/b",
+        ] {
+            std::fs::create_dir_all(d.join(f).parent().unwrap()).unwrap();
+            std::fs::write(d.join(f), "x").unwrap();
+        }
+        std::fs::create_dir_all(d.join("dashboard/gn-dashboard")).unwrap();
+        std::fs::write(d.join("dashboard/gn-dashboard/VERSION"), "v").unwrap();
+        let k2 = to_keep(&d);
+        assert!(
+            k2.iter().all(|r| !r.starts_with("dashboard/state")),
+            "{k2:?}"
+        );
+        assert!(
+            k2.contains(&"dashboard/gn-dashboard/VERSION".to_string()),
+            "받아 둔 대시보드 묶음은 그대로"
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 }
