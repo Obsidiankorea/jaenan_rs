@@ -11,6 +11,6 @@ license = "MIT"
 
 [workspace.dependencies]
 # 서버 Dockerfile RHWP_VER 와 같은 판(v0.9.1). 기본 기능(pdf 읽기 · wasm-api)은 뺀다
-rhwp = { version = "=0.9.1", default-features = false }
+rhwp = { version = "=0.9.2", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
