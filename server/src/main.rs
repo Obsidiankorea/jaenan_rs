@@ -160,6 +160,38 @@ async fn daily_ai_try(day: Option<String>) -> anyhow::Result<()> {
             }
         );
     }
+    // 2쪽 — 행안부 글 다듬기
+    match autodaily::get(&app.conf.config, jaenan_reports::web::Src::Mois, day).await {
+        Ok(mp) => {
+            println!("\n행안부 파일 {}", autodaily::orig_name(&mp));
+            let t = std::time::Instant::now();
+            let r = daily_ai::polish_mois_file(&app, &mp)
+                .await
+                .map_err(anyhow::Error::msg)?;
+            println!(
+                "[AI 2쪽 다듬기] 바뀐 줄 {} · {:.1}초 · {}",
+                r["changed"],
+                t.elapsed().as_secs_f64(),
+                r["usage"]
+            );
+            let mut m = jaenan_reports::mois::read(&mp).map_err(anyhow::Error::msg)?;
+            let before = m.clone();
+            jaenan_reports::mois::polish(&mut m, &r);
+            for (a, b) in before
+                .blocks
+                .iter()
+                .chain(&before.accidents)
+                .zip(m.blocks.iter().chain(&m.accidents))
+            {
+                for (x, y) in a.lines.iter().zip(&b.lines) {
+                    if x != y {
+                        println!("  - {}\n  + {}", x.trim(), y.trim());
+                    }
+                }
+            }
+        }
+        Err(e) => println!("\n행안부 파일 없음 — {e}"),
+    }
     Ok(())
 }
 

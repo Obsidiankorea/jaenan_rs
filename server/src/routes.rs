@@ -847,7 +847,8 @@ async fn daily_src(
 }
 
 /// 일일상황보고 1쪽 🤖 AI 고르기 · 다듬기 — PC 앱 고르기 창이 고른 소방 파일을 보내면 서버 열쇠로(PC 에는 열쇠를 두지 않는다, 사용자 2026-12-13).
-/// `POST /api/daily-ai` 본문 `{name, b64}` → `{ok, picks: [{key, body, reason, flags, fixed}], usage}`
+/// `POST /api/daily-ai` 본문 `{name, b64}` → `{ok, picks: [{key, body, reason, flags, fixed}], usage}`.
+/// `kind: "mois"` 면 2쪽(행안부) 다듬기 → `{ok, blocks, accidents, changed, usage}`
 async fn daily_ai(
     State(app): S,
     headers: HeaderMap,
@@ -893,7 +894,11 @@ async fn daily_ai(
             json!({"ok": false, "error": e.to_string()}),
         );
     }
-    let r = crate::daily_ai::pick_file(&app, &f).await;
+    let r = if v["kind"].as_str() == Some("mois") {
+        crate::daily_ai::polish_mois_file(&app, &f).await
+    } else {
+        crate::daily_ai::pick_file(&app, &f).await
+    };
     let _ = std::fs::remove_file(&f);
     match r {
         Ok(mut v) => {

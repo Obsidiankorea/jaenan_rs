@@ -187,6 +187,7 @@ pub fn specs(job: &str) -> Vec<(&'static str, Spec)> {
                 ("p1_pick", Json(8_000)),
                 ("p2_pick_b", Json(16_000)),
                 ("p2_pick_a", Json(16_000)),
+                ("p2_ai", Json(60_000)),
                 ("p2_ndms_kind", Text(20)),
                 ("p2_ndms_time", Text(10)),
                 ("p2_ndms_sigun", Text(60)),
@@ -720,7 +721,11 @@ pub(crate) fn daily_page2(
         ..Default::default()
     };
     match mois::read(std::path::Path::new(path)) {
-        Ok(m) => {
+        Ok(mut m) => {
+            if let Some(ai) = lp.get("p2_ai").filter(|v| v.is_object()) {
+                let n = mois::polish(&mut m, ai);
+                o.log.push(format!("[행안부] AI 가 다듬은 글 {n}줄 넣음"));
+            }
             // 고르기 창에서 고른 것(p2_pick_b · p2_pick_a), 없으면 다
             let keep = |sel: Option<&Value>, t: &str| match sel.and_then(Value::as_array) {
                 Some(a) => a.iter().any(|x| x.as_str() == Some(t)),
@@ -800,7 +805,13 @@ fn situation(
     let compact = b("alert_compact").then(|| n("alert_compact_n", 5).max(0) as usize);
     let mut lp = crate::store::launcher(&env.conf);
     // 웹 옵션 판(ui_prefs)에서 온 2쪽 훈련 줄이 있으면 그것이 먼저
-    for k in ["p2_ndms_kind", "p2_ndms_time", "p2_ndms_sigun", "p2_etc"] {
+    for k in [
+        "p2_ndms_kind",
+        "p2_ndms_time",
+        "p2_ndms_sigun",
+        "p2_etc",
+        "p2_ai",
+    ] {
         if let Some(v) = a.get(k) {
             lp.insert(k.into(), v.clone());
         }

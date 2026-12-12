@@ -423,9 +423,118 @@ pub fn lines(p: &Page2) -> Vec<Vec<ParaRun>> {
     out
 }
 
+/// 숫자 토막(쉼표 · 끝 점 뗀 것) — AI 다듬은 글에 원문에 없던 숫자가 생기면 그 줄은 원문으로
+fn nums(s: &str) -> Vec<String> {
+    let mut out = vec![];
+    let mut cur = String::new();
+    for c in s.chars().chain(std::iter::once(' ')) {
+        if c.is_ascii_digit() || (!cur.is_empty() && (c == ',' || c == '.')) {
+            if c != ',' {
+                cur.push(c);
+            }
+        } else if !cur.is_empty() {
+            out.push(cur.trim_end_matches('.').to_string());
+            cur.clear();
+        }
+    }
+    out
+}
+
+/// 줄 하나 바꿔 끼우기 — 앞 칸 · 머리표(○ ※ * - ·)는 원문 그대로, 숫자가 새로 생겼거나 비면 원문
+fn polish_line(orig: &str, new: &str) -> Option<String> {
+    let lead: String = orig.chars().take_while(|c| c.is_whitespace()).collect();
+    let body = orig[lead.len()..].to_string();
+    let mark: String = body
+        .chars()
+        .take_while(|c| matches!(c, '○' | '※' | '*' | '-' | '·' | 'ㅇ'))
+        .collect();
+    let mut n = new
+        .trim()
+        .trim_start_matches(['○', '※', '*', '-', '·', 'ㅇ'])
+        .trim()
+        .to_string();
+    if n.is_empty() {
+        return None;
+    }
+    let have = nums(&body);
+    if nums(&n).iter().any(|x| !have.contains(x)) {
+        return None;
+    }
+    if !mark.is_empty() && mark != "-" && mark != "·" {
+        n = format!("{mark}{n}");
+    } else if !mark.is_empty() {
+        n = format!("{mark} {n}");
+    }
+    Some(format!("{lead}{n}"))
+}
+
+/// AI 가 다듬은 2쪽 글(`p2_ai` — `{blocks: [{key, lines}], accidents: [{key, lines}]}`, key = 묶음 제목)을 얹는다.
+/// 줄 수가 같은 묶음만, 줄마다 [`polish_line`] 검사를 거친 것만 바꾼다. 바꾼 줄 수를 돌려준다
+pub fn polish(m: &mut Mois, ai: &serde_json::Value) -> usize {
+    let mut n = 0;
+    for (bs, k) in [(&mut m.blocks, "blocks"), (&mut m.accidents, "accidents")] {
+        for x in ai[k].as_array().into_iter().flatten() {
+            let Some(b) = bs
+                .iter_mut()
+                .find(|b| Some(b.title.as_str()) == x["key"].as_str())
+            else {
+                continue;
+            };
+            let new: Vec<&str> = x["lines"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|l| l.as_str())
+                .collect();
+            if new.len() != b.lines.len() {
+                continue;
+            }
+            for (o, nw) in b.lines.iter_mut().zip(new) {
+                if let Some(l) = polish_line(o, nw)
+                    && &l != o
+                {
+                    *o = l;
+                    n += 1;
+                }
+            }
+        }
+    }
+    n
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ai_다듬기는_줄수_숫자_머리표를_지킨다() {
+        let mut m = Mois {
+            blocks: vec![Block {
+                title: "AI 대처상황".into(),
+                lines: vec![
+                    "  ○(발생현황) 12.10. 2건 발생하였으며 현재 방역 조치를 실시하고 있음".into(),
+                    "   - 이동제한 조치를 실시하였음".into(),
+                ],
+            }],
+            accidents: vec![Block {
+                title: "○(화재) x".into(),
+                lines: vec!["○(화재) 12.12. 3명 부상".into()],
+            }],
+        };
+        let ai = serde_json::json!({
+            "blocks": [{"key": "AI 대처상황", "lines": ["○(발생현황) 12.10. 2건, 방역 중", "이동제한 실시"]}],
+            // 원문에 없던 숫자(5명) — 그 줄은 원문
+            "accidents": [{"key": "○(화재) x", "lines": ["(화재) 12.12. 5명 부상"]}]
+        });
+        assert_eq!(polish(&mut m, &ai), 2);
+        assert_eq!(m.blocks[0].lines[0], "  ○(발생현황) 12.10. 2건, 방역 중");
+        assert_eq!(m.blocks[0].lines[1], "   - 이동제한 실시");
+        assert_eq!(m.accidents[0].lines[0], "○(화재) 12.12. 3명 부상");
+        // 줄 수가 다르면 그 묶음은 그대로
+        let mut m2 = m.clone();
+        let bad = serde_json::json!({"blocks": [{"key": "AI 대처상황", "lines": ["하나로"]}]});
+        assert_eq!(polish(&mut m2, &bad), 0);
+    }
 
     #[test]
     fn 날짜로_시작하는_파일만_찾는다() {

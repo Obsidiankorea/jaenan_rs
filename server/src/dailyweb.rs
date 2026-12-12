@@ -107,6 +107,15 @@ pub async fn verb(app: &Arc<App>, f: &str, a: &[Value]) -> Option<Result<Value, 
                 crate::daily_ai::pick_file(app, &p).await
             }
         }
+        // 🤖 2쪽 AI 다듬기 — 고른 행안부 파일
+        "AI다듬기" => {
+            let p = PathBuf::from(s(arg(a, 0)));
+            if !inside(&config, &p) {
+                Err("받아 둔 곳 밖의 파일은 읽지 않습니다".into())
+            } else {
+                crate::daily_ai::polish_mois_file(app, &p).await
+            }
+        }
         // 고르기 목록
         "소방" | "행안부" => {
             let p = PathBuf::from(s(arg(a, 0)));
@@ -167,6 +176,9 @@ fn preview(conf: &crate::conf::Conf, p: &Map<String, Value>, tm: &str) -> Result
             {
                 lp.insert(k.into(), v.clone());
             }
+        }
+        if let Some(x) = p.get("p2_ai").filter(|x| x.is_object()) {
+            lp.insert("p2_ai".into(), x.clone());
         }
         crate::jobs::daily_page2(
             &f2,
@@ -281,6 +293,9 @@ pub fn args(config: &Path, p: &Map<String, Value>, dt: &str, a: &mut Map<String,
                 if let Some(x) = p.get(k).filter(|x| x.is_array()) {
                     a.insert(k.into(), x.clone());
                 }
+            }
+            if let Some(x) = p.get("p2_ai").filter(|x| x.is_object()) {
+                a.insert("p2_ai".into(), x.clone());
             }
             said.push("행안부 고른 것".into());
         } else if let Some(f) = autodaily::cached(config, Src::Mois, day) {

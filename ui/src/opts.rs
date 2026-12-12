@@ -72,6 +72,7 @@ pub const KEYS_DAILY: &[&str] = &[
     "p2_etc",
     "p2_mois",
     "p2_pick_b",
+    "p2_ai",
     "p2_pick_a",
     "p1_fire",
     "p1_pick",

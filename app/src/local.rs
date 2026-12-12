@@ -159,7 +159,12 @@ pub(crate) fn page2(
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_default();
     match mois::read(f) {
-        Ok(m) => {
+        Ok(mut m) => {
+            // 🤖 AI 다듬은 글(고르기 창 — 서버가) — 이 파일로 고른 것일 때만
+            if let Some(ai) = p.get("p2_ai").filter(|v| v.is_object() && keep) {
+                let n = mois::polish(&mut m, ai);
+                log.push(format!("[행안부] AI 가 다듬은 글 {n}줄 넣음"));
+            }
             // 고른 것 — 저장된 목록이 없으면(처음) 다
             let picked = |k: &str, t: &str| match p.get(k).and_then(|v| v.as_array()) {
                 Some(a) if keep => a.iter().any(|x| x.as_str() == Some(t)),

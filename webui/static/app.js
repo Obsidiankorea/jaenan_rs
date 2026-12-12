@@ -676,7 +676,8 @@ async function dailyDlg(force, peek) {
   };
   if (v.p1_fire && v.p1_fire !== skipKey && (mine || forDay.fire(v.p1_fire))) Object.assign(S2.fire, { path: v.p1_fire, keep: true });
   if (v.p2_mois && (mine || forDay.mois(v.p2_mois))) Object.assign(S2.mois, { path: v.p2_mois, keep: true });
-  let ai = mine && Array.isArray(v.p1_ai) ? v.p1_ai : [];   // 🤖 AI 고르기 답 [{key, body, reason, flags}]
+  let ai = mine && Array.isArray(v.p1_ai) ? v.p1_ai : [];
+  let ai2 = mine && v.p2_ai && typeof v.p2_ai === "object" && !Array.isArray(v.p2_ai) ? v.p2_ai : null;   // 🤖 2쪽 다듬은 글 {blocks, accidents}   // 🤖 AI 고르기 답 [{key, body, reason, flags}]
   return new Promise(done => {
     const ov = document.createElement("div"); ov.className = "crop-ov";
     const sec = (k, 제목, 설명) => `<section data-src="${k}"><h4>${esc(제목)}</h4><div class="hint" style="font-size:12px">${설명}</div>
@@ -701,7 +702,7 @@ async function dailyDlg(force, peek) {
     const values = () => ({
       pick_day: ymd, p1_ai: sameAI() ? ai.map(x => ({ key: x.key, body: x.body })) : [],
       p1_fire: S2.fire.skip ? skipKey : S2.fire.path, p1_pick: picks("fire"),
-      ...(p2on ? { p2_mois: S2.mois.path, p2_pick_b: picks("mois", "p2_pick_b"), p2_pick_a: picks("mois", "p2_pick_a") } : {}),
+      ...(p2on ? { p2_mois: S2.mois.path, p2_pick_b: picks("mois", "p2_pick_b"), p2_pick_a: picks("mois", "p2_pick_a"), p2_ai: ai2 || {} } : {}),
     });
     /* 오른쪽 — 고른 대로 서식을 채워 쪽마다(늦게 온 옛 답은 버린다) */
     let seq = 0, tmr = 0, urls = [];
@@ -726,6 +727,36 @@ async function dailyDlg(force, peek) {
         if (set) i.checked = !!a;
         if (a) i.closest("label").querySelector("span").insertAdjacentHTML("beforeend", `<small class="air" style="color:var(--acc);white-space:normal">🤖 ${esc(a.reason || "")}${a.body?.length ? ` — 다듬은 글: ${esc(a.body.join(" / "))}` : ""}${a.flags?.length ? ` [${esc(a.flags.join(", "))}]` : ""}</small>`);
       }
+    };
+    /* 🤖 AI 고르기 · 다듬기(서버) — 소방 파일을 새로 고르면 저절로(사용자 2026-12-13 "기본으로"), 단추는 다시 돌리기 */
+    let aiRun = 0;
+    const runAI = async auto => {
+      const path = S2.fire.path, my = ++aiRun;
+      const b = el("fire")?.querySelector("[data-q=ai]");
+      const t0 = "🤖 AI로 고르기";
+      if (b) { b.disabled = true; b.textContent = "🤖 AI가 고르고 다듬는 중…"; }
+      try {
+        const r = await P("AI고르기", path);
+        if (my !== aiRun || S2.fire.path !== path) return;   // 그 사이 다른 파일을 골랐다
+        ai = r.picks || []; showAI(true); count(); preview();
+        toast(`🤖 AI가 ${ai.length}개를 고르고 글을 다듬었습니다 — 이유는 항목 아래에. 체크를 바꾸면 그 줄은 원문으로 들어갑니다`, 6000);
+      } catch (er) {
+        if (my === aiRun) toast(`<b style="color:var(--bad)">AI 고르기 못 함</b> ${esc(er?.message || er)}${auto ? " — 점수로 고른 것 그대로 둡니다" : ""}`, 8000);
+      } finally { if (b && my === aiRun) { b.disabled = false; b.textContent = t0; } }
+    };
+    /* 🤖 2쪽 — 행안부 글을 서버 AI 가 보고서체로 다듬는다(줄 수 · 숫자는 그대로, 검사에 떨어진 줄은 원문). 파일을 고르면 저절로 */
+    let ai2Run = 0;
+    const aiNote = (n, msg) => { const e = el("mois")?.querySelector(".dsum"); if (e) e.innerHTML = msg || (n != null ? `🤖 AI가 글 <b>${n}줄</b>을 다듬었습니다 — 오른쪽 미리보기 · 만든 문서에 들어갑니다` : ""); };
+    const runAI2 = async () => {
+      const path = S2.mois.path, my = ++ai2Run;
+      if (!path) return;
+      aiNote(null, "🤖 AI가 행안부 글을 다듬는 중…(10초쯤)");
+      try {
+        const r = await P("AI다듬기", path);
+        if (my !== ai2Run || S2.mois.path !== path) return;
+        ai2 = { blocks: r.blocks || [], accidents: r.accidents || [], changed: r.changed || 0 };
+        aiNote(ai2.changed); preview();
+      } catch (er) { if (my === ai2Run) aiNote(null, `<span style="color:var(--warn)">⚠ AI 다듬기 못 함 — 원문 그대로 넣습니다 (${esc(er?.message || er)})</span>`); }
     };
     const count = () => { const n = picks("fire").length; cnt.textContent = S2.fire.skip ? "1쪽 소방 없이" : `소방 사건 · 사고 ${n}개 고름`; cnt.style.color = !S2.fire.skip && n > 5 ? "var(--warn)" : ""; };
     const fireList = (m, keep) => {
@@ -764,8 +795,9 @@ async function dailyDlg(force, peek) {
       s.m = m;
       const n = m.name || base(p), ok = k === "fire" ? (!m.end || m.end === ymd) : n.startsWith(yy);
       nm.innerHTML = `${esc(n)}${ok ? "" : ` <b style="color:var(--warn)">⚠ ${esc(날)} 파일이 아닌 것 같습니다</b>`}`; nm.title = p;
-      if (k === "fire") { sum.innerHTML = `상황처리현황 <b>${m.total}건</b> ${esc(m.summary)} <small>— *창원 건수 포함</small>`; ls.innerHTML = fireList(m, keep); if (!keep) ai = []; showAI(false); count(); }
-      else ls.innerHTML = moisList(m, keep);
+      if (k === "fire") { sum.innerHTML = `상황처리현황 <b>${m.total}건</b> ${esc(m.summary)} <small>— *창원 건수 포함</small>`; ls.innerHTML = fireList(m, keep); if (!keep) ai = []; showAI(false); count();
+        if (!ai.length && (!keep || !(Array.isArray(v.p1_pick) && v.p1_pick.length))) runAI(true); }
+      else { ls.innerHTML = moisList(m, keep); if (!keep) ai2 = null; if (ai2) aiNote(ai2.changed); else runAI2(); }
       preview();
     };
     if (!window.__TAURI__) {                      // 웹 — 끌어다 놓으면 서버에 올려 그날 것으로
@@ -807,13 +839,7 @@ async function dailyDlg(force, peek) {
       }
       if (q === "pick") { const f = await API.pick_file(S2[k].path.replace(/[\\/][^\\/]*$/, ""), ["한글 (*.hwpx;*.hwp)"]); if (f) load(k, f, false); return; }
       if (q === "get") { S2[k].tried = false; load(k, "", false); return; }
-      if (q === "ai") {
-        if (!S2.fire.path) { toast("소방 파일을 먼저 고르세요", 4000); return; }
-        b.disabled = true; const t0 = b.textContent; b.textContent = "🤖 고르는 중…";
-        try { const r = await P("AI고르기", S2.fire.path); ai = r.picks || []; showAI(true); count(); preview(); toast(`🤖 ${ai.length}개 골랐습니다 — 이유는 항목 아래에. 체크를 바꾸면 다듬은 글 대신 원문으로 들어갑니다`, 6000); }
-        catch (er) { toast(`<b style="color:var(--bad)">AI 고르기 못 함</b> ${esc(er?.message || er)}`, 8000); }
-        b.disabled = false; b.textContent = t0; return;
-      }
+      if (q === "ai") { if (!S2.fire.path) { toast("소방 파일을 먼저 고르세요", 4000); return; } runAI(false); return; }
       try { await P("저장", values()); } catch (er) { toast(`<b style="color:var(--bad)">저장 못 함</b> ${esc(er.message || er)}`, 6000); return; }
       close(true);
     });

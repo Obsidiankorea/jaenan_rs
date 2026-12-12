@@ -357,6 +357,94 @@ pub async fn pick(
     Ok((picks, usage))
 }
 
+/// 2쪽(행안부) 다듬기 지시 — 줄 수 · 차례 · 숫자는 그대로, 글만 보고서체로 줄인다(사용자 2026-12-13 "행안부꺼도 ai로 다듬어줘 문서자체를")
+const PROMPT_MOIS: &str = "당신은 경상남도 재난안전상황실의 「도민 재난안전 일일상황」 2쪽(재난안전 예방활동 등)을 다듬는 사람입니다.\n\
+입력은 행정안전부 「국민 안전관리 일일상황(06시)」에서 읽은 묶음(대처상황)과 주요 사고 항목입니다. 각 묶음의 줄들을 도 보고서 문체로 다듬어 돌려주세요.\n\
+규칙:\n\
+- 줄 수와 차례를 바꾸지 않는다. 입력 줄 하나 → 출력 줄 하나. 합치거나 나누거나 빼지 않는다.\n\
+- 숫자 · 날짜 · 시각 · 지명 · 기관명 · 건수 · 단위는 한 글자도 바꾸지 않는다. 새 숫자를 만들지 않는다.\n\
+- 줄 앞 머리표(○ ※ * -)와 줄 앞 괄호 이름(예: (발생현황), (조치사항), (인명피해))은 그대로 둔다.\n\
+- 군더더기를 덜어 짧게: '~하였음/~하고 있음' → '~함/~중', '실시하였다' → '실시', 겹친 말 · 꾸밈말 · 홍보 문구는 뺀다. 사실은 빼지 않는다.\n\
+- 끝맺음은 명사형(~함 · ~중 · ~실시 · ~완료)이나 명사로. 한 줄이 한글 45자 안쪽이면 좋다.\n\
+- 이미 짧고 깔끔한 줄은 그대로 둔다. 개인 이름 · 전화번호는 넣지 않는다.\n\
+- 앞 칸(들여쓰기)은 쓰지 않는다 — 코드가 원문 그대로 붙인다.";
+
+fn schema_mois() -> Value {
+    json!({
+        "type": "object", "additionalProperties": false,
+        "required": ["items"],
+        "properties": {"items": {"type": "array", "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["id", "lines"],
+            "properties": {
+                "id": {"type": "integer"},
+                "lines": {"type": "array", "items": {"type": "string"}}
+            }
+        }}}
+    })
+}
+
+/// 행안부 파일 하나 → 2쪽 다듬은 글 `{blocks: [{key, lines}], accidents: [{key, lines}], changed, usage}` — 검사([`jaenan_reports::mois::polish`])는 넣을 때
+pub async fn polish_mois_file(app: &App, path: &std::path::Path) -> Result<Value, String> {
+    use jaenan_reports::mois;
+    if crate::wiki_ai::api_key(app).is_empty() {
+        return Err("서버에 AI 열쇠(ANTHROPIC_API_KEY)가 없음".into());
+    }
+    let p = path.to_path_buf();
+    let m = tokio::task::spawn_blocking(move || mois::read(&p))
+        .await
+        .map_err(|e| e.to_string())??;
+    let all: Vec<(&str, &mois::Block)> = m
+        .blocks
+        .iter()
+        .map(|b| ("대처상황", b))
+        .chain(m.accidents.iter().map(|b| ("주요사고", b)))
+        .collect();
+    if all.is_empty() {
+        return Ok(json!({"blocks": [], "accidents": [], "changed": 0, "usage": {}}));
+    }
+    let items: Vec<Value> = all
+        .iter()
+        .enumerate()
+        .map(|(n, (k, b))| json!({"id": n, "kind": k, "title": b.title, "lines": b.lines.iter().map(|l| l.trim()).collect::<Vec<_>>()}))
+        .collect();
+    let system =
+        json!([{"type": "text", "text": PROMPT_MOIS, "cache_control": {"type": "ephemeral"}}]);
+    let (text, usage) = crate::wiki_ai::call_with(
+        app,
+        system,
+        &json!({"items": items}).to_string(),
+        json!({"effort": "low", "format": {"type": "json_schema", "schema": schema_mois()}}),
+        &model(),
+        16000,
+    )
+    .await?;
+    let v: Value =
+        serde_json::from_str(text.trim()).map_err(|e| format!("AI 답을 못 읽음 — {e}"))?;
+    let (mut bs, mut ac) = (vec![], vec![]);
+    for x in v["items"].as_array().into_iter().flatten() {
+        let Some((k, b)) = x["id"].as_u64().and_then(|i| all.get(i as usize)) else {
+            continue;
+        };
+        let e = json!({"key": b.title, "lines": x["lines"]});
+        if *k == "대처상황" {
+            bs.push(e)
+        } else {
+            ac.push(e)
+        }
+    }
+    let mut out = json!({"blocks": bs, "accidents": ac});
+    // 얼마나 바뀌나(검사 거친 뒤) — 창에 보일 수
+    let mut m2 = m.clone();
+    out["changed"] = json!(mois::polish(&mut m2, &out));
+    tracing::info!(
+        "[일일상황보고] AI 2쪽 다듬기 {}줄 · {usage}",
+        out["changed"]
+    );
+    out["usage"] = usage;
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
