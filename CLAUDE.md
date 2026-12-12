@@ -28,6 +28,8 @@
 - 보고서 단계: 오래 걸리는 보고서는 `jaenan_core::steps::step("이름")` 으로 단계를 알린다 — 서버 `/api/progress` · 로그 · PC 진행 칸이 단계별 시간을 보이고,
   서버는 `GN_REPORT_TIMEOUT`(기본 15분)을 넘기면 그 단계 이름으로 실패시킨다. 쓴 자료의 발표 시각은 `reports::Basis` 로 돌려준다(응답 `basis`).
 - 윈도 설치 묶음(Velopack, packId `JaenanGisang`): `deploy/windows/pack.ps1` · 손으로만 도는 `.github/workflows/windows.yml` — [docs/WINDOWS.md](docs/WINDOWS.md).
+  테스트판: 브랜치에서 `-f test=true` 로 돌리면 채널 `win-test`/`osx-test` · 프리릴리즈 `test`(덮어씀) — 설정 › 업데이트 '테스트판 미리 받기'를 켠 PC 만 받는다.
+- 일일상황보고(1쪽 소방 · 2쪽 행안부 · 원자료 자동 받기 · 견본 서랍 · 실시간 미리보기): [docs/일일상황보고.md](docs/일일상황보고.md).
 - 문서: `docs/` — 옵시디언 스타일(앞머리 · `[[링크]]` · 콜아웃). 서버 이관 기록 [docs/서버 Rust 이관.md](docs/서버%20Rust%20이관.md), PC 앱 계획 · 검증은
   `docs/Rust 리빌드 계획.md` · `docs/Rust 판 검증.md` · `docs/Rust 판 행망 시험 결과.md`.
 - 코드 모양: `.claude/skills` — `idiomatic-rust` · `rust-errors` · `async-rust` · `rust-testing`(출처 rewrite-rs/skills, BSD-3 — `.claude/skills/LICENSE-rewrite-rs`).

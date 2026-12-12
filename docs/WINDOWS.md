@@ -1,6 +1,6 @@
 ---
 title: 윈도 PC 앱 — 빌드 · 설치 묶음(Velopack)
-updated: 2026-12-08
+updated: 2026-12-12
 tags: [jaenan_rs, 윈도, 설치파일, velopack, tauri]
 aliases: [WINDOWS, 설치 묶음]
 ---
@@ -55,6 +55,35 @@ gh workflow run windows.yml -R Obsidiankorea/jaenan_rs -f publish=true    # 공�
 > `pack.ps1` 은 옛 저장소 `build.py --rust`(+ `release-rust.yml`)를 줄마다 옮긴 것이다 — 리눅스 개발 PC(claude-dev)에는 윈도 · pwsh · vpk 가 없어 돌려 보지 못했다.
 > 처음 한 번은 `publish` 없이 돌려 Artifacts 의 `JaenanGisang-win-Setup.exe` 를 윈도 PC 에 깔아 [[Rust 판 검증]] 목록대로 본 뒤 올린다.
 > 볼 것: 한글 파일 이름(`기상보고서.exe` · `dist\릴리즈`)이 깨지지 않는지, 묶음 파일 수가 옛 `build.py --rust` 와 같은지(`[묶음] … 파일 N개`), 설치 · 업데이트 넘겨받기.
+
+## 테스트판
+
+브랜치에서 만든 판을 **체크한 PC 만** 먼저 받게 한다(2026-12-12).
+
+```sh
+gh workflow run windows.yml -R Obsidiankorea/jaenan_rs --ref live-preview -f publish=true -f test=true
+```
+
+**묶기 · 올리기**
+- `pack.ps1 -Release -Test` 는 Velopack 채널 `win-test`, 맥은 `TEST=1 pack.sh` 로 채널 `osx-test`.
+- 배포 저장소의 고정 프리릴리즈 `test` 를 지우고 새로 올린다. 테스트판은 늘 하나뿐이다.
+- 정식 「최신」(latest)에는 잡히지 않는다.
+
+**NAS 거울**
+- `server/src/release.rs` 가 `test` 릴리즈를 `/release/test/` 에 받아 둔다.
+- 릴리즈를 지우면(404) 거울도 비운다.
+- `status.json` 의 `test` 에 그 이름이 있다.
+
+**앱**(`app/src/update.rs`)
+- 정식 채널(`win` · `osx`)은 늘 밝혀 묻는다. 테스트판이 깔린 PC 도 체크를 끄면 정식 채널로 돌아오게 하려는 것이다.
+- 설정 › 업데이트 › **테스트판 미리 받기**(prefs `update_test`)를 켜면 테스트 채널도 묻는다. 둘 중 판 번호가 더 높은 것을 받는다.
+- 테스트 채널을 못 물어도 정식판 확인은 그대로 된다.
+
+| | |
+|---|---|
+| 판 번호 | 정식판과 같은 꼴(커밋 시각). 브랜치에 main 을 합치면 합친 시각이라 정식판보다 높다 |
+| 체크를 끄면 | 되돌려 깔지 않는다 — 다음 정식판(더 높은 번호)이 나오면 그리로 |
+| 끝내기 | 브랜치를 main 에 합쳐 정식으로 올리고, 배포 저장소의 `test` 릴리즈를 지운다 |
 
 ## 맥(Apple Silicon) 설치판 — 서명 없음
 
