@@ -4,6 +4,7 @@
 //! 무엇이 옮겨졌나: `docs/서버 Rust 이관.md` 상태 표.
 
 mod auth;
+mod autodaily;
 mod botcmd;
 mod conf;
 mod crypto;
@@ -118,6 +119,8 @@ async fn serve() -> anyhow::Result<()> {
     app.bot.start(app.clone());
     // 배포 거울 — GitHub 릴리즈를 /config/release 에 받아 /release/ 로 내준다(행망 PC 업데이트 · 런처가 NAS 먼저)
     tokio::spawn(release::run(app.conf.config.clone()));
+    // 일일상황보고 아침 자동 — 06:15 부터 소방 · 행안부 게시판을 보고 07:05 에 만들어 텔레그램으로(끄기 AUTO_DAILY=0)
+    tokio::spawn(autodaily::run(app.clone()));
     // 위키 자동 올리기 — NAS 에 원본 볼트가 연결돼 있으면 10분마다 새 판
     let w = app.wiki.clone();
     tokio::spawn(async move {

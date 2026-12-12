@@ -550,6 +550,98 @@ fn published_1700(ctx: &mut Ctx) -> (bool, String) {
     (ok, st)
 }
 
+/// 원자료가 서버가 받아 둔 곳(config/daily_src) 안인가 — 인자로 아무 파일이나 열지 않게
+fn daily_src_ok(p: &str) -> bool {
+    let p = std::path::Path::new(p);
+    p.components().any(|c| c.as_os_str() == "daily_src")
+        && !p
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+}
+
+/// 1쪽 — 소방 파일 → 상황처리현황 · 사건 · 사고(처음 고르기 = 화재부터 5개, 자살 · 시건개방 · 임산부 뺌)
+pub(crate) fn daily_page1(path: &str, o: &mut Outcome) -> Option<jaenan_reports::fire::Page1> {
+    use jaenan_reports::fire;
+    if !daily_src_ok(path) {
+        o.log
+            .push("⚠️ [소방] 받아 둔 곳 밖의 파일이라 쓰지 않습니다".into());
+        return None;
+    }
+    let name = crate::autodaily::orig_name(std::path::Path::new(path));
+    match fire::read(std::path::Path::new(path)) {
+        Ok(m) => {
+            let items = fire::default_pick(&m.items);
+            let rows = fire::rows(&items);
+            o.log.push(format!(
+                "[소방] {name} — 상황처리 {}건 · 사건 · 사고 {}건 넣음{}",
+                m.total(),
+                rows.len(),
+                if m.skipped > 0 {
+                    format!(" · 자살 · 시건개방 · 임산부 {}건 뺌", m.skipped)
+                } else {
+                    String::new()
+                }
+            ));
+            for w in &m.warn {
+                o.log.push(format!("📢 [소방] {w}"));
+            }
+            Some(fire::Page1 { fire: m, rows })
+        }
+        Err(e) => {
+            o.log
+                .push(format!("⚠️ [소방] {name} 을 읽지 못했습니다: {e}"));
+            None
+        }
+    }
+}
+
+/// 2쪽 — 행안부 파일 → 대처상황 · 주요 사고 전부 + 훈련 줄(런처 설정 p2_* 또는 기본)
+pub(crate) fn daily_page2(
+    path: &str,
+    tm: &str,
+    lp: &Map<String, Value>,
+    o: &mut Outcome,
+) -> Option<jaenan_reports::mois::Page2> {
+    use jaenan_reports::mois;
+    if !daily_src_ok(path) {
+        o.log
+            .push("⚠️ [행안부] 받아 둔 곳 밖의 파일이라 쓰지 않습니다".into());
+        return None;
+    }
+    let s = |k: &str, d: &str| {
+        lp.get(k)
+            .and_then(Value::as_str)
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or(d)
+            .to_string()
+    };
+    let day = chrono::NaiveDate::parse_from_str(tm.get(..8).unwrap_or(""), "%Y%m%d").ok();
+    let name = crate::autodaily::orig_name(std::path::Path::new(path));
+    let mut pg = mois::Page2 {
+        day,
+        ndms_kind: s("p2_ndms_kind", "한파"),
+        ndms_time: s("p2_ndms_time", "11:00"),
+        ndms_sigun: s("p2_ndms_sigun", ""),
+        etc: s("p2_etc", ""),
+        ..Default::default()
+    };
+    match mois::read(std::path::Path::new(path)) {
+        Ok(m) => {
+            pg.blocks = m.blocks;
+            pg.accidents = m.accidents;
+            o.log.push(format!(
+                "[행안부] {name} — 대처상황 {}개 · 주요 사고 {}건",
+                pg.blocks.len(),
+                pg.accidents.len()
+            ));
+        }
+        Err(e) => o
+            .log
+            .push(format!("⚠️ [행안부] {name} 을 읽지 못했습니다: {e}")),
+    }
+    Some(pg)
+}
+
 /// 기상상황보고 · 일일상황보고(jobs._상황보고)
 fn situation(
     job: &str,
@@ -681,8 +773,16 @@ fn situation(
         logo: logo(env),
         maps,
         daw,
-        page2: None, // 서버판은 2쪽을 지운다(행안부 파일은 PC 에서 고른다)
-        page1: None, // 소방 파일도 PC 에서 고른다(서버판은 서식 견본 그대로)
+        // 원자료 파일(fire_file · mois_file — 아침 자동 autodaily.rs 가 받아 넘긴다)이 있으면 1 · 2쪽을 채운다.
+        // 없으면 예전처럼 1쪽은 서식 견본, 2쪽은 지운다(PC 에서 골라 만든다)
+        page2: (kind == Kind::Daily)
+            .then(|| a.get("mois_file").and_then(Value::as_str))
+            .flatten()
+            .and_then(|p| daily_page2(p, &tm, &lp, o)),
+        page1: (kind == Kind::Daily)
+            .then(|| a.get("fire_file").and_then(Value::as_str))
+            .flatten()
+            .and_then(|p| daily_page1(p, o)),
     };
     let name = kind.name();
     let out = env.work.join(format!("{name}_{tm}.hwpx"));

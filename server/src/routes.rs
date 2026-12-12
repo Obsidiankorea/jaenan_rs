@@ -825,35 +825,12 @@ async fn daily_src(
             json!({"ok": false, "error": "fire · mois 와 yyyymmdd 만"}),
         );
     };
-    // 행안부 첨부는 Content-Disposition 이름이 깨진 글자(0x04 등)라 hyper 가 답을 버린다 — 틀린 머리는 건너뛰게
-    let Ok(c) = reqwest::Client::builder()
-        .http1_ignore_invalid_headers_in_responses(true)
-        .build()
-    else {
-        return send(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!({"ok": false, "error": "연결을 못 만듦"}),
-        );
-    };
-    let got = web::fetch(src, day, |u: String| {
-        let c = c.clone();
-        async move {
-            let r = c
-                .get(&u)
-                .header(header::USER_AGENT, "Mozilla/5.0")
-                .timeout(std::time::Duration::from_secs(30))
-                .send()
-                .await
-                .map_err(|e| format!("누리집 응답 없음 — {e}"))?;
-            if !r.status().is_success() {
-                return Err(format!("누리집 답 {}", r.status().as_u16()));
-            }
-            r.bytes()
-                .await
-                .map(|b| b.to_vec())
-                .map_err(|_| "누리집 답을 못 읽음".to_string())
-        }
-    })
+    // 받아 둔 것(아침 자동 · 앞서 다른 PC)이 있으면 그것 — 없으면 받아서 둔다(autodaily.rs)
+    let got = async {
+        let p = crate::autodaily::get(&app.conf.config, src, day).await?;
+        let b = tokio::fs::read(&p).await.map_err(|e| e.to_string())?;
+        Ok::<_, String>((crate::autodaily::orig_name(&p), b))
+    }
     .await;
     match got {
         Ok((name, b)) => {
