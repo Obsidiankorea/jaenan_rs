@@ -3,6 +3,7 @@
 //! 행망 PC 는 github.com 이 막힐 때가 있다 — PC 앱 업데이트(Velopack)와 [런처 열기] 대시보드 묶음을 이 서버(NAS)에서 먼저 받는다.
 //! - `/release/app/`       최신 정식 릴리즈 파일 전부(releases.win.json · *-full.nupkg · Setup.exe · Portable.zip …) — Velopack HttpSource 가 읽는 꼴
 //! - `/release/dashboard/` 프리릴리즈 `dashboard` 파일 전부(gn-dashboard-<os>.zip · gn-dashboard-version.txt)
+//! - `/release/test/`      프리릴리즈 `test`(테스트판 — 채널 win-test · osx-test, 설정 › 업데이트 '테스트판 미리 받기')
 //! - `/release/status.json` 마지막 거울질 결과
 //!
 //! 10분마다 GitHub API(로그인 없이, 시간당 60번 한도 안)로 보고, 크기가 다른 것만 받는다. 목록 파일(releases.win.json ·
@@ -19,6 +20,10 @@ const API: &str =
     "https://api.github.com/repos/Obsidiankorea/jaenan-report-release/releases?per_page=15";
 const DASH_API: &str =
     "https://api.github.com/repos/Obsidiankorea/jaenan-report-release/releases/tags/dashboard";
+const TEST_API: &str =
+    "https://api.github.com/repos/Obsidiankorea/jaenan-report-release/releases/tags/test";
+/// 테스트판 채널(윈도) 목록 파일 — deploy/windows/pack.ps1 -Test · app/src/update.rs
+pub const TEST_LIST: &str = "releases.win-test.json";
 const EVERY: Duration = Duration::from_secs(600);
 
 pub fn dir(config: &Path) -> PathBuf {
@@ -157,6 +162,29 @@ pub async fn mirror_once(c: &reqwest::Client, root: &Path) -> Result<Value> {
             0
         }
     };
+    // 테스트판 — 없을 수도 있다(404 면 거울도 비운다: 내린 테스트판을 계속 내주지 않게)
+    let (n_test, test_ver) = match get(TEST_API).await {
+        Ok(t) => (
+            sync(c, &t, &root.join("test"), TEST_LIST).await?,
+            t["name"]
+                .as_str()
+                .unwrap_or("")
+                .chars()
+                .take(80)
+                .collect::<String>(),
+        ),
+        Err(e) => {
+            if e.downcast_ref::<reqwest::Error>()
+                .and_then(|x| x.status())
+                .is_some_and(|s| s.as_u16() == 404)
+            {
+                let _ = tokio::fs::remove_dir_all(root.join("test")).await;
+            } else {
+                tracing::warn!("[release] test 릴리즈를 못 물었다: {e:#}");
+            }
+            (0, String::new())
+        }
+    };
     let dash_ver = tokio::fs::read_to_string(root.join("dashboard/gn-dashboard-version.txt"))
         .await
         .map(|s| s.trim().to_string())
@@ -165,7 +193,8 @@ pub async fn mirror_once(c: &reqwest::Client, root: &Path) -> Result<Value> {
         "ok": true,
         "app": app["tag_name"],
         "dashboard": dash_ver,
-        "new_files": n_app + n_dash,
+        "test": test_ver,
+        "new_files": n_app + n_dash + n_test,
     }))
 }
 

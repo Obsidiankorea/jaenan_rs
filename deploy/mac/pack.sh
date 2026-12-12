@@ -2,6 +2,7 @@
 # PC 앱 맥(Apple Silicon) 설치 묶음 — deploy/windows/pack.ps1 의 맥 짝. 서명 · 공증 없음(애플 개발자 인증서 없이)
 #
 #   deploy/mac/pack.sh            빌드 → dist/rust_pack_mac → Velopack(채널 osx) → dist/릴리즈_mac
+#   TEST=1 deploy/mac/pack.sh     테스트판 — 채널 osx-test(프리릴리즈 test 에 붙는다)
 #
 # 올리기는 하지 않는다 — GitHub Actions(windows.yml)가 윈도 릴리즈를 만든 뒤 같은 태그에 gh release upload 로 붙인다.
 # 판 이름 · semver 는 윈도와 같다(마지막 커밋 시각). 설치하면 /Applications/기상재난관리.app — 쓰는 자리는
@@ -45,7 +46,9 @@ iconutil -c icns "$ICONSET" -o "$BASE/dist/icon.icns"
 
 rm -rf "$OUT"
 echo "[설치파일] Velopack $SEMVER(osx) → $OUT"
-vpk pack --packId JaenanGisang --packVersion "$SEMVER" --packDir "$PACK" \
+CHAN=()
+[ "${TEST:-}" = 1 ] && CHAN=(--channel osx-test)
+vpk pack ${CHAN[@]+"${CHAN[@]}"} --packId JaenanGisang --packVersion "$SEMVER" --packDir "$PACK" \
   --mainExe JaenanGisang --packTitle '기상재난관리' --packAuthors '경상남도' \
   --icon "$BASE/dist/icon.icns" --delta None --outputDir "$OUT" \
   --exclude '(^|[\\/])(api_keys\.txt|wiki_seed\.zip)$'

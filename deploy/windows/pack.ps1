@@ -3,13 +3,16 @@
 #   pwsh deploy/windows/pack.ps1                 빌드 → dist/rust_pack → Velopack 설치파일(dist/설치파일_rust, 올리지 않음)
 #   pwsh deploy/windows/pack.ps1 -Release        dist/릴리즈 에 만들고 공개 배포 저장소에 올린다(RELEASE_TOKEN 또는 gh 로그인)
 #   pwsh deploy/windows/pack.ps1 -Release -Dry   dist/릴리즈 에 만들기만(올리지 않음 — GitHub Actions 시험 빌드)
+#   pwsh deploy/windows/pack.ps1 -Release -Test  테스트판 — 채널 win-test 로 묶어 프리릴리즈 'test' 에 덮어 올린다
+#                                                (설정 › 업데이트 '테스트판 미리 받기'를 켠 PC 만 받는다 · app/src/update.rs)
 #
 # 필요한 것: rustup(stable, MSVC) · VS Build Tools(C++) · .NET 8 SDK + vpk(dotnet tool install -g vpk --version 1.2.161) · git.
 # ⚠️ 배포 저장소는 **공개** — 키(api_keys.txt) · 위키 비상 사본(wiki_seed.zip)은 묶음에서 빼고, 묶은 뒤 한 번 더 찾아본다.
 [CmdletBinding()]
 param(
     [switch]$Release,
-    [switch]$Dry
+    [switch]$Dry,
+    [switch]$Test
 )
 $ErrorActionPreference = 'Stop'
 # git 이 내는 한글(파일 이름 · 커밋 제목)을 바로 읽게 — 윈도 기본(cp949)이면 깨진다
@@ -64,7 +67,9 @@ Remove-Item -Recurse -Force $Out -ErrorAction SilentlyContinue
 $art = Join-Path $Base 'deploy\installer'
 Write-Host "[설치파일] Velopack $SemVer → $Out"
 # packId JaenanGisang · mainExe 기상보고서.exe 는 파이썬 설치판과 같다 — 파이썬 판도 다음 업데이트 때 이 판으로 넘어온다
-& $vpk pack --packId JaenanGisang --packVersion $SemVer --packDir $Pack `
+$chan = @()
+if ($Test) { $chan = @('--channel', 'win-test') }   # 정식판은 채널을 안 준다(기본 win — 깔린 PC 들이 기억한 채널)
+& $vpk pack @chan --packId JaenanGisang --packVersion $SemVer --packDir $Pack `
     --mainExe '기상보고서.exe' --packTitle '기상재난관리' --packAuthors '경상남도' `
     --icon (Join-Path $art 'icon.ico') --splashImage (Join-Path $art 'splash.png') `
     --splashProgressColor '#2fa3dc' --shortcuts 'Desktop,StartMenuRoot' `
@@ -97,6 +102,21 @@ if (-not $token) { $token = (gh auth token 2>$null) }
 if (-not $token) { throw 'RELEASE_TOKEN(또는 gh 로그인)이 필요합니다' }
 $title = (git log -1 --format=%s).Trim()
 $name = "기상재난관리 $Ver — $title"
+if ($Test) {
+    # 테스트판 — 고정 태그 test 프리릴리즈를 지우고 새로(늘 하나만). 정식 '최신'(latest)에는 안 잡힌다
+    $branch = (git rev-parse --abbrev-ref HEAD).Trim()
+    $name = "테스트판 $Ver ($branch) — $title"
+    if ($name.Length -gt 120) { $name = $name.Substring(0, 120) }
+    $env:GH_TOKEN = $token
+    Write-Host "[테스트판] $ReleaseRepo · test · $Ver"
+    gh release delete test --repo $ReleaseRepo --yes --cleanup-tag 2>$null
+    $files = Get-ChildItem -File $Out | ForEach-Object { $_.FullName }
+    gh release create test @files --repo $ReleaseRepo --prerelease --title $name `
+        --notes "설정 › 업데이트 › '테스트판 미리 받기'를 켠 PC 만 받습니다. 브랜치 $branch · $(git rev-parse --short HEAD)"
+    if ($LASTEXITCODE) { throw '테스트판을 올리지 못했습니다' }
+    Write-Host "[완료] https://github.com/$ReleaseRepo/releases/tag/test"
+    exit 0
+}
 if ($name.Length -gt 120) { $name = $name.Substring(0, 120) }
 Write-Host "[릴리즈] $ReleaseRepo · $Ver"
 & $vpk upload github --outputDir $Out --repoUrl "https://github.com/$ReleaseRepo" --token $token `

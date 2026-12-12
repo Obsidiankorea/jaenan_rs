@@ -407,43 +407,81 @@ impl velopack::sources::UpdateSource for OsHttp {
     }
 }
 
+/// Velopack 채널 — 정식판은 묶을 때 채널을 안 줘서 OS 기본(win · osx), 테스트판은 `<os>-test`(deploy/windows/pack.ps1 -Test).
+/// 늘 채널을 밝혀 묻는다 — 테스트판이 깔린 PC 는 기억된 채널이 테스트라, 체크를 끄면 정식 채널로 돌아와야 한다
+pub fn channel(test: bool) -> &'static str {
+    match (cfg!(target_os = "macos"), test) {
+        (false, false) => "win",
+        (false, true) => "win-test",
+        (true, false) => "osx",
+        (true, true) => "osx-test",
+    }
+}
+
+/// 설정 › 업데이트 '테스트판 미리 받기'(prefs `update_test`)
+pub fn test_on() -> bool {
+    crate::home::prefs()
+        .get("update_test")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+}
+
 /// 받는 곳 하나로 — 시험 폴더(GISANG_UPDATE_SOURCE)가 있으면 그것만.
-/// NAS = 보고서 서버 배포 거울 `/release/app/`(Velopack HttpSource 꼴), GitHub = 공개 배포 저장소(relsrc.rs)
-fn manager(src: crate::relsrc::Src) -> Result<velopack::UpdateManager, String> {
+/// NAS = 보고서 서버 배포 거울 `/release/app/`(테스트판은 `/release/test/`), GitHub = 공개 배포 저장소(relsrc.rs)
+fn manager(src: crate::relsrc::Src, test: bool) -> Result<velopack::UpdateManager, String> {
     use crate::relsrc::Src;
+    let opts = Some(velopack::UpdateOptions {
+        AllowVersionDowngrade: false,
+        ExplicitChannel: Some(channel(test).to_string()),
+        MaximumDeltasBeforeFallback: 10,
+    });
     let r = match std::env::var("GISANG_UPDATE_SOURCE")
         .ok()
         .filter(|s| !s.trim().is_empty())
     {
         Some(dir) => {
-            velopack::UpdateManager::new(velopack::sources::FileSource::new(dir.trim()), None, None)
+            velopack::UpdateManager::new(velopack::sources::FileSource::new(dir.trim()), opts, None)
         }
-        None => match src {
-            Src::Nas => velopack::UpdateManager::new(
-                OsHttp {
-                    base: format!("{}/app", crate::relsrc::nas_base()),
-                },
-                None,
-                None,
-            ),
-            // 최신 정식 릴리즈(프리릴리즈 dashboard 는 빠진다) — GitHub API 를 거치지 않고 파일 주소로
-            Src::Github => velopack::UpdateManager::new(
-                OsHttp {
-                    base: format!("{RELEASE_REPO}/releases/latest/download"),
-                },
-                None,
-                None,
-            ),
-        },
+        None => {
+            let base = match (src, test) {
+                (Src::Nas, false) => format!("{}/app", crate::relsrc::nas_base()),
+                (Src::Nas, true) => format!("{}/test", crate::relsrc::nas_base()),
+                // 최신 정식 릴리즈(프리릴리즈 dashboard · test 는 빠진다) — GitHub API 를 거치지 않고 파일 주소로
+                (Src::Github, false) => format!("{RELEASE_REPO}/releases/latest/download"),
+                (Src::Github, true) => format!("{RELEASE_REPO}/releases/download/test"),
+            };
+            velopack::UpdateManager::new(OsHttp { base }, opts, None)
+        }
     };
     r.map_err(|e| e.to_string())
+}
+
+/// 판 번호 비교 열쇠 — 2026.12.121819 → [2026, 12, 121819](판은 늘 숫자 세 마디, pack.ps1)
+fn ver_key(v: &str) -> Vec<u64> {
+    v.split(['.', '-', '+'])
+        .map(|x| x.parse().unwrap_or(0))
+        .collect()
+}
+
+/// 정식 · 테스트 중 더 새 판(둘 다 없으면 None). 테스트 채널을 못 물어도 정식판 확인은 살린다
+fn pick(
+    stable: Option<(velopack::UpdateManager, velopack::UpdateInfo)>,
+    test: Option<(velopack::UpdateManager, velopack::UpdateInfo)>,
+) -> Option<(velopack::UpdateManager, velopack::UpdateInfo, bool)> {
+    let ver = |i: &velopack::UpdateInfo| ver_key(&i.TargetFullRelease.Version);
+    match (stable, test) {
+        (Some(s), Some(t)) if ver(&t.1) > ver(&s.1) => Some((t.0, t.1, true)),
+        (Some(s), _) => Some((s.0, s.1, false)),
+        (None, Some(t)) => Some((t.0, t.1, true)),
+        (None, None) => None,
+    }
 }
 
 /// 지금 판(설치판이면 Velopack 판 번호)
 pub fn current_version() -> Option<String> {
     installed()
         .then(|| {
-            manager(crate::relsrc::Src::Nas)
+            manager(crate::relsrc::Src::Nas, false)
                 .ok()
                 .map(|m| m.get_current_version_as_string())
         })
@@ -458,19 +496,43 @@ pub fn check_and_download() -> serde_json::Value {
         return json!({"state": "not-installed"});
     }
     let mut errs = vec![];
+    let test = test_on();
     for src in crate::relsrc::order() {
         let r = (|| -> Result<serde_json::Value, String> {
-            let um = manager(src)?;
-            let here = um.get_current_version_as_string();
-            match um.check_for_updates().map_err(|e| e.to_string())? {
-                velopack::UpdateCheck::UpdateAvailable(info) => {
+            let ask = |t: bool| -> Result<
+                Option<(velopack::UpdateManager, velopack::UpdateInfo)>,
+                String,
+            > {
+                let um = manager(src, t)?;
+                Ok(match um.check_for_updates().map_err(|e| e.to_string())? {
+                    velopack::UpdateCheck::UpdateAvailable(info) => Some((um, *info)),
+                    _ => None,
+                })
+            };
+            let here = manager(src, false)?.get_current_version_as_string();
+            let stable = ask(false)?;
+            // 테스트판은 덤 — 못 물어도(아직 안 올렸거나 막힘) 정식판 결과는 쓴다
+            let (t, test_err) = if test {
+                match ask(true) {
+                    Ok(t) => (t, None),
+                    Err(e) => (None, Some(e.chars().take(100).collect::<String>())),
+                }
+            } else {
+                (None, None)
+            };
+            match pick(stable, t) {
+                Some((um, info, is_test)) => {
                     um.download_updates(&info, None)
                         .map_err(|e| e.to_string())?;
                     let ver = info.TargetFullRelease.Version.clone();
-                    *READY.lock().unwrap() = Some((um, *info));
-                    Ok(json!({"state": "ready", "ver": ver, "here": here, "src": src.label()}))
+                    *READY.lock().unwrap() = Some((um, info));
+                    Ok(
+                        json!({"state": "ready", "ver": ver, "here": here, "src": src.label(), "test": is_test, "test_err": test_err}),
+                    )
                 }
-                _ => Ok(json!({"state": "none", "ver": here, "src": src.label()})),
+                None => Ok(
+                    json!({"state": "none", "ver": here, "src": src.label(), "test": test, "test_err": test_err}),
+                ),
             }
         })();
         match r {
@@ -634,6 +696,21 @@ mod tests {
         assert_eq!(super::move_output_out(&app, &root), 1);
         assert!(!app.join("output").exists());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn 판_번호는_숫자로_비교한다() {
+        assert!(super::ver_key("2026.12.121819") > super::ver_key("2026.12.91245"));
+        assert!(super::ver_key("2027.1.10900") > super::ver_key("2026.12.312359"));
+        assert_eq!(
+            super::channel(false),
+            if cfg!(target_os = "macos") {
+                "osx"
+            } else {
+                "win"
+            }
+        );
+        assert!(super::channel(true).ends_with("-test"));
     }
 
     #[test]
