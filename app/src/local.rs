@@ -525,22 +525,16 @@ fn daily_plan(
         let names: Vec<&str> = masked
             .iter()
             .filter_map(|k| match *k {
-                "rain_report_basis" => Some("강우/강풍 보고서 기준"),
+                "rain_report_basis" => Some("스방 강우/강풍"),
                 "precip_src" => Some("스방 평균강수량"),
                 "daw_src" => Some("다우지점 스방 데이터"),
                 _ => None,
             })
             .collect();
         if !names.is_empty() {
-            // '강우/강풍 보고서 기준'은 팝업(📢) — 켜 둔 것을 말없이 기상청으로 바꾸지 않는다. 나머지(평균 · 다우지점)는 로그만:
-            // 스방에 못 닿는 PC 는 판이 그 칸을 숨겨 끌 수도 없으니 만들 때마다 띄우면 성가시다(파이썬은 둘 다 말없이 가렸다)
-            let pop = if masked.contains(&"rain_report_basis") {
-                "📢 "
-            } else {
-                ""
-            };
+            // 로그만 — 스방 강우/강풍이 기본이라(2026-12-13) 행망 밖에서는 늘 기상청 AWS 로 간다(사용자: 안 닿으면 자동 기상청)
             log.push(format!(
-                "{pop}스방 서버({})에 닿지 않아 이번 일일상황보고는 {}을(를) 쓰지 않고 기상청 AWS 로 넣었습니다. 설정은 그대로입니다 — 행망에서 다시 만들면 스방으로 넣습니다.",
+                "스방 서버({})에 닿지 않아 이번 일일상황보고는 {}을(를) 쓰지 않고 기상청 AWS 로 넣었습니다. 설정은 그대로입니다 — 행망에서 다시 만들면 스방으로 넣습니다.",
                 crate::bangjae::base(),
                 names.join(" · ")
             ));

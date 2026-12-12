@@ -15,6 +15,19 @@ use jaenan_core::rain::Given;
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 
+/// 일일상황보고 날씨(강수량 · 다우지점) 자료 — 스방 강우/강풍(기본) · 기상청 AWS. `daily_rain_src` 가 없으면 옛 `rain_report_basis`, 그것도 없으면 스방.
+/// 스방에 닿지 않으면 [`crate::panels::mask_bangjae`] 가 기상청으로 돌린다(설정은 그대로)
+pub fn rain_basis(p: &Map<String, Value>) -> bool {
+    match p.get("daily_rain_src").and_then(|v| v.as_str()) {
+        Some("kma") => false,
+        Some("bangjae") => true,
+        _ => p
+            .get("rain_report_basis")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true),
+    }
+}
+
 /// 일일상황보고 ⚙ 의 스방 선택(실행용 — 스방에 못 닿으면 `panels::run_prefs` 가 이미 기상청 쪽으로 가린 값)
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Opts {
@@ -38,10 +51,7 @@ impl Opts {
                 .unwrap_or(d)
         };
         Self {
-            basis: p
-                .get("rain_report_basis")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false),
+            basis: rain_basis(p),
             avg: matches!(
                 p.get("precip_src").and_then(|v| v.as_str()),
                 Some("avg" | "both")
@@ -435,7 +445,22 @@ mod tests {
             }
         ); // 1~5 밖이면 기본 2
         assert!(!Opts::from_prefs(&p).kma_only().uses_bangjae());
-        assert_eq!(Opts::from_prefs(&Map::new()), o(false, false, false));
+        // 기본은 스방 강우/강풍(2026-12-13) — 새 키가 옛 키보다 먼저
+        assert_eq!(Opts::from_prefs(&Map::new()), o(true, false, false));
+        let m = |j: Value| serde_json::from_value::<Map<String, Value>>(j).unwrap();
+        assert!(!rain_basis(&m(
+            serde_json::json!({"daily_rain_src": "kma"})
+        )));
+        assert!(!rain_basis(&m(
+            serde_json::json!({"rain_report_basis": false})
+        )));
+        assert!(rain_basis(&m(
+            serde_json::json!({"daily_rain_src": "bangjae", "rain_report_basis": false})
+        )));
+        // 스방에 못 닿으면 기상청 AWS 로 — 기본값이어도
+        let mut q = Map::new();
+        assert!(crate::panels::mask_bangjae(&mut q).contains(&"rain_report_basis"));
+        assert!(!rain_basis(&q));
     }
 
     #[test]

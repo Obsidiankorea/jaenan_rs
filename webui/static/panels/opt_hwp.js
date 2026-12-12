@@ -19,15 +19,19 @@
           + OPT.line(OPT.txt("기간 시작"), OPT.inp("precip_start", v.precip_start || 기본시작, { w: 150, ph: "YYYY-MM-DD HH", label: "기간 시작" }), OPT.txt(`~ ${OPT.ymdh(OPT.base6())}시(06시 기준)`))
           + OPT.line(OPT.txt("빠른 설정"), OPT.sel("precip_days", String(v.precip_days ?? 2), [["1", "하루(오늘 00시~)"], ["2", "이틀(전일 00시~)"], ["3", "3일(그제 00시~)"], ["0", "직접 입력"]], 170, "강수 기간 빠른 설정"))
           + OPT.hint("비우면 전일 00시부터. 끝은 기준 일시 앞의 06시(일일상황보고는 06시 자료)입니다. 빠른 설정을 고르면 열 때마다 그 날수로 다시 계산합니다.")
-          + (!BJ ? "" : OPT.sw("rain_report_basis", !!v.rain_report_basis, "강우/강풍 보고서 기준", "스방 [보고서 › 강우/강풍] 화면 그대로 — 강수량 = 시·군별 강우량 현황의 기간누적, 다우지점 = 화면 위 '다우지점 순위' 3곳(고정). 기상청 값은 쓰지 않고, 기상청 지점인데 스방 값이 다르면 끝나고 알려 줍니다. 기간 시작은 날짜만 씁니다. [06시] 작업에도 적용.")
-          + OPT.warn(W.basis)
+          + OPT.line(OPT.txt("자료"))
+          + OPT.radio("daily_rain_src", v.daily_rain_src || (v.rain_report_basis === false ? "kma" : "bangjae"), [
+              ["bangjae", "스방 강우/강풍 (기본)", "스방 [보고서 › 강우/강풍] 화면 그대로 — 강수량 = 시·군별 기간누적, 다우지점 = 화면 '다우지점 순위' 3곳. 기간 시작은 날짜만 씁니다. 행망(스방)에 닿지 않으면 그때만 자동으로 기상청 AWS"],
+              ["kma", "기상청 AWS", "기상청 대표지점 강수량 · 다우지점(아래 출처 · 개수 옵션)"]])
+          + (BJ ? "" : OPT.hint("지금 이 PC 는 스방에 닿지 않아 기상청 AWS 로 들어갑니다(행망에서는 스방)."))
+          + (!BJ ? "" : OPT.warn(W.basis)
           + `<div class="ogrp-src">${OPT.radio("precip_src", v.precip_src || "aws", [["aws", "AWS 기준 강수량", "기상청 대표지점"], ["avg", "평균강수량", "스마트 통합 방재시스템"], ["both", "둘 다 병기", "HWP 서식은 칸이 하나라 평균값으로 들어갑니다(병기는 카톡보고에서만 나뉨)"]])}</div>`
           + OPT.hint("관측망이 달라 값이 다릅니다.")));
       }
       h += OPT.card("다우지점", "[다우지점] 필드",
         `<div class="ogrp-daw">${BJ ? OPT.radio("daw_src", v.daw_src || "kma", [["kma", "기상청 AWS 만", "경남 53개소 · 기존 방식"], ["bangjae", "스방 데이터", "265개소 · AWS 없는 지점까지"]]) + OPT.warn(W.daw) : ""}`
         + OPT.line(OPT.txt("시군당"), OPT.inp("daw_per_sigun", v.daw_per_sigun ?? 2, { type: "number", w: 64, min: 1, label: "시군당 다우지점 수" }), OPT.txt("개, 전체"), OPT.inp("daw_total", v.daw_total ?? 10, { type: "number", w: 64, min: 1, label: "전체 다우지점 수" }), OPT.txt("개소까지")) + `</div>`
-        + `<div class="msg ok" id="o-rrb" hidden>↑ 강우/강풍 보고서 기준이 켜져 있어 스방 화면의 다우지점 3곳이 들어갑니다</div>`
+        + `<div class="msg ok" id="o-rrb" hidden>↑ 스방 강우/강풍이라 스방 화면의 다우지점 3곳이 들어갑니다</div>`
         + (BJ ? OPT.hint("스방은 하루씩 나눠 받아 합산하므로 기간이 길면 몇 초 더 걸립니다.") : ""));
       if (강수 && window.__TAURI__) {
         const pick = (id, what) => `<div class="row2 oline"><button type="button" class="btn sm" data-dpick>고르기 · 미리보기</button><span class="otxt" id="${id}"></span></div>`
@@ -63,7 +67,7 @@
       }));
       const sync = () => {                                // 강우/강풍 보고서 기준이면 출처 · 다우지점 고르기를 흐리게(옛 _보고서따라)
         if (강수) {
-          const on = OPT.val(el, "rain_report_basis");
+          const on = OPT.val(el, "daily_rain_src") === "bangjae" && BJ;
           OPT.dim([...el.querySelectorAll(".ogrp-src input, .ogrp-daw input")], on);
           el.querySelector("#o-rrb").hidden = !on;
         }

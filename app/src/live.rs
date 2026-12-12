@@ -18,6 +18,7 @@ const WEATHER_KEYS: &[&str] = &[
     "precip_days",
     "do_precip",
     "rain_report_basis",
+    "daily_rain_src",
     "precip_src",
     "daw_src",
     "daw_per_sigun",

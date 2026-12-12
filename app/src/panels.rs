@@ -285,8 +285,10 @@ pub fn mask_bangjae(p: &mut Map<String, Value>) -> Vec<&'static str> {
             changed.push(k);
         }
     };
-    if p.get("rain_report_basis").and_then(|v| v.as_bool()) == Some(true) {
-        set(p, "rain_report_basis", json!(false)); // 켜 두면 스방을 못 받을 때 강수량을 일부러 비운다
+    if crate::daily::rain_basis(p) {
+        // 스방 강우/강풍(기본) — 못 닿으면 기상청 AWS(켜 두면 스방을 못 받을 때 강수량을 일부러 비운다)
+        set(p, "rain_report_basis", json!(false));
+        p.insert("daily_rain_src".into(), json!("kma"));
     }
     if matches!(
         p.get("precip_src").and_then(|v| v.as_str()),
