@@ -98,6 +98,15 @@ pub async fn verb(app: &Arc<App>, f: &str, a: &[Value]) -> Option<Result<Value, 
         },
         // 손으로 올리기 — 인자: fire|mois, yyyymmdd, 조각 번호, 조각 수, base64, 원래 이름. 다 오면 {done, path}
         "원자료올리기" => upload(&config, a),
+        // 🤖 AI 고르기 · 다듬기 — 고른 소방 파일(받아 둔 곳 안)
+        "AI고르기" => {
+            let p = PathBuf::from(s(arg(a, 0)));
+            if !inside(&config, &p) {
+                Err("받아 둔 곳 밖의 파일은 읽지 않습니다".into())
+            } else {
+                crate::daily_ai::pick_file(app, &p).await
+            }
+        }
         // 고르기 목록
         "소방" | "행안부" => {
             let p = PathBuf::from(s(arg(a, 0)));
@@ -144,7 +153,7 @@ fn preview(conf: &crate::conf::Conf, p: &Map<String, Value>, tm: &str) -> Result
     let p1 = if f1.is_empty() {
         None
     } else {
-        crate::jobs::daily_page1(&f1, None, p.get("p1_pick"), &mut o)
+        crate::jobs::daily_page1(&f1, p.get("p1_ai"), p.get("p1_pick"), &mut o)
     };
     let f2 = st("p2_mois");
     let p2 = if p.get("p2_on").and_then(Value::as_bool) == Some(false) || f2.is_empty() {
@@ -226,16 +235,23 @@ pub fn args(config: &Path, p: &Map<String, Value>, dt: &str, a: &mut Map<String,
         return String::new();
     };
     let st = |k: &str| p.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    // 고르기 창에서 이 보고일로 고른 것 — 다른 날 파일을 일부러 골랐어도 그대로(PC local::picked_for 와 같다)
+    let picked = st("pick_day") == day.format("%Y%m%d").to_string();
     let mut said = vec![];
     // 1쪽 소방
     let f1 = st("p1_fire");
     if f1 == format!("skip:{}", day.format("%Y%m%d")) {
         a.insert("fire_file".into(), json!(f1));
         said.push("소방 없이".to_string());
-    } else if for_day(Src::Fire, &f1, day) && inside(config, Path::new(&f1)) {
+    } else if (for_day(Src::Fire, &f1, day) || picked) && inside(config, Path::new(&f1)) {
         a.insert("fire_file".into(), json!(f1));
-        if let Some(x) = p.get("p1_pick").filter(|x| x.is_array()) {
-            a.insert("p1_pick".into(), x.clone());
+        for k in ["p1_pick", "p1_ai"] {
+            if let Some(x) = p
+                .get(k)
+                .filter(|x| x.as_array().is_some_and(|a| !a.is_empty()))
+            {
+                a.insert(k.into(), x.clone());
+            }
         }
         said.push("소방 고른 것".into());
     } else if let Some(f) = autodaily::cached(config, Src::Fire, day) {
@@ -259,7 +275,7 @@ pub fn args(config: &Path, p: &Map<String, Value>, dt: &str, a: &mut Map<String,
     // 2쪽 행안부
     if p.get("p2_on").and_then(Value::as_bool) != Some(false) {
         let f2 = st("p2_mois");
-        if for_day(Src::Mois, &f2, day) && inside(config, Path::new(&f2)) {
+        if (for_day(Src::Mois, &f2, day) || picked) && inside(config, Path::new(&f2)) {
             a.insert("mois_file".into(), json!(f2));
             for k in ["p2_pick_b", "p2_pick_a"] {
                 if let Some(x) = p.get(k).filter(|x| x.is_array()) {
@@ -396,6 +412,15 @@ mod tests {
         let mut a = Map::new();
         args(&c, &p, "202612140700", &mut a);
         assert!(!a.contains_key("fire_file") && !a.contains_key("p1_pick"));
+        // 다른 날 파일이라도 이 보고일로 고른 것이면 그대로(예전에는 버리고 그날 것 → 같은 문서)
+        let mut q = p.clone();
+        q.insert("pick_day".into(), json!("20261214"));
+        q.insert("p1_ai".into(), json!([{"key": "a", "body": ["다듬은 글"]}]));
+        let mut a = Map::new();
+        args(&c, &q, "202612140700", &mut a);
+        assert_eq!(a["fire_file"], json!(path_s(&f)));
+        assert_eq!(a["mois_file"], json!(path_s(&m)));
+        assert_eq!(a["p1_ai"][0]["key"], json!("a"));
         let mut a = Map::new();
         let skip: Map<String, Value> =
             serde_json::from_value(json!({"p1_fire": "skip:20261213", "p2_on": false})).unwrap();

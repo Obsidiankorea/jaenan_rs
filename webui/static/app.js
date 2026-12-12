@@ -667,18 +667,20 @@ async function dailyDlg(force, peek) {
     mois: p => base(p).startsWith(yy),
   };
   const p2on = v.p2_on !== false, skipKey = `skip:${ymd}`;
-  if (!force && (v.p1_fire === skipKey || forDay.fire(v.p1_fire)) && (!p2on || forDay.mois(v.p2_mois))) return true;   // 그날 이미 골랐다
+  const mine = v.pick_day === ymd;   // 이 보고일로 고른 것 — 다른 날 파일이어도 그대로(2026-12-13)
+  if (!force && (mine || ((v.p1_fire === skipKey || forDay.fire(v.p1_fire)) && (!p2on || forDay.mois(v.p2_mois))))) return true;   // 그날 이미 골랐다
   if (peek) return false;                                                     // 웹 [만들기] — 골랐나만 묻는다
   const S2 = {
     fire: { path: "", keep: false, m: null, skip: v.p1_fire === skipKey, tried: false },
     mois: { path: "", keep: false, m: null, tried: false },
   };
-  if (forDay.fire(v.p1_fire)) Object.assign(S2.fire, { path: v.p1_fire, keep: true });
-  if (forDay.mois(v.p2_mois)) Object.assign(S2.mois, { path: v.p2_mois, keep: true });
+  if (v.p1_fire && v.p1_fire !== skipKey && (mine || forDay.fire(v.p1_fire))) Object.assign(S2.fire, { path: v.p1_fire, keep: true });
+  if (v.p2_mois && (mine || forDay.mois(v.p2_mois))) Object.assign(S2.mois, { path: v.p2_mois, keep: true });
+  let ai = mine && Array.isArray(v.p1_ai) ? v.p1_ai : [];   // 🤖 AI 고르기 답 [{key, body, reason, flags}]
   return new Promise(done => {
     const ov = document.createElement("div"); ov.className = "crop-ov";
     const sec = (k, 제목, 설명) => `<section data-src="${k}"><h4>${esc(제목)}</h4><div class="hint" style="font-size:12px">${설명}</div>
-      <div class="row"><button class="btn sm" data-q="pick" data-s="${k}">${window.__TAURI__ ? "파일 고르기" : "파일 올리기"}</button><button class="btn sm" data-q="get" data-s="${k}" title="누리집 게시판에서 그날 파일을 받습니다">누리집에서 받기</button><span class="dnm hint" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span></div>
+      <div class="row"><button class="btn sm" data-q="pick" data-s="${k}">${window.__TAURI__ ? "파일 고르기" : "파일 올리기"}</button><button class="btn sm" data-q="get" data-s="${k}" title="누리집 게시판에서 그날 파일을 받습니다">누리집에서 받기</button>${k === "fire" ? `<button class="btn sm" data-q="ai" title="보고서 서버의 AI 가 4~5개를 고르고 내용 칸 글을 다듬습니다(10초쯤)">🤖 AI로 고르기</button>` : ""}<span class="dnm hint" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span></div>
       <div class="dsum hint" style="font-size:13px"></div><div class="dls" style="display:grid;gap:5px;align-content:start"></div></section>`;
     ov.innerHTML = `<div class="crop-box ddlg" role="dialog" aria-label="일일상황보고 소방 · 행안부 고르기" style="width:min(1360px,97vw);height:min(920px,94vh);display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:8px">
       <div class="crop-h"><b>일일상황보고 — 소방 · 행안부 일일상황에서 넣을 것 (${esc(날)})</b>
@@ -695,7 +697,9 @@ async function dailyDlg(force, peek) {
     const box = ov.querySelector(".ddlg"), pv = ov.querySelector(".dpp"), pst = ov.querySelector(".dpst"), cnt = ov.querySelector(".dn");
     const el = k => ov.querySelector(`section[data-src="${k}"]`);
     const picks = (k, g) => [...(el(k)?.querySelectorAll(`${g ? `.p2g[data-k="${g}"] ` : ""}input[type=checkbox]:not(.dskip):checked`) || [])].map(i => i.value);
+    const sameAI = () => { const a = ai.map(x => x.key).sort().join("\n"), b = picks("fire").sort().join("\n"); return !!a && a === b; };
     const values = () => ({
+      pick_day: ymd, p1_ai: sameAI() ? ai.map(x => ({ key: x.key, body: x.body })) : [],
       p1_fire: S2.fire.skip ? skipKey : S2.fire.path, p1_pick: picks("fire"),
       ...(p2on ? { p2_mois: S2.mois.path, p2_pick_b: picks("mois", "p2_pick_b"), p2_pick_a: picks("mois", "p2_pick_a") } : {}),
     });
@@ -712,6 +716,16 @@ async function dailyDlg(force, peek) {
         pv.innerHTML = urls.map((u, i) => `<img src="${u}" alt="${i + 1}쪽 미리보기">`).join("");
         pst.textContent = `미리보기 — ${urls.length}쪽 (조판은 한글에서 다듬기)`;
       }, 300);
+    };
+    /* 🤖 답 보이기 — set 이면 체크도 그대로 맞춘다 */
+    const showAI = set => {
+      const e = el("fire"); if (!e) return;
+      e.querySelectorAll(".air").forEach(x => x.remove());
+      for (const i of e.querySelectorAll(".dls input[type=checkbox]")) {
+        const a = ai.find(x => x.key === i.value);
+        if (set) i.checked = !!a;
+        if (a) i.closest("label").querySelector("span").insertAdjacentHTML("beforeend", `<small class="air" style="color:var(--acc);white-space:normal">🤖 ${esc(a.reason || "")}${a.body?.length ? ` — 다듬은 글: ${esc(a.body.join(" / "))}` : ""}${a.flags?.length ? ` [${esc(a.flags.join(", "))}]` : ""}</small>`);
+      }
     };
     const count = () => { const n = picks("fire").length; cnt.textContent = S2.fire.skip ? "1쪽 소방 없이" : `소방 사건 · 사고 ${n}개 고름`; cnt.style.color = !S2.fire.skip && n > 5 ? "var(--warn)" : ""; };
     const fireList = (m, keep) => {
@@ -750,7 +764,7 @@ async function dailyDlg(force, peek) {
       s.m = m;
       const n = m.name || base(p), ok = k === "fire" ? (!m.end || m.end === ymd) : n.startsWith(yy);
       nm.innerHTML = `${esc(n)}${ok ? "" : ` <b style="color:var(--warn)">⚠ ${esc(날)} 파일이 아닌 것 같습니다</b>`}`; nm.title = p;
-      if (k === "fire") { sum.innerHTML = `상황처리현황 <b>${m.total}건</b> ${esc(m.summary)} <small>— *창원 건수 포함</small>`; ls.innerHTML = fireList(m, keep); count(); }
+      if (k === "fire") { sum.innerHTML = `상황처리현황 <b>${m.total}건</b> ${esc(m.summary)} <small>— *창원 건수 포함</small>`; ls.innerHTML = fireList(m, keep); if (!keep) ai = []; showAI(false); count(); }
       else ls.innerHTML = moisList(m, keep);
       preview();
     };
@@ -793,6 +807,13 @@ async function dailyDlg(force, peek) {
       }
       if (q === "pick") { const f = await API.pick_file(S2[k].path.replace(/[\\/][^\\/]*$/, ""), ["한글 (*.hwpx;*.hwp)"]); if (f) load(k, f, false); return; }
       if (q === "get") { S2[k].tried = false; load(k, "", false); return; }
+      if (q === "ai") {
+        if (!S2.fire.path) { toast("소방 파일을 먼저 고르세요", 4000); return; }
+        b.disabled = true; const t0 = b.textContent; b.textContent = "🤖 고르는 중…";
+        try { const r = await P("AI고르기", S2.fire.path); ai = r.picks || []; showAI(true); count(); preview(); toast(`🤖 ${ai.length}개 골랐습니다 — 이유는 항목 아래에. 체크를 바꾸면 다듬은 글 대신 원문으로 들어갑니다`, 6000); }
+        catch (er) { toast(`<b style="color:var(--bad)">AI 고르기 못 함</b> ${esc(er?.message || er)}`, 8000); }
+        b.disabled = false; b.textContent = t0; return;
+      }
       try { await P("저장", values()); } catch (er) { toast(`<b style="color:var(--bad)">저장 못 함</b> ${esc(er.message || er)}`, 6000); return; }
       close(true);
     });

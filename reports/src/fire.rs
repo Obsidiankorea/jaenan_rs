@@ -427,6 +427,44 @@ pub fn rows(items: &[Item]) -> Vec<Row> {
     arrange(items.iter().map(Item::row).collect())
 }
 
+/// AI 가 고르고 다듬은 줄(`(항목 열쇠, 내용 칸 줄들)`) → 표 줄들. 내용이 비면 원문. 문서에 없는 열쇠는 빠진다
+pub fn rows_with(items: &[Item], picks: &[(String, Vec<String>)]) -> Vec<Row> {
+    arrange(
+        picks
+            .iter()
+            .filter_map(|(k, body)| {
+                let it = items.iter().find(|i| &i.id == k)?;
+                let mut r = it.row();
+                if !body.is_empty() {
+                    r.body = format!(" {}", body.join("\n "));
+                }
+                Some(r)
+            })
+            .collect(),
+    )
+}
+
+/// `[{key, body}]`(옵션 · 작업 인자) → [`rows_with`] 인자
+pub fn ai_picks(v: &serde_json::Value) -> Vec<(String, Vec<String>)> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|x| {
+            Some((
+                x["key"].as_str()?.to_string(),
+                x["body"]
+                    .as_array()
+                    .map(|b| {
+                        b.iter()
+                            .filter_map(|s| s.as_str().map(String::from))
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            ))
+        })
+        .collect()
+}
+
 /// 표 줄 차례 맞추기 — 같은 구분은 붙여 두고 화재 묶음은 맨 뒤(글을 바꾼 줄 — 서버 AI 다듬기 — 에도 쓴다)
 pub fn arrange(all: Vec<Row>) -> Vec<Row> {
     let mut rs: Vec<Row> = vec![];

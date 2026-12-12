@@ -307,18 +307,26 @@ pub fn parse_answer(text: &str, cands: &[&Item], manual: usize) -> Result<Vec<Pi
 
 /// 고른 줄 → 표 줄(글은 AI 것, 나머지 칸은 원문 값). 고른 키가 문서에 없으면 건너뛴다
 pub fn rows(items: &[Item], picks: &[Pick]) -> Vec<Row> {
-    let rs: Vec<Row> = picks
+    let v: Vec<(String, Vec<String>)> = picks
         .iter()
-        .filter_map(|p| {
-            let it = items.iter().find(|i| i.id == p.key)?;
-            let mut r = it.row();
-            if !p.body.is_empty() {
-                r.body = format!(" {}", p.body.join("\n "));
-            }
-            Some(r)
-        })
+        .map(|p| (p.key.clone(), p.body.clone()))
         .collect();
-    fire::arrange(rs)
+    fire::rows_with(items, &v)
+}
+
+/// 파일 하나 → AI 고르기 답(고르기 창 · PC 앱 중계 같은 꼴): {picks: [{key, body, reason, flags, fixed}], usage}
+pub async fn pick_file(app: &App, path: &std::path::Path) -> Result<Value, String> {
+    let p = path.to_path_buf();
+    let m = tokio::task::spawn_blocking(move || fire::read(&p))
+        .await
+        .map_err(|e| e.to_string())??;
+    let day = m.end.unwrap_or_else(|| chrono::Local::now().date_naive());
+    let (picks, usage) = pick(app, day, &m.items, 0).await?;
+    tracing::info!("[일일상황보고] AI 고르기 {}줄 · {usage}", picks.len());
+    Ok(json!({
+        "picks": picks.iter().map(|p| json!({"key": p.key, "body": p.body, "reason": p.reason, "flags": p.flags, "fixed": p.fixed})).collect::<Vec<_>>(),
+        "usage": usage,
+    }))
 }
 
 /// 한 번 — 소방 항목 → AI 고르기 · 다듬기. (고른 줄, 쓴 토큰)

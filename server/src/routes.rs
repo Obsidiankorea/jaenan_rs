@@ -35,6 +35,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/requests", any(requests))
         .route("/api/kma/{*path}", get(kma_relay))
         .route("/api/daily-src/{src}/{day}", get(daily_src))
+        .route("/api/daily-ai", axum::routing::post(daily_ai))
         .route("/files/{name}", get(file))
         .route("/api/logos", any(logos))
         .route("/api/logos/img", get(logo_img))
@@ -843,6 +844,72 @@ async fn daily_src(
         }
         Err(e) => send(StatusCode::NOT_FOUND, json!({"ok": false, "error": e})),
     }
+}
+
+/// 일일상황보고 1쪽 🤖 AI 고르기 · 다듬기 — PC 앱 고르기 창이 고른 소방 파일을 보내면 서버 열쇠로(PC 에는 열쇠를 두지 않는다, 사용자 2026-12-13).
+/// `POST /api/daily-ai` 본문 `{name, b64}` → `{ok, picks: [{key, body, reason, flags, fixed}], usage}`
+async fn daily_ai(
+    State(app): S,
+    headers: HeaderMap,
+    RawQuery(raw): RawQuery,
+    body: Bytes,
+) -> Response {
+    use base64::Engine;
+    if !ok_token(&app, &headers, &query(&raw)) {
+        return unauthorized();
+    }
+    let v: Value = match serde_json::from_slice(&body) {
+        Ok(v) => v,
+        Err(_) => {
+            return send(
+                StatusCode::BAD_REQUEST,
+                json!({"ok": false, "error": "JSON 본문"}),
+            );
+        }
+    };
+    let name = v["name"].as_str().unwrap_or("").to_lowercase();
+    let Ok(b) =
+        base64::engine::general_purpose::STANDARD.decode(v["b64"].as_str().unwrap_or("").trim())
+    else {
+        return send(
+            StatusCode::BAD_REQUEST,
+            json!({"ok": false, "error": "b64"}),
+        );
+    };
+    let ext = if name.ends_with(".hwp") {
+        "hwp"
+    } else {
+        "hwpx"
+    };
+    let dir = app.conf.config.join("daily_src").join("_ai");
+    let _ = std::fs::create_dir_all(&dir);
+    let f = dir.join(format!(
+        "in_{}.{ext}",
+        std::process::id() as u64 ^ rand_id()
+    ));
+    if let Err(e) = std::fs::write(&f, &b) {
+        return send(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"ok": false, "error": e.to_string()}),
+        );
+    }
+    let r = crate::daily_ai::pick_file(&app, &f).await;
+    let _ = std::fs::remove_file(&f);
+    match r {
+        Ok(mut v) => {
+            v["ok"] = json!(true);
+            send(StatusCode::OK, v)
+        }
+        Err(e) => send(StatusCode::OK, json!({"ok": false, "error": app.mask(&e)})),
+    }
+}
+
+fn rand_id() -> u64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0)
 }
 
 /// 기상청 쪽 실패 표시(`X-GN-Kma-Fail`) — 서버는 닿았다

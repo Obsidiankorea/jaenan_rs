@@ -633,7 +633,20 @@ pub(crate) fn daily_page1(
                     .cloned()
                     .collect()
             });
-            let rows = if let Some(h) = hand {
+            let same = |h: &Vec<fire::Item>| {
+                let mut x: Vec<&str> = h.iter().map(|i| i.id.as_str()).collect();
+                let mut y: Vec<&str> = picks.iter().map(|p| p.key.as_str()).collect();
+                x.sort();
+                y.sort();
+                x == y
+            };
+            let rows = if !picks.is_empty()
+                && ai_rows.len() == picks.len()
+                && hand.as_ref().is_none_or(same)
+            {
+                o.log.push("[소방] AI 가 고르고 다듬은 줄을 넣음".into());
+                ai_rows
+            } else if let Some(h) = hand {
                 let want = pick.and_then(Value::as_array).map(|a| a.len()).unwrap_or(0);
                 if h.len() < want {
                     o.log.push(format!(
@@ -644,9 +657,6 @@ pub(crate) fn daily_page1(
                 o.log
                     .push("[소방] 고르기 창에서 고른 사건 · 사고를 넣음".into());
                 fire::rows(&h)
-            } else if !picks.is_empty() && ai_rows.len() == picks.len() {
-                o.log.push("[소방] AI 가 고르고 다듬은 줄을 넣음".into());
-                ai_rows
             } else {
                 if !picks.is_empty() {
                     o.log.push(

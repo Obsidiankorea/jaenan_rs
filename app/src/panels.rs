@@ -134,6 +134,19 @@ pub async fn call(app: &tauri::AppHandle, ns: &str, f: &str, a: &[Value]) -> Res
         }
         // 소방 파일 읽기 — 상황처리 합계(창원 더함)와 사건 · 사고(고르기 목록)
         ("opt_daily", "소방") => jaenan_reports::daily_fire_json(&PathBuf::from(s(&arg(0)))),
+        // 🤖 AI 고르기 · 다듬기 — 고른 소방 파일을 보고서 서버로 보내 서버 열쇠로(이 PC 에는 AI 열쇠를 두지 않는다, 사용자 2026-12-13)
+        ("opt_daily", "AI고르기") => {
+            use base64::Engine;
+            let f = PathBuf::from(s(&arg(0)));
+            let b = std::fs::read(&f).map_err(|e| format!("파일을 못 읽음 — {e}"))?;
+            let name = f
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let body =
+                json!({"name": name, "b64": base64::engine::general_purpose::STANDARD.encode(&b)});
+            crate::server::post_json("/api/daily-ai", &body, 180).await
+        }
         ("opt_daily", "행안부") => jaenan_reports::daily_mois_json(&PathBuf::from(s(&arg(0)))),
         ("set_source", "저장") => source_save(&arg(0)),
         ("set_source", "확인") => Ok(source_check(&arg(0)).await),

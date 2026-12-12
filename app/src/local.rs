@@ -141,7 +141,7 @@ pub(crate) fn page2(
     // 그날 고른 파일이 아니면(고르지 않았거나 어제 것) — 이 PC 에서 찾고 없으면 누리집에서 받아 항목을 다 넣는다
     let saved = s("p2_mois", "");
     let (path, keep) = match day {
-        Some(d) if auto && !for_day(Src::Mois, &saved, d) => (
+        Some(d) if auto && !for_day(Src::Mois, &saved, d) && !picked_for(p, d) => (
             crate::dailysrc::find_or_get(Src::Mois, Some(&saved), d, log)
                 .map(|f| f.to_string_lossy().to_string())
                 .unwrap_or_default(),
@@ -196,6 +196,11 @@ pub(crate) fn page2(
     Some(pg)
 }
 
+/// 고르기 창에서 이 보고일로 고른 것인가(`pick_day`) — 다른 날 파일을 일부러 골랐어도 그대로 쓴다(2026-12-13 — 예전에는 버리고 그날 것을 다시 찾아 같은 문서가 나왔다)
+pub fn picked_for(p: &serde_json::Map<String, serde_json::Value>, d: chrono::NaiveDate) -> bool {
+    p.get("pick_day").and_then(|v| v.as_str()) == Some(d.format("%Y%m%d").to_string().as_str())
+}
+
 /// 저장된 파일이 그날(보고일) 것인가 — `jaenan_reports::web::for_day`
 pub fn for_day(src: Src, path: &str, d: chrono::NaiveDate) -> bool {
     jaenan_reports::web::for_day(src, path, d)
@@ -224,7 +229,7 @@ pub(crate) fn page1(
     }
     // 그날 고른 파일이 아니면 — 이 PC 에서 찾고 없으면 누리집에서 받아 처음 고르기(화재부터 5개)로
     let (path, keep) = match day {
-        Some(d) if auto && !for_day(Src::Fire, &saved, d) => (
+        Some(d) if auto && !for_day(Src::Fire, &saved, d) && !picked_for(p, d) => (
             crate::dailysrc::find_or_get(Src::Fire, Some(&saved), d, log)?
                 .to_string_lossy()
                 .to_string(),
@@ -254,7 +259,21 @@ pub(crate) fn page1(
             .collect(),
         _ => fire::default_pick(&m.items),
     };
-    let rows = fire::rows(&items);
+    // AI 고르기(고르기 창 🤖 — 서버가) 다듬은 줄 — 고른 항목이 AI 가 고른 그대로일 때만
+    let ai = p.get("p1_ai").map(fire::ai_picks).unwrap_or_default();
+    let same = {
+        let mut a: Vec<&str> = ai.iter().map(|x| x.0.as_str()).collect();
+        let mut b: Vec<&str> = items.iter().map(|i| i.id.as_str()).collect();
+        a.sort();
+        b.sort();
+        !a.is_empty() && a == b
+    };
+    let rows = if keep && same {
+        log.push("[소방] AI 가 다듬은 글로 넣음".into());
+        fire::rows_with(&m.items, &ai)
+    } else {
+        fire::rows(&items)
+    };
     log.push(format!(
         "[소방] {name} — 상황처리 {}건 {} · 사건 · 사고 {}건 넣음{}",
         m.total(),
