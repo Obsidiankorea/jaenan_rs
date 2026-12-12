@@ -238,6 +238,58 @@ pub struct WeatherOpts {
     pub page1: Option<fire::Page1>,
 }
 
+/// 일일상황보고 고르기 창 — 소방 파일의 상황처리 합계와 사건 · 사고 목록(PC · 웹 같은 꼴). 처음 고르기(점수)는 `first`
+pub fn daily_fire_json(f: &std::path::Path) -> std::result::Result<serde_json::Value, String> {
+    let m = fire::read(f)?;
+    let first: Vec<String> = fire::default_pick(&m.items)
+        .into_iter()
+        .map(|i| i.id)
+        .collect();
+    let items: Vec<serde_json::Value> = m
+        .items
+        .iter()
+        .map(|i| {
+            let r = i.row();
+            serde_json::json!({
+                "id": i.id, "sec": i.sec, "kind": r.kind.replace(' ', ""),
+                "head": format!("{} {} {}{}", r.date, r.time, r.place, r.tail),
+                "body": r.body.trim(), "people": r.people, "who": r.who, "money": r.money,
+                "raw": i.raw, "first": first.contains(&i.id),
+            })
+        })
+        .collect();
+    Ok(serde_json::json!({
+        "name": file_name_shown(f),
+        "end": m.end.map(|d| d.format("%Y%m%d").to_string()).unwrap_or_default(),
+        "total": m.total(), "summary": m.summary(), "items": items,
+    }))
+}
+
+/// 일일상황보고 고르기 창 — 행안부 파일의 대처상황 묶음 · 주요 사고
+pub fn daily_mois_json(f: &std::path::Path) -> std::result::Result<serde_json::Value, String> {
+    let m = mois::read(f)?;
+    let b = |v: Vec<mois::Block>| -> Vec<serde_json::Value> {
+        v.into_iter()
+            .map(|b| serde_json::json!({"title": b.title, "lines": b.lines}))
+            .collect()
+    };
+    Ok(
+        serde_json::json!({"name": file_name_shown(f), "blocks": b(m.blocks), "accidents": b(m.accidents)}),
+    )
+}
+
+/// 보일 파일 이름 — 서버에 받아 둔 'fire__' · 'mois__' 머리는 뗀다
+pub fn file_name_shown(f: &std::path::Path) -> String {
+    let n = f
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    match n.split_once("__") {
+        Some((k, b)) if k == "fire" || k == "mois" => b.to_string(),
+        _ => n,
+    }
+}
+
 /// 일일상황보고 고르기 창 미리보기 — 서식에 1쪽 소방 · 2쪽 행안부만 넣고 쪽마다 SVG(날씨 칸은 서식 그대로)
 pub fn daily_preview(
     tpl: &std::path::Path,

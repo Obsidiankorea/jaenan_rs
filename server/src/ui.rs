@@ -74,6 +74,11 @@ fn s(v: &Value) -> String {
 fn prefs_path(app: &App) -> std::path::PathBuf {
     app.conf.launcher_prefs.with_file_name("ui_prefs.json")
 }
+/// 웹 옵션(ui_prefs.json) — 다른 모듈에서(dailyweb)
+pub fn prefs_pub(app: &App) -> Map<String, Value> {
+    prefs(app)
+}
+
 fn prefs(app: &App) -> Map<String, Value> {
     crate::store::read_json(&prefs_path(app))
 }
@@ -307,7 +312,13 @@ pub async fn call(app: &Arc<App>, name: &str, a: &[Value]) -> Result<Value, Stri
         "p" => {
             let (ns, f) = (s(arg(a, 0)), s(arg(a, 1)));
             let rest = arg(a, 2).as_array().cloned().unwrap_or_default();
-            match panel(app, &ns, &f, &rest) {
+            // 일일상황보고 원자료 고르기(웹) — 찾기 · 받기 · 올리기 · 목록 · 미리보기(dailyweb.rs)
+            let daily = if ns == "opt_daily" {
+                crate::dailyweb::verb(app, &f, &rest).await
+            } else {
+                None
+            };
+            match daily.unwrap_or_else(|| panel(app, &ns, &f, &rest)) {
                 Ok(v) => json!({"ok": true, "v": v}),
                 Err(e) => json!({"ok": false, "err": e}),
             }
@@ -473,6 +484,13 @@ async fn run_job(app: Arc<App>, jid: u64, key: String, task: String, dt: String,
         args.extend(e.clone());
     }
     args.insert("tm".into(), json!(dt));
+    if job == "daily" {
+        // 1 · 2쪽 원자료 — 그날 고른 것(옵션), 없으면 받아 둔 파일(dailyweb.rs)
+        let said = crate::dailyweb::args(&app.conf.config, &p, &dt, &mut args);
+        if !said.is_empty() {
+            ui.emit(json!({"t": "log", "id": jid, "text": format!("[서버] {said}")}));
+        }
+    }
     if ui.inner.lock().unwrap().stopped.remove(&jid) {
         return;
     }

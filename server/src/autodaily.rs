@@ -90,6 +90,33 @@ pub async fn get(config: &Path, src: Src, day: NaiveDate) -> Result<PathBuf, Str
     Ok(p)
 }
 
+/// 손으로 올린 파일 — 그날 받아 둔 것(`<key>__*`)을 바꿔 둔다 → 파일 자리. 한글 파일(.hwp · .hwpx)만
+pub fn put(
+    config: &Path,
+    src: Src,
+    day: NaiveDate,
+    name: &str,
+    b: &[u8],
+) -> Result<PathBuf, String> {
+    let low = name.to_lowercase();
+    if !(low.ends_with(".hwp") || low.ends_with(".hwpx")) {
+        return Err("한글 파일(.hwp · .hwpx)만 올릴 수 있습니다".into());
+    }
+    if b.len() < 64 {
+        return Err("빈 파일입니다".into());
+    }
+    let d = dir(config, day);
+    std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+    let p = d.join(format!("{}__{}", src.key(), web::safe_name(name)));
+    let tmp = d.join(format!(".{}.part", src.key()));
+    std::fs::write(&tmp, b).map_err(|e| e.to_string())?;
+    while let Some(old) = cached(config, src, day) {
+        std::fs::remove_file(&old).map_err(|e| e.to_string())?;
+    }
+    std::fs::rename(&tmp, &p).map_err(|e| e.to_string())?;
+    Ok(p)
+}
+
 fn at(day: NaiveDate, key: &str, d: &str) -> NaiveDateTime {
     let t = std::env::var(key)
         .ok()
@@ -421,11 +448,12 @@ mod real {
         std::fs::copy(std::env::var("FIRE_FILE").unwrap(), &f).unwrap();
         std::fs::copy(std::env::var("MOIS_FILE").unwrap(), &m).unwrap();
         let mut o = crate::jobs::Outcome::default();
-        let p1 = crate::jobs::daily_page1(f.to_str().unwrap(), None, &mut o).unwrap();
+        let p1 = crate::jobs::daily_page1(f.to_str().unwrap(), None, None, &mut o).unwrap();
         let p2 = crate::jobs::daily_page2(
             m.to_str().unwrap(),
             "202612110700",
             &Default::default(),
+            (None, None),
             &mut o,
         )
         .unwrap();

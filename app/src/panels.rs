@@ -133,47 +133,8 @@ pub async fn call(app: &tauri::AppHandle, ns: &str, f: &str, a: &[Value]) -> Res
             .await
         }
         // 소방 파일 읽기 — 상황처리 합계(창원 더함)와 사건 · 사고(고르기 목록)
-        ("opt_daily", "소방") => {
-            use jaenan_reports::fire;
-            let f = PathBuf::from(s(&arg(0)));
-            let m = fire::read(&f)?;
-            let first: Vec<String> = fire::default_pick(&m.items)
-                .into_iter()
-                .map(|i| i.id)
-                .collect();
-            let items: Vec<Value> = m
-                .items
-                .iter()
-                .map(|i| {
-                    let r = i.row();
-                    json!({
-                        "id": i.id, "sec": i.sec, "kind": r.kind.replace(' ', ""),
-                        "head": format!("{} {} {}{}", r.date, r.time, r.place, r.tail),
-                        "body": r.body.trim(), "people": r.people, "who": r.who, "money": r.money,
-                        "raw": i.raw, "first": first.contains(&i.id),
-                    })
-                })
-                .collect();
-            Ok(json!({
-                "name": f.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
-                "end": m.end.map(|d| d.format("%Y%m%d").to_string()).unwrap_or_default(),
-                "total": m.total(), "summary": m.summary(), "items": items,
-            }))
-        }
-        ("opt_daily", "행안부") => {
-            let f = PathBuf::from(s(&arg(0)));
-            let m = jaenan_reports::mois::read(&f)?;
-            let b = |v: Vec<jaenan_reports::mois::Block>| -> Vec<Value> {
-                v.into_iter()
-                    .map(|b| json!({"title": b.title, "lines": b.lines}))
-                    .collect()
-            };
-            Ok(json!({
-                "name": f.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
-                "blocks": b(m.blocks),
-                "accidents": b(m.accidents),
-            }))
-        }
+        ("opt_daily", "소방") => jaenan_reports::daily_fire_json(&PathBuf::from(s(&arg(0)))),
+        ("opt_daily", "행안부") => jaenan_reports::daily_mois_json(&PathBuf::from(s(&arg(0)))),
         ("set_source", "저장") => source_save(&arg(0)),
         ("set_source", "확인") => Ok(source_check(&arg(0)).await),
         ("set_update", "상태") => Ok(json!({"available": false})),

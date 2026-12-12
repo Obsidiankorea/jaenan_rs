@@ -283,7 +283,7 @@
 
   /* ── 오른쪽 실시간 — 지금 자료로 채운 보고서(app/src/live.rs). 자료는 한 번 받아 두고, 왼쪽을 고칠 때마다 서식만 다시 채운다.
      쪽은 A4 에 안 맞으면 길어진다(조판은 한글에서). 견본 구역 강조는 견본 보기에서만 */
-  const LIVE = new Set(["daily"]);
+  const LIVE = new Set(window.__TAURI__ ? ["daily"] : []);   // 실시간은 PC 앱만(웹은 견본) — 서버판에는 기상청 자료를 매번 받아 그릴 길이 없다
   MG.modes = {};
   let lvSeq = 0, lvT = 0, lvUrls = [];
   MG.mode = m => {

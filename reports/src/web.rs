@@ -157,6 +157,24 @@ pub fn file_url(src: Src, post: &str) -> Option<(String, String)> {
 }
 
 /// 받은 파일 이름에 쓸 수 없는 글자 걷기
+/// 받아 둔 · 고른 파일이 그날(보고일) 것인가 — 소방 '(12. 11.' · 행안부 '261211' 이름(PC · 서버 같이)
+pub fn for_day(src: Src, path: &str, d: NaiveDate) -> bool {
+    let n = std::path::Path::new(path)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    // 서버에 받아 둔 이름은 'fire__…' · 'mois__…'
+    let n = n.split_once("__").map(|(_, b)| b.to_string()).unwrap_or(n);
+    !n.is_empty()
+        && match src {
+            Src::Fire => {
+                n.contains(&format!("({:02}. {:02}.", d.month(), d.day()))
+                    || n.contains(&format!("({}. {}.", d.month(), d.day()))
+            }
+            Src::Mois => n.trim().starts_with(&d.format("%y%m%d").to_string()),
+        }
+}
+
 pub fn safe_name(n: &str) -> String {
     n.chars()
         .map(|c| {

@@ -9,6 +9,7 @@ mod botcmd;
 mod conf;
 mod crypto;
 mod daily_ai;
+mod dailyweb;
 mod fetch;
 mod jobs;
 mod keys;

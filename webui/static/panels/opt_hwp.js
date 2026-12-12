@@ -33,7 +33,7 @@
         + OPT.line(OPT.txt("시군당"), OPT.inp("daw_per_sigun", v.daw_per_sigun ?? 2, { type: "number", w: 64, min: 1, label: "시군당 다우지점 수" }), OPT.txt("개, 전체"), OPT.inp("daw_total", v.daw_total ?? 10, { type: "number", w: 64, min: 1, label: "전체 다우지점 수" }), OPT.txt("개소까지")) + `</div>`
         + `<div class="msg ok" id="o-rrb" hidden>↑ 스방 강우/강풍이라 스방 화면의 다우지점 3곳이 들어갑니다</div>`
         + (BJ ? OPT.hint("스방은 하루씩 나눠 받아 합산하므로 기간이 길면 몇 초 더 걸립니다.") : ""));
-      if (강수 && window.__TAURI__) {
+      if (강수) {                                        // 웹(서버판)도 — 고르기 창은 서버에 받아 둔 · 올린 파일로(server/src/dailyweb.rs)
         const pick = (id, what) => `<div class="row2 oline"><button type="button" class="btn sm" data-dpick>고르기 · 미리보기</button><span class="otxt" id="${id}"></span></div>`
           + OPT.hint(`${what} 한 창에서 고르고 오른쪽에 보고서 모양으로 봅니다. 그날 한 번 고르면 [만들기]는 다시 묻지 않고, 고르지 않으면 그날 파일을 찾거나 누리집에서 받아 넣습니다.`);
         h += OPT.card("1쪽 — 상황처리현황 · 사건 · 사고", "소방", pick("p1-name", "경남소방 「소방활동 일일상황보고」 사건 · 사고를"));

@@ -196,21 +196,9 @@ pub(crate) fn page2(
     Some(pg)
 }
 
-/// 저장된 파일이 그날(보고일) 것인가 — 소방 '(12. 11.' · 행안부 '261211' 이름
+/// 저장된 파일이 그날(보고일) 것인가 — `jaenan_reports::web::for_day`
 pub fn for_day(src: Src, path: &str, d: chrono::NaiveDate) -> bool {
-    use chrono::Datelike;
-    let n = std::path::Path::new(path)
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_default();
-    !n.is_empty()
-        && match src {
-            Src::Fire => {
-                n.contains(&format!("({:02}. {:02}.", d.month(), d.day()))
-                    || n.contains(&format!("({}. {}.", d.month(), d.day()))
-            }
-            Src::Mois => n.trim().starts_with(&d.format("%y%m%d").to_string()),
-        }
+    jaenan_reports::web::for_day(src, path, d)
 }
 
 /// 일일상황보고 1쪽 「재난안전 상황관리 현황」 — 고른 소방 일일상황 파일(p1_fire)과 고른 사건 · 사고(p1_pick, 없으면 화재부터 5개).

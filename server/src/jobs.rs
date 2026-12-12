@@ -146,6 +146,8 @@ pub enum Spec {
     Bool,
     Text(usize),
     Dt,
+    /// 배열 · 객체 그대로(직렬화 길이 상한) — 고른 항목 · AI 줄
+    Json(usize),
 }
 
 const CODES: &[&str] = &[
@@ -178,6 +180,17 @@ pub fn specs(job: &str) -> Vec<(&'static str, Spec)> {
                 ("daw_src", Choice(&["kma", "bangjae"])),
                 ("precip_avg", Bool),
                 ("rain_start", Dt),
+                // 1 · 2쪽 원자료(받아 둔 곳 daily_src 안만 — daily_src_ok) · 고른 항목 · 아침 자동 AI 줄 · 2쪽 훈련 줄
+                ("fire_file", Text(600)),
+                ("mois_file", Text(600)),
+                ("p1_ai", Json(60_000)),
+                ("p1_pick", Json(8_000)),
+                ("p2_pick_b", Json(16_000)),
+                ("p2_pick_a", Json(16_000)),
+                ("p2_ndms_kind", Text(20)),
+                ("p2_ndms_time", Text(10)),
+                ("p2_ndms_sigun", Text(60)),
+                ("p2_etc", Text(400)),
             ])
             .collect(),
         "nature" => vec![
@@ -298,6 +311,13 @@ pub fn pick(job: &str, args: &Map<String, Value>) -> Map<String, Value> {
             }
             Spec::Text(n) => {
                 out.insert(k.into(), v.chars().take(n).collect::<String>().into());
+            }
+            Spec::Json(n) => {
+                if let Some(x) = args.get(k).filter(|x| x.is_array() || x.is_object())
+                    && x.to_string().len() <= n
+                {
+                    out.insert(k.into(), x.clone());
+                }
             }
             Spec::Dt => {
                 let d: String = v.chars().filter(char::is_ascii_digit).collect();
@@ -564,9 +584,15 @@ fn daily_src_ok(p: &str) -> bool {
 pub(crate) fn daily_page1(
     path: &str,
     ai: Option<&Value>,
+    pick: Option<&Value>,
     o: &mut Outcome,
 ) -> Option<jaenan_reports::fire::Page1> {
     use jaenan_reports::fire;
+    if path.starts_with("skip:") {
+        o.log
+            .push("[소방] 1쪽은 견본 그대로(소방 없이 — 고르기 창)".into());
+        return None;
+    }
     if !daily_src_ok(path) {
         o.log
             .push("⚠️ [소방] 받아 둔 곳 밖의 파일이라 쓰지 않습니다".into());
@@ -599,7 +625,26 @@ pub(crate) fn daily_page1(
                 })
                 .unwrap_or_default();
             let ai_rows = crate::daily_ai::rows(&m.items, &picks);
-            let rows = if !picks.is_empty() && ai_rows.len() == picks.len() {
+            // 사람이 고른 것(고르기 창 p1_pick)이 먼저
+            let hand: Option<Vec<fire::Item>> = pick.and_then(Value::as_array).map(|a| {
+                m.items
+                    .iter()
+                    .filter(|i| a.iter().any(|x| x.as_str() == Some(i.id.as_str())))
+                    .cloned()
+                    .collect()
+            });
+            let rows = if let Some(h) = hand {
+                let want = pick.and_then(Value::as_array).map(|a| a.len()).unwrap_or(0);
+                if h.len() < want {
+                    o.log.push(format!(
+                        "📢 [소방] 고른 사건 · 사고 {want}개 중 {}개를 이 문서에서 찾지 못했습니다(소방이 글을 고쳤을 수 있음) — 다시 골라 주세요",
+                        want - h.len()
+                    ));
+                }
+                o.log
+                    .push("[소방] 고르기 창에서 고른 사건 · 사고를 넣음".into());
+                fire::rows(&h)
+            } else if !picks.is_empty() && ai_rows.len() == picks.len() {
                 o.log.push("[소방] AI 가 고르고 다듬은 줄을 넣음".into());
                 ai_rows
             } else {
@@ -638,6 +683,7 @@ pub(crate) fn daily_page2(
     path: &str,
     tm: &str,
     lp: &Map<String, Value>,
+    picks: (Option<&Value>, Option<&Value>),
     o: &mut Outcome,
 ) -> Option<jaenan_reports::mois::Page2> {
     use jaenan_reports::mois;
@@ -665,8 +711,21 @@ pub(crate) fn daily_page2(
     };
     match mois::read(std::path::Path::new(path)) {
         Ok(m) => {
-            pg.blocks = m.blocks;
-            pg.accidents = m.accidents;
+            // 고르기 창에서 고른 것(p2_pick_b · p2_pick_a), 없으면 다
+            let keep = |sel: Option<&Value>, t: &str| match sel.and_then(Value::as_array) {
+                Some(a) => a.iter().any(|x| x.as_str() == Some(t)),
+                None => true,
+            };
+            pg.blocks = m
+                .blocks
+                .into_iter()
+                .filter(|b| keep(picks.0, &b.title))
+                .collect();
+            pg.accidents = m
+                .accidents
+                .into_iter()
+                .filter(|b| keep(picks.1, &b.title))
+                .collect();
             o.log.push(format!(
                 "[행안부] {name} — 대처상황 {}개 · 주요 사고 {}건",
                 pg.blocks.len(),
@@ -729,7 +788,14 @@ fn situation(
         }
     }
     let compact = b("alert_compact").then(|| n("alert_compact_n", 5).max(0) as usize);
-    let lp = crate::store::launcher(&env.conf);
+    let mut lp = crate::store::launcher(&env.conf);
+    // 웹 옵션 판(ui_prefs)에서 온 2쪽 훈련 줄이 있으면 그것이 먼저
+    for k in ["p2_ndms_kind", "p2_ndms_time", "p2_ndms_sigun", "p2_etc"] {
+        if let Some(v) = a.get(k) {
+            lp.insert(k.into(), v.clone());
+        }
+    }
+    let lp = lp;
     let lb = |k: &str, d: bool| lp.get(k).and_then(Value::as_bool).unwrap_or(d);
     let mut ko = jaenan_core::Opts {
         precip_start: if kind == Kind::Daily {
@@ -820,11 +886,11 @@ fn situation(
         page2: (kind == Kind::Daily)
             .then(|| a.get("mois_file").and_then(Value::as_str))
             .flatten()
-            .and_then(|p| daily_page2(p, &tm, &lp, o)),
+            .and_then(|p| daily_page2(p, &tm, &lp, (a.get("p2_pick_b"), a.get("p2_pick_a")), o)),
         page1: (kind == Kind::Daily)
             .then(|| a.get("fire_file").and_then(Value::as_str))
             .flatten()
-            .and_then(|p| daily_page1(p, a.get("p1_ai"), o)),
+            .and_then(|p| daily_page1(p, a.get("p1_ai"), a.get("p1_pick"), o)),
     };
     let name = kind.name();
     let out = env.work.join(format!("{name}_{tm}.hwpx"));
@@ -1324,6 +1390,34 @@ mod tests {
 
     fn m(v: Value) -> Map<String, Value> {
         v.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn 일일상황보고_원자료_인자는_남는다() {
+        // 예전에는 daily 목록에 없어 버려졌다 — 아침 자동 · 웹 만들기의 1 · 2쪽이 견본으로 나갔다(2026-12-13)
+        let p = pick(
+            "daily",
+            &m(json!({
+                "fire_file": "/config/daily_src/20261213/fire__a.hwpx",
+                "mois_file": "/config/daily_src/20261213/mois__b.hwp",
+                "p1_ai": [{"key": "k1", "body": ["가"]}],
+                "p1_pick": ["k1", "k2"],
+                "p2_pick_b": [],
+                "p2_ndms_kind": "한파",
+            })),
+        );
+        assert_eq!(
+            p["fire_file"],
+            json!("/config/daily_src/20261213/fire__a.hwpx")
+        );
+        assert_eq!(
+            p["mois_file"],
+            json!("/config/daily_src/20261213/mois__b.hwp")
+        );
+        assert_eq!(p["p1_ai"][0]["key"], json!("k1"));
+        assert_eq!(p["p1_pick"], json!(["k1", "k2"]));
+        assert!(!p.contains_key("p2_pick_b")); // 빈 목록은 '고른 것 없음' — 다 넣기
+        assert_eq!(p["p2_ndms_kind"], json!("한파"));
     }
 
     #[test]

@@ -566,17 +566,109 @@ document.head.insertAdjacentHTML("beforeend", `<style>.p2i{display:flex;gap:10px
 .p2i:has(input:checked){border-color:var(--acc)}.p2i input{margin-top:3px;width:16px;height:16px;flex:none}.p2i small{display:block;color:var(--ink3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:520px}
 .ddlg.drop{outline:2px dashed var(--acc);outline-offset:-6px}.ddlg h4{margin:10px 0 4px;font-size:14px}.ddlg .dp img{display:block;width:100%;background:#fff;margin:0 0 10px;box-shadow:0 2px 10px #0004}
 .ddlg .dp{overflow:auto;background:var(--panel2);border:1px solid var(--line2);border-radius:10px;padding:10px;position:relative;min-height:0}.ddlg .dpst{position:sticky;top:0;z-index:2;font-size:12px;padding:4px 8px;border-radius:8px;background:var(--panel);display:inline-block;margin-bottom:6px}</style>`);
-async function dailyDlg(force) {
+/* 웹(서버판) — 원자료 파일 올리기(조각 base64 · server/src/dailyweb.rs 원자료올리기) → {path, name} */
+async function upDaily(k, ymd, file) {
+  const b = new Uint8Array(await file.arrayBuffer()), CH = 1_500_000, n = Math.max(1, Math.ceil(b.length / CH));
+  let r;
+  for (let i = 0; i < n; i++) {
+    const part = b.subarray(i * CH, (i + 1) * CH);
+    let bin = ""; for (let j = 0; j < part.length; j += 0x8000) bin += String.fromCharCode.apply(null, part.subarray(j, j + 0x8000));
+    r = await API.p("opt_daily", "원자료올리기", [k, ymd, i, n, btoa(bin), file.name]);
+    if (!r?.ok) throw new Error(r?.err || "올리기 실패");
+  }
+  return r.v;
+}
+const pickLocal = () => new Promise(res => { const i = document.createElement("input"); i.type = "file"; i.accept = ".hwp,.hwpx"; i.onchange = () => res(i.files?.[0] || null); i.click(); });
+const srcOfName = n => /소방/.test(n) ? "fire" : "mois";
+
+/* 웹(서버판) [만들기] 앞 — 「소방 · 행안부 일일상황이 올라왔는지 확인하고 만들까요?」(사용자 2026-12-13).
+   [확인하고 만들기] → 1분마다 서버가 그날 것을 받아 본다(원자료). 하나라도 나오면 [고르기]가 켜지고, 다 나오면 바로 고르기 창으로.
+   파일을 손으로 올려도 된다. → "pick"(고르기 창으로) · "now"(바로 만들기) · false(취소) */
+async function dailyWait() {
+  const P = (fn, ...a) => API.p("opt_daily", fn, a).then(r => { if (!r?.ok) throw new Error(r?.err || "실패"); return r.v; });
+  let v = {}; try { v = (await P("읽기"))?.v || {}; } catch { }
+  const t = baseT(), ymd = t.slice(0, 8), M = +t.slice(4, 6), D = +t.slice(6, 8), 날 = `${M}. ${D}.`, p2on = v.p2_on !== false;
+  const need = p2on ? ["fire", "mois"] : ["fire"], 이름 = { fire: "소방 — 소방활동 일일상황보고", mois: "행안부 — 국민 안전관리 일일상황" };
+  return new Promise(done => {
+    const ov = document.createElement("div"); ov.className = "crop-ov";
+    ov.innerHTML = `<div class="crop-box dwait" role="dialog" aria-label="일일상황보고 원자료 확인" style="width:min(620px,94vw)">
+      <div class="crop-h"><b>일일상황보고 (${esc(날)}) — 소방 · 행안부 일일상황</b><small>두 곳 다 보통 06시 조금 넘어 게시판에 올라옵니다.</small></div>
+      <div class="dw1"><p style="margin:4px 0 10px">소방 · 행안부 일일상황이 올라왔는지 확인하고 만들까요?</p>
+        <div class="hint" style="font-size:12px">확인하면 1분마다 게시판을 보고, 하나라도 올라오면 고르기 창으로 갈 수 있습니다. 파일이 있으면 직접 올려도 됩니다.</div></div>
+      <div class="dw2" hidden style="display:grid;gap:8px">${need.map(k => `<div class="row p2i" data-w="${k}" style="cursor:default"><span style="flex:1;min-width:0"><b>${esc(이름[k])}</b><small class="dws">확인 중…</small></span><button class="btn sm" data-q="up" data-s="${k}">파일 올리기</button></div>`).join("")}
+        <div class="row"><small class="hint dwn"></small><span style="flex:1"></span><button class="btn sm" data-q="now2">지금 확인</button></div></div>
+      <div class="row"><span style="flex:1"></span><button class="btn" data-q="x">취소</button><button class="btn" data-q="now" title="기다리지 않고 받아 둔 것으로(없으면 1쪽 견본 · 2쪽 지움)">바로 만들기</button><button class="btn pri" data-q="ok">확인하고 만들기</button></div></div>`;
+    document.body.append(ov);
+    const $q = s => ov.querySelector(s), st = {}, okBtn = $q('[data-q="ok"]');
+    let next = 0, tick = 0, busy = false, step = 1;
+    const close = r => { clearInterval(tick); document.removeEventListener("keydown", esck, true); ov.remove(); done(r); };
+    const esck = e => { if (e.key === "Escape") { e.stopPropagation(); close(false); } };
+    document.addEventListener("keydown", esck, true);
+    const draw = () => {
+      for (const k of need) {
+        const row = $q(`[data-w="${k}"]`), s = st[k];
+        row.querySelector(".dws").innerHTML = !s ? "확인 중…" : s.ok ? `✅ ${esc(s.name || "")}` : `⏳ ${esc(s.wait || "아직 없습니다")}`;
+        row.style.borderColor = s?.ok ? "var(--acc)" : "";
+      }
+      const n = need.filter(k => st[k]?.ok).length;
+      okBtn.disabled = !n; okBtn.textContent = n === need.length ? "고르기" : n ? `나온 것으로 고르기 (${n}/${need.length})` : "기다리는 중…";
+    };
+    const check = async () => {
+      if (busy) return; busy = true; $q(".dwn").textContent = "게시판 보는 중…";
+      try { const r = await P("원자료", ymd, p2on); for (const k of need) st[k] = r[k] || st[k]; } catch (e) { $q(".dwn").textContent = "⚠ " + (e?.message || e); }
+      busy = false; next = Date.now() + 60_000; draw();
+      if (need.every(k => st[k]?.ok)) close("pick");   // 다 나왔다 — 고르기 창으로
+    };
+    const go2 = () => {
+      step = 2; $q(".dw1").hidden = true; $q(".dw2").hidden = false; $q('[data-q="now"]').textContent = "바로 만들기";
+      draw(); check();
+      tick = setInterval(() => {
+        if (busy) return;
+        const s = Math.max(0, Math.round((next - Date.now()) / 1000));
+        $q(".dwn").textContent = `다음 확인 ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} — 1분마다`;
+        if (s <= 0) check();
+      }, 1000);
+    };
+    ov.addEventListener("click", async e => {
+      const b = e.target.closest("[data-q]"), q = b?.dataset.q; if (!q) return;
+      if (q === "x") return close(false);
+      if (q === "now") return close("now");
+      if (q === "now2") return check();
+      if (q === "ok") { if (step === 1) return go2(); return close("pick"); }
+      if (q === "up") {
+        const k = b.dataset.s, f = await pickLocal(); if (!f) return;
+        b.disabled = true; b.textContent = "올리는 중…";
+        try { const r = await upDaily(k, ymd, f); st[k] = { ok: true, name: r.name, path: r.path }; }
+        catch (er) { toast(`<b style="color:var(--bad)">올리기 못 함</b> ${esc(er?.message || er)}`, 6000); }
+        b.disabled = false; b.textContent = "파일 올리기"; draw();
+        if (need.every(k2 => st[k2]?.ok)) close("pick");
+      }
+    });
+    // 끌어다 놓기 — 이름에 '소방'이 있으면 소방, 아니면 행안부
+    ov.addEventListener("dragover", e => { e.preventDefault(); });
+    ov.addEventListener("drop", async e => {
+      e.preventDefault(); if (step === 1) go2();
+      for (const f of [...(e.dataTransfer?.files || [])].filter(f => /\.hwpx?$/i.test(f.name))) {
+        const k = srcOfName(f.name); if (!need.includes(k)) continue;
+        try { const r = await upDaily(k, ymd, f); st[k] = { ok: true, name: r.name, path: r.path }; } catch (er) { toast(`<b style="color:var(--bad)">올리기 못 함</b> ${esc(er?.message || er)}`, 6000); }
+      }
+      draw(); if (need.every(k => st[k]?.ok)) close("pick");
+    });
+  });
+}
+
+async function dailyDlg(force, peek) {
   const P = (fn, ...a) => API.p("opt_daily", fn, a).then(r => { if (!r?.ok) throw new Error(r?.err || "실패"); return r.v; });
   let v = {}; try { v = (await P("읽기"))?.v || {}; } catch { }
   const t = baseT(), ymd = t.slice(0, 8), yy = t.slice(2, 8), M = +t.slice(4, 6), D = +t.slice(6, 8), 날 = `${M}. ${D}.`;
-  const base = p => (p || "").split(/[\\/]/).pop().trim();
+  const base = p => (p || "").split(/[\\/]/).pop().trim().replace(/^(fire|mois)__/, "");   // 서버에 받아 둔 이름은 머리 뗌
   const forDay = {
     fire: p => { const n = base(p); return !!n && (n.includes(`(${M}. ${D}.`) || n.includes(`(${String(M).padStart(2, "0")}. ${String(D).padStart(2, "0")}.`)); },
     mois: p => base(p).startsWith(yy),
   };
   const p2on = v.p2_on !== false, skipKey = `skip:${ymd}`;
   if (!force && (v.p1_fire === skipKey || forDay.fire(v.p1_fire)) && (!p2on || forDay.mois(v.p2_mois))) return true;   // 그날 이미 골랐다
+  if (peek) return false;                                                     // 웹 [만들기] — 골랐나만 묻는다
   const S2 = {
     fire: { path: "", keep: false, m: null, skip: v.p1_fire === skipKey, tried: false },
     mois: { path: "", keep: false, m: null, tried: false },
@@ -586,7 +678,7 @@ async function dailyDlg(force) {
   return new Promise(done => {
     const ov = document.createElement("div"); ov.className = "crop-ov";
     const sec = (k, 제목, 설명) => `<section data-src="${k}"><h4>${esc(제목)}</h4><div class="hint" style="font-size:12px">${설명}</div>
-      <div class="row"><button class="btn sm" data-q="pick" data-s="${k}">파일 고르기</button><button class="btn sm" data-q="get" data-s="${k}" title="누리집 게시판에서 그날 파일을 받습니다">누리집에서 받기</button><span class="dnm hint" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span></div>
+      <div class="row"><button class="btn sm" data-q="pick" data-s="${k}">${window.__TAURI__ ? "파일 고르기" : "파일 올리기"}</button><button class="btn sm" data-q="get" data-s="${k}" title="누리집 게시판에서 그날 파일을 받습니다">누리집에서 받기</button><span class="dnm hint" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span></div>
       <div class="dsum hint" style="font-size:13px"></div><div class="dls" style="display:grid;gap:5px;align-content:start"></div></section>`;
     ov.innerHTML = `<div class="crop-box ddlg" role="dialog" aria-label="일일상황보고 소방 · 행안부 고르기" style="width:min(1360px,97vw);height:min(920px,94vh);display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:8px">
       <div class="crop-h"><b>일일상황보고 — 소방 · 행안부 일일상황에서 넣을 것 (${esc(날)})</b>
@@ -662,6 +754,17 @@ async function dailyDlg(force) {
       else ls.innerHTML = moisList(m, keep);
       preview();
     };
+    if (!window.__TAURI__) {                      // 웹 — 끌어다 놓으면 서버에 올려 그날 것으로
+      ov.addEventListener("dragover", e => { e.preventDefault(); box.classList.add("drop"); });
+      ov.addEventListener("dragleave", () => box.classList.remove("drop"));
+      ov.addEventListener("drop", async e => {
+        e.preventDefault(); box.classList.remove("drop");
+        for (const f of [...(e.dataTransfer?.files || [])].filter(f => /\.hwpx?$/i.test(f.name))) {
+          const k = srcOfName(f.name); if (!el(k)) continue;
+          try { const r = await upDaily(k, ymd, f); load(k, r.path, false); } catch (er) { toast(`<b style="color:var(--bad)">올리기 못 함</b> ${esc(er?.message || er)}`, 6000); }
+        }
+      });
+    }
     let un = null;
     window.__TAURI__?.event?.listen?.("tauri://drag-drop", e => {
       box.classList.remove("drop");
@@ -682,6 +785,12 @@ async function dailyDlg(force) {
       const b = e.target.closest("[data-q]"), q = b?.dataset.q; if (!q) return;
       if (q === "x") return close(false);
       const k = b.dataset.s;
+      if (q === "pick" && !window.__TAURI__) {        // 웹 — 이 PC 파일을 서버에 올려 그날 것으로
+        const f = await pickLocal(); if (!f) return;
+        const nm = el(k).querySelector(".dnm"); nm.textContent = "올리는 중…";
+        try { const r = await upDaily(k, ymd, f); load(k, r.path, false); } catch (er) { nm.textContent = "⚠ 올리기 못 함 — " + (er?.message || er); }
+        return;
+      }
       if (q === "pick") { const f = await API.pick_file(S2[k].path.replace(/[\\/][^\\/]*$/, ""), ["한글 (*.hwpx;*.hwp)"]); if (f) load(k, f, false); return; }
       if (q === "get") { S2[k].tried = false; load(k, "", false); return; }
       try { await P("저장", values()); } catch (er) { toast(`<b style="color:var(--bad)">저장 못 함</b> ${esc(er.message || er)}`, 6000); return; }
@@ -704,6 +813,10 @@ window.dailyPick = () => dailyDlg(true);
 async function make(k, task, opts) {
   const r = S.all.find(x => x.key === k);
   if (k === "daily" && !task && window.__TAURI__ && !opts?._sample && !(await dailyDlg(false))) return;   // 1쪽 소방 · 2쪽 행안부 — 그날 처음 한 번만 묻는다
+  if (k === "daily" && !task && !window.__TAURI__ && !opts?._sample && !(await dailyDlg(false, true))) {   // 웹 — 그날 안 골랐으면 올라왔나 확인부터
+    const w = await dailyWait(); if (!w) return;
+    if (w === "pick" && !(await dailyDlg(true))) return;
+  }
   if (r?.gui && window.PANELS?.["opt_" + k]) { openDr(k); return; }   // 판이 있는 창 기능은 서랍(실행 단추는 판 안)
   if (r?.gui) { openDr(k); return; }
   await API.run(k, task || "", baseT(), opts || {});
