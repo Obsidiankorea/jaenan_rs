@@ -64,6 +64,10 @@ const fromLocal = v => v.replace(/\D/g, "").slice(0, 12);
 const pad = n => String(n).padStart(2, "0");
 /* 기준 — 손으로 고치지 않았으면 늘 지금(켜 둔 채 덮었다 열어도 켤 때 시각에 멈추지 않게) */
 const baseT = () => { if (!S.pinned) $("dt").value = toLocal(nowT()); return fromLocal($("dt").value); };
+/* 일일상황보고 기준 — 만들기(core dates::daily_tm)와 같게: 06시 전이면 전날 06시 (2026-12-13 — 창은 12.13, 만들기는 12.12 로 어긋나 고른 파일을 버렸다) */
+const dailyT = () => { const t = baseT(); if (+t.slice(8, 10) >= 6) return t.slice(0, 8) + "0600";
+  const d = new Date(+t.slice(0, 4), +t.slice(4, 6) - 1, +t.slice(6, 8) - 1); const z = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}0600`; };
 const nowT = () => { const d = new Date(); return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}${pad(d.getHours())}${pad(d.getMinutes())}`; };
 
 /* 실제 보고서 첫 쪽 — 자연재난과 보고서 서식 견본 한글 파일의 미리보기(PrvImage)를 뽑아 둔 것 */
@@ -587,7 +591,7 @@ const srcOfName = n => /소방/.test(n) ? "fire" : "mois";
 async function dailyWait() {
   const P = (fn, ...a) => API.p("opt_daily", fn, a).then(r => { if (!r?.ok) throw new Error(r?.err || "실패"); return r.v; });
   let v = {}; try { v = (await P("읽기"))?.v || {}; } catch { }
-  const t = baseT(), ymd = t.slice(0, 8), M = +t.slice(4, 6), D = +t.slice(6, 8), 날 = `${M}. ${D}.`, p2on = v.p2_on !== false;
+  const t = dailyT(), ymd = t.slice(0, 8), M = +t.slice(4, 6), D = +t.slice(6, 8), 날 = `${M}. ${D}.`, p2on = v.p2_on !== false;
   const need = p2on ? ["fire", "mois"] : ["fire"], 이름 = { fire: "소방 — 소방활동 일일상황보고", mois: "행안부 — 국민 안전관리 일일상황" };
   return new Promise(done => {
     const ov = document.createElement("div"); ov.className = "crop-ov";
@@ -660,7 +664,7 @@ async function dailyWait() {
 async function dailyDlg(force, peek) {
   const P = (fn, ...a) => API.p("opt_daily", fn, a).then(r => { if (!r?.ok) throw new Error(r?.err || "실패"); return r.v; });
   let v = {}; try { v = (await P("읽기"))?.v || {}; } catch { }
-  const t = baseT(), ymd = t.slice(0, 8), yy = t.slice(2, 8), M = +t.slice(4, 6), D = +t.slice(6, 8), 날 = `${M}. ${D}.`;
+  const t = dailyT(), ymd = t.slice(0, 8), yy = t.slice(2, 8), M = +t.slice(4, 6), D = +t.slice(6, 8), 날 = `${M}. ${D}.`;
   const base = p => (p || "").split(/[\\/]/).pop().trim().replace(/^(fire|mois)__/, "");   // 서버에 받아 둔 이름은 머리 뗌
   const forDay = {
     fire: p => { const n = base(p); return !!n && (n.includes(`(${M}. ${D}.`) || n.includes(`(${String(M).padStart(2, "0")}. ${String(D).padStart(2, "0")}.`)); },
@@ -700,7 +704,7 @@ async function dailyDlg(force, peek) {
     const picks = (k, g) => [...(el(k)?.querySelectorAll(`${g ? `.p2g[data-k="${g}"] ` : ""}input[type=checkbox]:not(.dskip):checked`) || [])].map(i => i.value);
     const sameAI = () => { const a = ai.map(x => x.key).sort().join("\n"), b = picks("fire").sort().join("\n"); return !!a && a === b; };
     const values = () => ({
-      pick_day: ymd, p1_ai: sameAI() ? ai.map(x => ({ key: x.key, body: x.body })) : [],
+      pick_day: ymd, pick_at: Date.now(), p1_ai: sameAI() ? ai.map(x => ({ key: x.key, body: x.body })) : [],
       p1_fire: S2.fire.skip ? skipKey : S2.fire.path, p1_pick: picks("fire"),
       ...(p2on ? { p2_mois: S2.mois.path, p2_pick_b: picks("mois", "p2_pick_b"), p2_pick_a: picks("mois", "p2_pick_a"), p2_ai: ai2 || {} } : {}),
     });

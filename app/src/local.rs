@@ -202,8 +202,12 @@ pub(crate) fn page2(
 }
 
 /// 고르기 창에서 이 보고일로 고른 것인가(`pick_day`) — 다른 날 파일을 일부러 골랐어도 그대로 쓴다(2026-12-13 — 예전에는 버리고 그날 것을 다시 찾아 같은 문서가 나왔다)
+/// 고른 지 12시간 안이면 날짜가 어긋나도 고른 그대로(사용자 "이미 만든 것 말고 새로 고른 걸로")
 pub fn picked_for(p: &serde_json::Map<String, serde_json::Value>, d: chrono::NaiveDate) -> bool {
     p.get("pick_day").and_then(|v| v.as_str()) == Some(d.format("%Y%m%d").to_string().as_str())
+        || p.get("pick_at")
+            .and_then(|v| v.as_i64())
+            .is_some_and(|t| (chrono::Utc::now().timestamp_millis() - t).abs() < 12 * 3600 * 1000)
 }
 
 /// 저장된 파일이 그날(보고일) 것인가 — `jaenan_reports::web::for_day`

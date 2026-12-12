@@ -78,6 +78,7 @@ pub const KEYS_DAILY: &[&str] = &[
     "p1_pick",
     "p1_ai",
     "pick_day",
+    "pick_at",
 ];
 pub const KEYS_KAKAO: &[&str] = &["do_precip", "precip_start", "precip_src", "wait_0500"];
 pub const KEYS_ALERT: &[&str] = &[

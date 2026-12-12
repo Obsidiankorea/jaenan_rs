@@ -248,7 +248,11 @@ pub fn args(config: &Path, p: &Map<String, Value>, dt: &str, a: &mut Map<String,
     };
     let st = |k: &str| p.get(k).and_then(Value::as_str).unwrap_or("").to_string();
     // 고르기 창에서 이 보고일로 고른 것 — 다른 날 파일을 일부러 골랐어도 그대로(PC local::picked_for 와 같다)
-    let picked = st("pick_day") == day.format("%Y%m%d").to_string();
+    let fresh = p
+        .get("pick_at")
+        .and_then(Value::as_i64)
+        .is_some_and(|t| (chrono::Utc::now().timestamp_millis() - t).abs() < 12 * 3600 * 1000);
+    let picked = st("pick_day") == day.format("%Y%m%d").to_string() || fresh; // 고른 지 12시간 안이면 날짜가 어긋나도
     let mut said = vec![];
     // 1쪽 소방
     let f1 = st("p1_fire");
