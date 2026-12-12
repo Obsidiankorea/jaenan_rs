@@ -708,6 +708,8 @@ async fn kma_relay(
             .filter(|(k, _)| !k.eq_ignore_ascii_case("authkey") && k != "token")
             .collect();
     // 지도 서버가 제 키로 대신(파이썬 판은 이 중계도 kma_guard 를 거쳤다) — 성공이든 '기상청 실패'든 그 답을, 못 닿으면 기상청에 직접
+    // 실패 답에는 `X-GN-Kma-Fail`(지도 서버가 붙인 것 · 기상청 직접이 실패한 것) — PC 앱이 '서버 안 됨'으로 읽고 2분 동안
+    // 기상청 직접(행망 PC 는 닿지 않는다)으로 돌아서지 않게. 산사태 분석 시각 `x-anal` 도 그대로
     let pass = |r: reqwest::Response| async move {
         let st = StatusCode::from_u16(r.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
         let ct = r
@@ -716,18 +718,35 @@ async fn kma_relay(
             .and_then(|v| v.to_str().ok())
             .unwrap_or("application/octet-stream")
             .to_string();
+        let anal = r.headers().get("x-anal").cloned();
         match r.bytes().await {
-            Ok(b) => bytes(st, &ct, b.to_vec()),
-            Err(_) => send(
+            Ok(b) => {
+                let mut res = bytes(st, &ct, b.to_vec());
+                if let Some(a) = anal {
+                    res.headers_mut().insert("x-anal", a);
+                }
+                if st.as_u16() >= 400 {
+                    res.headers_mut()
+                        .insert("x-gn-kma-fail", header::HeaderValue::from_static("1"));
+                }
+                res
+            }
+            Err(_) => kma_fail(send(
                 StatusCode::GATEWAY_TIMEOUT,
                 json!({"ok": false, "error": "기상청 응답 없음 — 읽기 실패"}),
-            ),
+            )),
         }
     };
     // 자료 받는 곳 — 보고서와 같은 고르기(`source`): 기상청 직접만이면 지도 서버를 건너뛰고, 서버만이면 기상청에 직접 묻지 않는다
     let (mode, _) = app.net.mode();
     let it = jaenan_core::source::item(p);
     if mode != DataSource::KmaOnly && app.net.has_gn() && !app.net.health.down() {
+        // 지도 서버가 매분 · 매시 받아 둔 것 먼저(`/api/kma/raw` 원문 · `/api/alerts/raw` 특보 · `/api/report-data/aws-hourly` 정시 AWS) —
+        // 있으면 기상청에 묻지 않는다(보고서 서버 제 작업과 같은 차례, `source::routes`). 없거나 5초 넘으면 대신 받기로
+        if let Some(r) = stored(&app, p, &q).await {
+            app.net.health.note(Track::Server, &it, true, "");
+            return r;
+        }
         let mut gq: Vec<(String, String)> = vec![("path".into(), format!("/{p}"))];
         gq.extend(q.iter().cloned());
         if let Ok(r) = app
@@ -778,10 +797,58 @@ async fn kma_relay(
             }
         }
     }
-    send(
+    kma_fail(send(
         StatusCode::GATEWAY_TIMEOUT,
         json!({"ok": false, "error": format!("기상청 응답 없음 — {}", last.unwrap_or("Timeout"))}),
-    )
+    ))
+}
+
+/// 기상청 쪽 실패 표시(`X-GN-Kma-Fail`) — 서버는 닿았다
+fn kma_fail(mut r: Response) -> Response {
+    r.headers_mut()
+        .insert("x-gn-kma-fail", header::HeaderValue::from_static("1"));
+    r
+}
+
+/// 중계 길 `p`(api/typ01/…) · 물음 `q` 를 지도 서버에 받아 둔 것에서 — 200 이고 비지 않은 답만
+async fn stored(app: &App, p: &str, q: &[(String, String)]) -> Option<Response> {
+    let url = format!(
+        "https://{}/{p}?{}",
+        jaenan_core::source::PASS_HOST,
+        form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(q)
+            .finish()
+    );
+    for r in jaenan_core::source::routes(&url)
+        .into_iter()
+        .filter(|r| r.soft)
+    {
+        let Ok(x) = app
+            .net
+            .gn_get(r.path)
+            .query(&r.q)
+            .timeout(std::time::Duration::from_secs(5))
+            .send()
+            .await
+        else {
+            continue;
+        };
+        if x.status().as_u16() != 200 {
+            continue;
+        }
+        let ct = x
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("text/plain")
+            .to_string();
+        if let Ok(b) = x.bytes().await
+            && !b.is_empty()
+        {
+            return Some(bytes(StatusCode::OK, &ct, b.to_vec()));
+        }
+    }
+    None
 }
 
 pub fn mime(name: &str) -> &'static str {
@@ -1803,6 +1870,64 @@ mod serve_tests {
             get(&format!("{base}/api/kma/etc/passwd"), true).await.0,
             400
         );
+    }
+
+    /// 중계 — 지도 서버가 받아 둔 매분 AWS 원문이 있으면 그것(대신 받기를 부르지 않는다) · 대신 받기가 기상청 실패면 표시를 붙여 넘긴다
+    #[tokio::test(flavor = "multi_thread")]
+    async fn kma_relay_uses_stored_first() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static PASS: AtomicUsize = AtomicUsize::new(0);
+        let fake = Router::new()
+            .route(
+                "/api/kma/raw",
+                axum::routing::get(|q: RawQuery| async move {
+                    let q = q.0.unwrap_or_default();
+                    if q.contains("nph-aws2_min") {
+                        (StatusCode::OK, format!("STORED {q}")).into_response()
+                    } else {
+                        (StatusCode::NOT_FOUND, "보관하지 않는 자료").into_response()
+                    }
+                }),
+            )
+            .route(
+                "/api/kma/pass",
+                axum::routing::get(|| async {
+                    PASS.fetch_add(1, Ordering::SeqCst);
+                    (StatusCode::BAD_GATEWAY, [("X-GN-Kma-Fail", "1")], "kma 502")
+                }),
+            );
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let gn = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, fake).await.unwrap() });
+        let (base, _app) = start(
+            "srvkmast",
+            crate::keys::Keys::from_pairs(&[("GN_URL", &gn), ("GN_API_KEY", "gk")]),
+        )
+        .await;
+        let c = reqwest::Client::new();
+        let r = c
+            .get(format!("{base}/api/kma/api/typ01/cgi-bin/url/nph-aws2_min?tm2=202612121300&stn=0&disp=0&help=0&authKey=zz&token=test-token-123"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 200);
+        assert!(r.text().await.unwrap().starts_with("STORED"));
+        assert_eq!(
+            PASS.load(Ordering::SeqCst),
+            0,
+            "받아 둔 것이 있으면 기상청에 묻지 않는다"
+        );
+        // 받아 두지 않는 자료 — 대신 받기로, 기상청 실패는 X-GN-Kma-Fail 을 붙여
+        let r = c
+            .get(format!(
+                "{base}/api/kma/api/typ01/url/fct_afs_dl.php?reg=&token=test-token-123"
+            ))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 502);
+        assert!(r.headers().contains_key("X-GN-Kma-Fail"));
+        assert_eq!(PASS.load(Ordering::SeqCst), 1);
     }
 }
 
