@@ -25,8 +25,12 @@ $ReleaseRepo = 'Obsidiankorea/jaenan-report-release'   # app/src/update.rs RELEA
 $Pack = Join-Path $Base 'dist\rust_pack'
 $Out = Join-Path $Base ($(if ($Release) { 'dist\릴리즈' } else { 'dist\설치파일_rust' }))
 
-# 판 이름 = 마지막 커밋 시각 'v2026.11.27.1245'(글자 순서가 곧 시간 순서) → Velopack semver 2026.11.271245
-$Ver = (git log -1 --format=%cd --date=format:v%Y.%m.%d.%H%M).Trim()
+# 판 이름 = 마지막 커밋 시각(KST) 'v2026.11.27.1245'(글자 순서가 곧 시간 순서) → Velopack semver 2026.11.271245.
+# 늘 KST — 빌드 기계(CI 는 UTC) · 커밋한 PC 의 시간대와 상관없이 같은 커밋은 같은 판 이름.
+# 테스트판(-Test)은 커밋 시각이 아니라 **빌드 시각**(KST) — 브랜치에 main 을 합친 커밋이 main 과 같은 분이어도 정식판보다 늘 새 판이 된다
+$kst = [TimeSpan]::FromHours(9)
+$ts = if ($Test) { [DateTimeOffset]::UtcNow } else { [DateTimeOffset]::FromUnixTimeSeconds([long](git log -1 --format=%ct).Trim()) }
+$Ver = $ts.ToOffset($kst).ToString('\vyyyy.MM.dd.HHmm')
 if (-not $Ver) { throw 'git log 로 판 이름을 못 얻었다' }
 $y, $m, $d, $hm = $Ver.TrimStart('v').Split('.')
 $SemVer = '{0}.{1}.{2}' -f [int]$y, [int]$m, ([int]$d * 10000 + [int]$hm)

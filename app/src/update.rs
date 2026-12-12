@@ -428,10 +428,14 @@ pub fn test_on() -> bool {
 
 /// 받는 곳 하나로 — 시험 폴더(GISANG_UPDATE_SOURCE)가 있으면 그것만.
 /// NAS = 보고서 서버 배포 거울 `/release/app/`(테스트판은 `/release/test/`), GitHub = 공개 배포 저장소(relsrc.rs)
-fn manager(src: crate::relsrc::Src, test: bool) -> Result<velopack::UpdateManager, String> {
+fn manager(
+    src: crate::relsrc::Src,
+    test: bool,
+    downgrade: bool,
+) -> Result<velopack::UpdateManager, String> {
     use crate::relsrc::Src;
     let opts = Some(velopack::UpdateOptions {
-        AllowVersionDowngrade: false,
+        AllowVersionDowngrade: downgrade,
         ExplicitChannel: Some(channel(test).to_string()),
         MaximumDeltasBeforeFallback: 10,
     });
@@ -463,6 +467,19 @@ fn ver_key(v: &str) -> Vec<u64> {
         .collect()
 }
 
+/// 깔린 판의 채널(win · win-test …) — 설치판이 아니면 None
+pub fn installed_channel() -> Option<String> {
+    velopack::locator::auto_locate_app_manifest(velopack::locator::LocationContext::FromCurrentExe)
+        .ok()
+        .map(|l| l.get_manifest_channel())
+}
+
+/// 테스트판에서 정식판으로 되돌리기 — 정식 최신이 지금 판보다 **낮아도** 받는다(Velopack 다운그레이드).
+/// 테스트판 체크를 끄고 [지금 확인]하면 저절로(`check_and_download`), 설정의 [정식판으로 되돌리기]도 이것
+fn on_test_channel() -> bool {
+    installed_channel().is_some_and(|c| c.ends_with("-test"))
+}
+
 /// 정식 · 테스트 중 더 새 판(둘 다 없으면 None). 테스트 채널을 못 물어도 정식판 확인은 살린다
 fn pick(
     stable: Option<(velopack::UpdateManager, velopack::UpdateInfo)>,
@@ -481,7 +498,7 @@ fn pick(
 pub fn current_version() -> Option<String> {
     installed()
         .then(|| {
-            manager(crate::relsrc::Src::Nas, false)
+            manager(crate::relsrc::Src::Nas, false, false)
                 .ok()
                 .map(|m| m.get_current_version_as_string())
         })
@@ -499,17 +516,19 @@ pub fn check_and_download() -> serde_json::Value {
     let test = test_on();
     for src in crate::relsrc::order() {
         let r = (|| -> Result<serde_json::Value, String> {
+            // 테스트판이 깔렸는데 체크가 꺼졌으면 정식 최신으로 되돌린다(더 낮은 판이어도) — H5
+            let back = !test && on_test_channel();
             let ask = |t: bool| -> Result<
                 Option<(velopack::UpdateManager, velopack::UpdateInfo)>,
                 String,
             > {
-                let um = manager(src, t)?;
+                let um = manager(src, t, back && !t)?;
                 Ok(match um.check_for_updates().map_err(|e| e.to_string())? {
                     velopack::UpdateCheck::UpdateAvailable(info) => Some((um, *info)),
                     _ => None,
                 })
             };
-            let here = manager(src, false)?.get_current_version_as_string();
+            let here = manager(src, false, false)?.get_current_version_as_string();
             let stable = ask(false)?;
             // 테스트판은 덤 — 못 물어도(아직 안 올렸거나 막힘) 정식판 결과는 쓴다
             let (t, test_err) = if test {
@@ -527,7 +546,7 @@ pub fn check_and_download() -> serde_json::Value {
                     let ver = info.TargetFullRelease.Version.clone();
                     *READY.lock().unwrap() = Some((um, info));
                     Ok(
-                        json!({"state": "ready", "ver": ver, "here": here, "src": src.label(), "test": is_test, "test_err": test_err}),
+                        json!({"state": "ready", "ver": ver, "here": here, "src": src.label(), "test": is_test, "back": back && !is_test, "test_err": test_err}),
                     )
                 }
                 None => Ok(

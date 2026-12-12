@@ -54,6 +54,10 @@ pub struct Fire {
     /// 갈래마다 (경남소방 건수, *창원 건수) — [`KINDS`] 차례
     pub counts: [(u32, u32); 5],
     pub items: Vec<Item>,
+    /// 읽다 이상한 것 — 못 찾은 갈래 등(앱이 📢 로 띄운다). 건수가 말없이 0 이 되지 않게
+    pub warn: Vec<String>,
+    /// 옮기지 않은 항목 수(자살 · 시건개방 · 임산부 — [`skip`])
+    pub skipped: usize,
 }
 
 impl Fire {
@@ -147,13 +151,21 @@ fn day_of(start: Option<NaiveDate>, end: Option<NaiveDate>, hm: &str) -> Option<
 }
 
 /// '경상 1명(여/60대)' → ('경상 1명', '(여/60대)'). 없으면 '-' · 인적만 있으면 '확인'
+/// 여럿이면 다 — '사망 1명(남/50대), 부상 2명(여/30대)' → ('사망 1명, 부상 2명', '(남/50대) (여/30대)')
 fn split_people(rest: &str) -> (String, String) {
-    if let Some(c) = PEOPLE.captures(rest) {
-        let all = c[1].trim().to_string();
-        if let Some(i) = all.find('(') {
-            return (all[..i].trim().to_string(), all[i..].trim().to_string());
+    let (mut what, mut who) = (vec![], vec![]);
+    for c in PEOPLE.captures_iter(rest) {
+        let all = c[1].trim();
+        match all.find('(') {
+            Some(i) => {
+                what.push(all[..i].trim().to_string());
+                who.push(all[i..].trim().to_string());
+            }
+            None => what.push(all.to_string()),
         }
-        return (all, String::new());
+    }
+    if !what.is_empty() {
+        return (what.join(", "), who.join(" "));
     }
     static WHO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\([남여][^)]*\)").unwrap());
     if let Some(m) = WHO.find(rest) {
@@ -162,10 +174,21 @@ fn split_people(rest: &str) -> (String, String) {
     ("-".into(), String::new())
 }
 
+/// 1쪽 표에 옮기지 않는 항목(사용자 2026-12-12) — 자살 · 시건개방 · 임산부. 괄호 이름이나 『』 안에 있으면 뺀다(건수는 그대로)
+pub fn skip(label: &str, what: &str) -> bool {
+    const NO: [&str; 5] = ["자살", "시건개방", "시건", "임산부", "임부"];
+    let l: String = label.chars().filter(|c| !c.is_whitespace()).collect();
+    let w: String = what.chars().filter(|c| !c.is_whitespace()).collect();
+    NO.iter().any(|k| l.contains(k)) || w.contains("자살") || w.contains("시건개방")
+}
+
 /// 본문 줄(표 · 글상자 안까지) → 기간 · 갈래 건수 · 항목. 「국내 주요재난」부터는 읽지 않는다(경남 밖)
 pub fn parse(lines: &[String]) -> Fire {
     let mut f = Fire::default();
     let mut sec: Option<usize> = None;
+    let mut seen = [false; 5];
+    // 뺀 항목의 다음 줄('- …' · '※ …')이 앞 항목에 붙지 않게
+    let mut skipping = false;
     for raw in lines {
         let l = raw.replace('\u{2007}', " ");
         let s = l.trim();
@@ -188,6 +211,8 @@ pub fn parse(lines: &[String]) -> Fire {
         if let Some(c) = HEAD.captures(s) {
             let k = sec_of(&c[1]);
             sec = Some(k);
+            seen[k] = true;
+            skipping = false;
             f.counts[k].0 = num(&c[2]);
             if let Some(w) = CW.captures(s) {
                 f.counts[k].1 = num(&w[1]);
@@ -204,6 +229,9 @@ pub fn parse(lines: &[String]) -> Fire {
         let Some(k) = sec else { continue };
         if k > 2 {
             continue; // 생활안전 · 구급상담은 항목을 옮기지 않는다
+        }
+        if skipping && (s.starts_with('-') || s.starts_with('※')) {
+            continue;
         }
         if s.starts_with('-') {
             // 화재 둘째 줄 — '- 10:07~11:38, 원인, 피해 내용'
@@ -233,6 +261,11 @@ pub fn parse(lines: &[String]) -> Fire {
         }
         let Some(c) = ITEM.captures(s) else { continue };
         let label: String = c[1].chars().filter(|c| !c.is_whitespace()).collect();
+        skipping = skip(&label, &c[5]);
+        if skipping {
+            f.skipped += 1;
+            continue;
+        }
         let rest = c[6].trim().to_string();
         let mut it = Item {
             id: s.to_string(),
@@ -257,6 +290,22 @@ pub fn parse(lines: &[String]) -> Fire {
     let (st, en) = (f.start, f.end);
     for it in &mut f.items {
         it.date = day_of(st, en, &it.time);
+    }
+    // H2 — 갈래 줄을 못 찾으면 그 건수는 0 이 아니라 '모름' — 알린다(소방 문서 꼴이 바뀌었을 수 있다)
+    let miss: Vec<&str> = KINDS
+        .iter()
+        .zip(seen)
+        .filter(|(_, s)| !s)
+        .map(|(k, _)| *k)
+        .collect();
+    if !miss.is_empty() && seen.iter().any(|s| *s) {
+        f.warn.push(format!(
+            "소방 문서에서 {} 건수 줄을 찾지 못해 0 으로 넣었습니다 — 소방 문서 꼴이 바뀌었을 수 있으니 상황처리현황 건수를 확인하세요",
+            miss.join(" · ")
+        ));
+    }
+    if f.start.is_none() && seen.iter().any(|s| *s) {
+        f.warn.push("소방 문서에서 보고 기간(【… 06:00 ~ … 06:00】)을 찾지 못했습니다 — 날짜 칸을 확인하세요".into());
     }
     f
 }
@@ -586,6 +635,55 @@ mod tests {
         .iter()
         .map(|s| s.to_string())
         .collect()
+    }
+
+    #[test]
+    fn 인명피해는_여럿이면_다_넣는다() {
+        let (p, w) = split_people("사망 1명(남/50대), 부상 2명(여/30대)");
+        assert_eq!(p, "사망 1명, 부상 2명");
+        assert_eq!(w, "(남/50대) (여/30대)");
+        assert_eq!(
+            split_people("경상 1명(여/60대)"),
+            ("경상 1명".into(), "(여/60대)".into())
+        );
+    }
+
+    #[test]
+    fn 자살_시건개방_임산부는_빼고_건수는_그대로() {
+        let mut v = sample();
+        let at = v.iter().position(|l| l.contains("구 급 :")).unwrap() + 1;
+        v.insert(
+            at,
+            "  (자살추정) 03:10, 김해시 내동『투신』사망 1명(남/40대)".into(),
+        );
+        v.insert(
+            at,
+            "  (임 산 부) 04:20, 창원시 성산구『분만 진통』(여/30대)".into(),
+        );
+        let at = v.iter().position(|l| l.contains("구 조 :")).unwrap() + 1;
+        v.insert(
+            at,
+            "  (시건개방) 22:10, 진주시 평거동『현관문 개방』안전조치".into(),
+        );
+        let f = parse(&v);
+        assert_eq!(f.skipped, 3);
+        assert!(
+            !f.items.iter().any(|i| skip(&i.label, &i.what)),
+            "{:?}",
+            f.items
+        );
+        assert_eq!(f.total(), 657, "건수는 소방 문서 그대로");
+    }
+
+    #[test]
+    fn 갈래_줄을_못_찾으면_알린다() {
+        let v: Vec<String> = sample()
+            .into_iter()
+            .filter(|l| !l.contains("구 급 :"))
+            .collect();
+        let f = parse(&v);
+        assert!(f.warn.iter().any(|w| w.contains("구급")), "{:?}", f.warn);
+        assert!(parse(&sample()).warn.is_empty());
     }
 
     #[test]

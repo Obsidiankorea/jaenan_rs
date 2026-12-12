@@ -268,11 +268,29 @@ pub(crate) fn page1(
     };
     let rows = fire::rows(&items);
     log.push(format!(
-        "[소방] {name} — 상황처리 {}건 {} · 사건 · 사고 {}건 넣음",
+        "[소방] {name} — 상황처리 {}건 {} · 사건 · 사고 {}건 넣음{}",
         m.total(),
         m.summary(),
-        rows.len()
+        rows.len(),
+        if m.skipped > 0 {
+            format!(" · 자살 · 시건개방 · 임산부 {}건 뺌", m.skipped)
+        } else {
+            String::new()
+        }
     ));
+    for w in &m.warn {
+        log.push(format!("📢 [소방] {w}"));
+    }
+    // 고른 것 중 오늘 문서에 없는 것(수정본으로 글이 바뀜) — 말없이 빠지지 않게
+    if keep && let Some(a) = p.get("p1_pick").and_then(|v| v.as_array()) {
+        let lost = a.len().saturating_sub(items.len());
+        if lost > 0 {
+            log.push(format!(
+                "📢 [소방] 고른 사건 · 사고 {}개 중 {lost}개를 이 문서에서 찾지 못했습니다(소방이 글을 고쳤을 수 있음) — 다시 골라 주세요",
+                a.len()
+            ));
+        }
+    }
     if let (Some(d), Some(e)) = (day, m.end)
         && d != e
     {

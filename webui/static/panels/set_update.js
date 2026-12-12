@@ -24,7 +24,7 @@ PANELS.set_update = {
           <div class="seg" id="v-src" style="display:grid"><span data-v="nas" tabindex="0">NAS 먼저 (기본)<br><small class="hint" id="v-nas"></small></span><span data-v="github" tabindex="0">GitHub 먼저<br><small class="hint">공개 배포 저장소(github.com)</small></span></div>
           <span class="msg" id="v-srcm"></span>`)
         + K.card("테스트판", "", `<label class="row2" style="gap:8px;cursor:pointer"><input type="checkbox" id="v-test"> <b>테스트판 미리 받기</b></label>
-          <div class="hint">켜면 정식판보다 먼저 나온 시험용 판(개발 중인 기능)도 받습니다 — 정식판과 테스트판 중 더 새 것을 받습니다. 문제가 있으면 끄세요: 끈 뒤에는 다음 정식판이 나올 때 정식판으로 돌아갑니다(되돌려 깔지는 않습니다).</div>
+          <div class="hint">켜면 정식판보다 먼저 나온 시험용 판(개발 중인 기능)도 받습니다 — 정식판과 테스트판 중 더 새 것을 받습니다. 문제가 있으면 끄고 [지금 확인]을 누르세요: 테스트판이 깔려 있으면 정식 최신판으로 <b>되돌려</b> 깝니다(판 번호가 더 낮아도).</div>
           <span class="msg" id="v-testm"></span>`);
       const q = s => el.querySelector(s);
       const src = await call("출처읽기").catch(() => ({ v: "nas" }));
@@ -34,7 +34,7 @@ PANELS.set_update = {
       q("#v-test").checked = !!src.test;
       q("#v-test").onchange = async () => {
         const on = q("#v-test").checked;
-        try { await call("테스트판", on); K.msg(q("#v-testm"), true, on ? "테스트판도 받습니다 — [지금 확인]을 누르면 바로 봅니다" : "정식판만 받습니다"); }
+        try { await call("테스트판", on); K.msg(q("#v-testm"), true, on ? "테스트판도 받습니다 — [지금 확인]을 누르면 바로 봅니다" : "정식판만 받습니다 — 테스트판이 깔려 있으면 [지금 확인]으로 정식판으로 되돌립니다"); }
         catch (e) { q("#v-test").checked = !on; K.msg(q("#v-testm"), false, `저장 실패 — ${e.message}`); }
       };
       q("#v-src").querySelectorAll("[data-v]").forEach(x => x.onclick = async () => {
@@ -46,7 +46,7 @@ PANELS.set_update = {
         const r = await call("새판확인").catch(e => ({ state: "error", err: e.message }));
         const from = r.src ? ` (${r.src}에서)` : "";
         const tw = r.test_err ? ` · 테스트판은 못 물음(${String(r.test_err).slice(0, 80)})` : "";
-        if (r.state === "ready") { K.msg(q("#v-msg"), true, `새 ${r.test ? "테스트판" : "판"} ${r.ver} 를 받아 두었습니다${from}${tw}`); q("#v-go").hidden = false; }
+        if (r.state === "ready") { K.msg(q("#v-msg"), true, r.back ? `정식판 ${r.ver} 로 되돌릴 준비가 됐습니다${from} — [다시 켜서 바꾸기]` : `새 ${r.test ? "테스트판" : "판"} ${r.ver} 를 받아 두었습니다${from}${tw}`); q("#v-go").hidden = false; }
         else if (r.state === "none") K.msg(q("#v-msg"), true, `최신입니다${from}${tw}`);
         else K.msg(q("#v-msg"), false, `확인 실패 — ${String(r.err || r.state).slice(0, 260)} (모르는 것이지 최신이 아닙니다)`);
       });

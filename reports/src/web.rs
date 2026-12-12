@@ -67,8 +67,8 @@ fn unescape(s: &str) -> String {
         .to_string()
 }
 
-/// 목록에서 그날(보고일) 글 주소 — 새 글부터(행안부 '_수정' 글이 원래 글보다 위에 있다)
-pub fn post_url(src: Src, list: &str, day: NaiveDate) -> Option<String> {
+/// 목록에서 읽은 일일 보고 글 — (해(행안부는 없음), 월, 일, 글 주소). 새 글부터(행안부 '_수정' 글이 원래 글보다 위에 있다)
+pub fn posts(src: Src, list: &str) -> Vec<(Option<i32>, u32, u32, String)> {
     match src {
         Src::Fire => {
             // <a href="/gnfire/na/ntt/selectNttInfo.do?nttSn=107992">\n2026. 12. 12.(토) 소방활동상황보고</a>
@@ -79,15 +79,17 @@ pub fn post_url(src: Src, list: &str, day: NaiveDate) -> Option<String> {
             static T: LazyLock<Regex> = LazyLock::new(|| {
                 Regex::new(r"(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})\.\s*\(.\)\s*소방활동").unwrap()
             });
-            A.captures_iter(list).find_map(|c| {
-                let t = T.captures(&c[2])?;
-                let d = NaiveDate::from_ymd_opt(
-                    t[1].parse().ok()?,
-                    t[2].parse().ok()?,
-                    t[3].parse().ok()?,
-                )?;
-                (d == day).then(|| format!("{}{}&mi=292&bbsId=1", src.host(), &c[1]))
-            })
+            A.captures_iter(list)
+                .filter_map(|c| {
+                    let t = T.captures(&c[2])?;
+                    Some((
+                        Some(t[1].parse().ok()?),
+                        t[2].parse().ok()?,
+                        t[3].parse().ok()?,
+                        format!("{}{}&mi=292&bbsId=1", src.host(), &c[1]),
+                    ))
+                })
+                .collect()
         }
         Src::Mois => {
             // nttId=131663" onClick="…">국민안전관리 일일상황보고서(12.11, 06시)
@@ -96,19 +98,33 @@ pub fn post_url(src: Src, list: &str, day: NaiveDate) -> Option<String> {
             });
             static T: LazyLock<Regex> =
                 LazyLock::new(|| Regex::new(r"\((\d{1,2})\.\s*(\d{1,2})\s*,\s*0?6시\)").unwrap());
-            A.captures_iter(list).find_map(|c| {
-                let t = T.captures(&c[2])?;
-                let (m, d): (u32, u32) = (t[1].parse().ok()?, t[2].parse().ok()?);
-                (m == day.month() && d == day.day()).then(|| {
-                    format!(
-                        "{}/frt/bbs/type001/commonSelectBoardArticle.do?bbsId=BBSMSTR_000000000336&nttId={}",
-                        src.host(),
-                        &c[1]
-                    )
+            A.captures_iter(list)
+                .filter_map(|c| {
+                    let t = T.captures(&c[2])?;
+                    Some((
+                        None,
+                        t[1].parse().ok()?,
+                        t[2].parse().ok()?,
+                        format!(
+                            "{}/frt/bbs/type001/commonSelectBoardArticle.do?bbsId=BBSMSTR_000000000336&nttId={}",
+                            src.host(),
+                            &c[1]
+                        ),
+                    ))
                 })
-            })
+                .collect()
         }
     }
+}
+
+/// 목록에서 그날(보고일) 글 주소
+pub fn post_url(src: Src, list: &str, day: NaiveDate) -> Option<String> {
+    posts(src, list)
+        .into_iter()
+        .find(|(y, m, d, _)| {
+            y.is_none_or(|y| y == day.year()) && *m == day.month() && *d == day.day()
+        })
+        .map(|x| x.3)
 }
 
 /// 글에서 첫 한글 첨부(hwpx 를 hwp 보다 먼저) — (받을 주소, 파일 이름)
@@ -161,13 +177,21 @@ where
     F: Fn(String) -> Fut,
     Fut: Future<Output = Result<Vec<u8>, String>>,
 {
-    let mut post = None;
+    let (mut post, mut seen) = (None, 0);
     for page in 1..=2 {
-        let list = get(src.list_url(page)).await?;
-        if let Some(u) = post_url(src, &String::from_utf8_lossy(&list), day) {
+        let list = String::from_utf8_lossy(&get(src.list_url(page)).await?).to_string();
+        seen += posts(src, &list).len();
+        if let Some(u) = post_url(src, &list, day) {
             post = Some(u);
             break;
         }
+    }
+    // 목록에서 보고 글을 하나도 못 읽었으면 '아직 없음'이 아니다 — 게시판 꼴이 바뀌었거나 막힘(차단 안내 쪽) → 다른 길(보고서 서버)로
+    if post.is_none() && seen == 0 {
+        return Err(format!(
+            "{} 게시판 목록에서 보고 글을 하나도 읽지 못했습니다(게시판 꼴이 바뀌었거나 막힘)",
+            src.name()
+        ));
     }
     let post = post.ok_or_else(|| {
         format!(
@@ -190,6 +214,30 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 목록을_못_읽으면_아직_없음이_아니다() {
+        let day = NaiveDate::from_ymd_opt(2026, 12, 13).unwrap();
+        let run = |body: &'static str| {
+            let f = fetch(Src::Fire, day, move |_u: String| async move {
+                Ok(body.as_bytes().to_vec())
+            });
+            let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+            match std::pin::pin!(f).poll(&mut cx) {
+                std::task::Poll::Ready(r) => r.unwrap_err(),
+                _ => panic!("기다리지 않는다"),
+            }
+        };
+        assert!(
+            run(FIRE_LIST).contains("아직 없습니다"),
+            "목록은 읽었는데 그날 글이 없음"
+        );
+        let e = run("<html>접속이 차단되었습니다</html>");
+        assert!(
+            !e.contains("아직 없습니다") && e.contains("읽지 못했습니다"),
+            "{e}"
+        );
+    }
 
     const FIRE_LIST: &str = r#"<td class="ta_l" ><a href="/gnfire/na/ntt/selectNttInfo.do?nttSn=107992">
 		2026. 12. 12.(토) 소방활동상황보고</a></td>

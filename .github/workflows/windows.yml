@@ -4,7 +4,7 @@
 #   gh workflow run windows.yml --ref <브랜치> -f publish=true -f test=true
 #                                                   테스트판 — 채널 win-test · osx-test 로 프리릴리즈 'test' 에 덮어 올린다
 #                                                   (설정 › 업데이트 '테스트판 미리 받기'를 켠 PC 만 받는다)
-# 판 이름은 마지막 커밋 시각(v2026.11.27.1245). 같은 커밋을 두 번 올리면 태그가 겹쳐 실패한다.
+# 판 이름은 마지막 커밋 시각 KST(v2026.11.27.1245) · 테스트판은 빌드 시각 KST. 같은 커밋을 두 번 올리면 태그가 겹쳐 실패한다.
 # 올릴 때 필요한 비밀값: RELEASE_TOKEN — 배포 저장소에 릴리즈를 쓸 수 있는 토큰(Contents: Read and write).
 # 기상청 키는 쓰지 않는다(시험은 녹화 응답, 묶음에서는 키를 뺀다).
 name: 윈도 설치 묶음
@@ -129,7 +129,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
-          VER=$(git log -1 --format=%cd --date=format:v%Y.%m.%d.%H%M)
+          VER=$(TZ=Asia/Seoul git log -1 --format=%cd --date=format-local:v%Y.%m.%d.%H%M)   # pack.ps1 과 같은 KST
           [ "${{ inputs.test }}" = true ] && VER=test   # 테스트판은 고정 태그 test
           ls -l mac
           gh release upload "$VER" mac/* --repo Obsidiankorea/jaenan-report-release --clobber

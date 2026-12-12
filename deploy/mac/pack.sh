@@ -14,7 +14,12 @@ BASE=$(pwd)
 PACK="$BASE/dist/rust_pack_mac"
 OUT="$BASE/dist/릴리즈_mac"
 
-VER=$(git log -1 --format=%cd --date=format:v%Y.%m.%d.%H%M)
+# 판 이름은 늘 KST(pack.ps1 과 같다) — 테스트판(TEST=1)은 빌드 시각
+if [ "${TEST:-}" = 1 ]; then
+  VER=$(TZ=Asia/Seoul date +v%Y.%m.%d.%H%M)
+else
+  VER=$(TZ=Asia/Seoul git log -1 --format=%cd --date=format-local:v%Y.%m.%d.%H%M)
+fi
 IFS=. read -r y m d hm <<<"${VER#v}"
 SEMVER="$((10#$y)).$((10#$m)).$((10#$d * 10000 + 10#$hm))"
 
