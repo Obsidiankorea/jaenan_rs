@@ -2,11 +2,11 @@
 //!
 //! - 06:15 부터 5분마다 경남소방 · 행안부 게시판을 본다(그날 06시 기준 글 — 보통 06시 조금 넘어 올라온다).
 //!   받은 파일은 `config/daily_src/<yyyymmdd>/` 에 둔다 — PC 앱의 `/api/daily-src` 도 여기서 먼저 준다(같은 파일을 거듭 긁지 않게).
-//! - 둘 다 받으면(또는 07:40 이 지나면 있는 것만으로) **07:05 이후** 보고서를 만든다 — 기준 일시 07:00
-//!   (경남보고서는 07시 기준. 기상청 07시 관측이 들어온 뒤라야 현재기온 칸이 대신 채운 값이 아니다).
+//! - 둘 다 받으면(또는 07:40 이 지나면 있는 것만으로) **06:20 이후** 보고서를 만든다 — 기준 일시 06:00
+//!   (머리는 07시 보고, 기온 · 강수량 · 다우지점은 06시 자료). 기상청 06시 현재기온이 아직 없으면 보내지 않고 5분 뒤 다시 만든다.
 //! - 만든 파일과 요약(넣은 사건 · 빠진 것 · 📢 알림)을 텔레그램 `daily_chats`(없으면 `allowed_chats`)로 보낸다.
 //! - 한 날 한 번 — `done` 표지로 다시 켜져도(배포) 거듭 보내지 않는다. 끄기: `AUTO_DAILY=0`.
-//! - 시각 바꾸기: `AUTO_DAILY_FROM`(기본 06:15) · `AUTO_DAILY_BUILD`(07:05) · `AUTO_DAILY_UNTIL`(07:40).
+//! - 시각 바꾸기: `AUTO_DAILY_FROM`(기본 06:15) · `AUTO_DAILY_BUILD`(06:20) · `AUTO_DAILY_UNTIL`(07:40).
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -102,7 +102,7 @@ fn at(day: NaiveDate, key: &str, d: &str) -> NaiveDateTime {
 pub fn plan(day: NaiveDate) -> (NaiveDateTime, NaiveDateTime, NaiveDateTime) {
     (
         at(day, "AUTO_DAILY_FROM", "06:15"),
-        at(day, "AUTO_DAILY_BUILD", "07:05"),
+        at(day, "AUTO_DAILY_BUILD", "06:20"),
         at(day, "AUTO_DAILY_UNTIL", "07:40"),
     )
 }
@@ -167,11 +167,19 @@ async fn tell(app: &Arc<App>, text: &str, files: &[PathBuf]) {
     }
 }
 
+/// 다시 만들 일 — [`build`] 의 Err 앞머리
+pub const RETRY: &str = "다시:";
+
+/// 06시 자료가 아직 안 올라온 알림인가(temps::merge_notes 의 '모든 시군' 줄)
+pub fn not_yet(n: &str) -> bool {
+    n.contains("현재기온") && n.contains("모든 시군")
+}
+
 /// 한 번 만들기 — 받은 원자료로 일일상황보고(기준 07:00). 보낸 요약을 돌려준다
 pub async fn build(app: &Arc<App>, day: NaiveDate) -> Result<String, String> {
     let conf = &app.conf.config;
     let mut a = Map::new();
-    a.insert("tm".into(), json!(format!("{}0700", day.format("%Y%m%d"))));
+    a.insert("tm".into(), json!(format!("{}0600", day.format("%Y%m%d"))));
     let mut miss = vec![];
     for (src, k) in [(Src::Fire, "fire_file"), (Src::Mois, "mois_file")] {
         match cached(conf, src, day) {
@@ -183,7 +191,21 @@ pub async fn build(app: &Arc<App>, day: NaiveDate) -> Result<String, String> {
     }
     // AI 고르기 · 다듬기(열쇠가 있을 때) — 실패하면 점수 고르기로 만든다
     let mut ai_note: Vec<String> = vec![];
-    if let (true, Some(fp)) = (crate::daily_ai::on(), cached(conf, Src::Fire, day)) {
+    // 앞서(06시 현재기온 기다리느라 다시 만들 때) 받은 AI 답이 있으면 그것 — 같은 날 AI 를 거듭 부르지 않는다
+    let ai_file = dir(conf, day).join("ai.json");
+    let saved: Option<Value> = std::fs::read(&ai_file)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok());
+    if let Some(v) = &saved {
+        a.insert("p1_ai".into(), v["p1_ai"].clone());
+        ai_note.extend(
+            v["notes"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|x| x.as_str().map(String::from)),
+        );
+    } else if let (true, Some(fp)) = (crate::daily_ai::on(), cached(conf, Src::Fire, day)) {
         match jaenan_reports::fire::read(&fp) {
             Ok(m) => match crate::daily_ai::pick(app, day, &m.items, 0).await {
                 Ok((picks, usage)) if !picks.is_empty() => {
@@ -217,12 +239,25 @@ pub async fn build(app: &Arc<App>, day: NaiveDate) -> Result<String, String> {
             },
             Err(e) => ai_note.push(format!("⚠️ 소방 파일을 읽지 못함: {e}")),
         }
+        if let Some(v) = a.get("p1_ai") {
+            let _ = std::fs::write(&ai_file, json!({"p1_ai": v, "notes": ai_note}).to_string());
+        }
     }
     let r = app
         .queue
         .make("daily", a)
         .await
         .map_err(|e| format!("{e:?}").chars().take(200).collect::<String>())?;
+    // 기상청 06시 현재기온이 아직 안 올라왔으면(18개 시군 모두 대신 채움) 보내지 않고 다시 — 끝 시각까지
+    let notice: Vec<String> = r["notice"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|x| x.as_str().map(String::from))
+        .collect();
+    if notice.iter().any(|n| not_yet(n)) && Local::now().naive_local() < plan(day).2 {
+        return Err(format!("{RETRY}기상청 06시 현재기온이 아직 없음"));
+    }
     let names: Vec<PathBuf> = r["names"]
         .as_array()
         .map(|a| {
@@ -308,6 +343,11 @@ pub async fn run(app: Arc<App>) {
                 let _ = tokio::fs::write(done_mark(&conf, day), now.to_string()).await;
                 match build(&app, day).await {
                     Ok(_) => tracing::info!("[아침 자동] 일일상황보고 보냄"),
+                    Err(e) if e.starts_with(RETRY) => {
+                        tracing::info!("[아침 자동] {} — 5분 뒤 다시", &e[RETRY.len()..]);
+                        let _ = tokio::fs::remove_file(done_mark(&conf, day)).await;
+                        tokio::time::sleep(Duration::from_secs(300)).await;
+                    }
                     Err(e) => {
                         tracing::warn!("[아침 자동] 만들지 못함: {e}");
                         tell(
@@ -339,15 +379,15 @@ mod tests {
         assert!(matches!(step(t(5, 0), 0, false), Step::Sleep(d) if d.as_secs() == 75 * 60));
         assert_eq!(step(t(6, 15), 0, false), Step::Fetch);
         assert_eq!(
-            step(t(6, 40), 1, false),
+            step(t(6, 30), 1, false),
             Step::Fetch,
             "하나만 받음 — 더 본다"
         );
         assert!(
-            matches!(step(t(6, 40), 2, false), Step::Sleep(d) if d.as_secs() == 25 * 60),
-            "둘 다 받음 — 07:05 까지 기다림"
+            matches!(step(t(6, 16), 2, false), Step::Sleep(d) if d.as_secs() == 4 * 60),
+            "둘 다 받음 — 06:20 까지 기다림"
         );
-        assert_eq!(step(t(7, 5), 2, false), Step::Build);
+        assert_eq!(step(t(6, 20), 2, false), Step::Build);
         assert_eq!(
             step(t(7, 20), 1, false),
             Step::Fetch,
@@ -355,13 +395,16 @@ mod tests {
         );
         assert_eq!(step(t(7, 41), 1, false), Step::Build, "있는 것만으로");
         assert!(
-            matches!(step(t(7, 6), 2, true), Step::Sleep(_)),
+            matches!(step(t(6, 30), 2, true), Step::Sleep(_)),
             "오늘은 했다"
         );
         assert!(
             matches!(step(t(9, 0), 0, false), Step::Sleep(_)),
             "늦게 켜지면 내일"
         );
+        assert!(not_yet(
+            "현재기온 18개 시군 대표지점 자료 없음 — 모든 시군이라 기상청 현재 자료가 아직 안 올라왔을 수 있습니다"
+        ));
     }
 }
 

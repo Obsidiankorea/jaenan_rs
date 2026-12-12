@@ -73,3 +73,30 @@ pub fn parse_day(tm: &str) -> Option<(u32, u32, u32)> {
     let d = NaiveDate::parse_from_str(tm.get(..8)?, "%Y%m%d").ok()?;
     Some((d.month(), d.day(), d.weekday().num_days_from_monday()))
 }
+
+/// 일일상황보고 기준 — 기준 일시 앞의 가장 가까운 06:00('YYYYMMDDHHMM'). 서식 머리는 07시 보고지만
+/// 기온 · 강수량 · 다우지점은 06시 자료(서식 작성법 메모 · 사용자 2026-12-12). 06시 전이면 전날 06:00
+pub fn daily_tm(tm12: &str) -> String {
+    let Ok(t) = chrono::NaiveDateTime::parse_from_str(tm12.get(..12).unwrap_or(""), "%Y%m%d%H%M")
+    else {
+        return tm12.to_string();
+    };
+    let d = if t.time() >= chrono::NaiveTime::from_hms_opt(6, 0, 0).expect("06:00") {
+        t.date()
+    } else {
+        t.date().pred_opt().unwrap_or(t.date())
+    };
+    format!("{}0600", d.format("%Y%m%d"))
+}
+
+#[cfg(test)]
+mod daily_tm_tests {
+    #[test]
+    fn 일일상황보고는_06시_기준() {
+        assert_eq!(super::daily_tm("202612130642"), "202612130600");
+        assert_eq!(super::daily_tm("202612130705"), "202612130600");
+        assert_eq!(super::daily_tm("202612130559"), "202612120600");
+        assert_eq!(super::daily_tm("202612132310"), "202612130600");
+        assert_eq!(super::daily_tm("엉터리"), "엉터리");
+    }
+}

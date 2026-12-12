@@ -16,9 +16,9 @@
         const 기본시작 = OPT.daysStart(2);
         h += OPT.card("강수량", "[1강]~[18강]",
           OPT.sw("do_precip", v.do_precip !== false, "강수량 입력")
-          + OPT.line(OPT.txt("기간 시작"), OPT.inp("precip_start", v.precip_start || 기본시작, { w: 150, ph: "YYYY-MM-DD HH", label: "기간 시작" }), OPT.txt(`~ ${OPT.ymdh(OPT.base())}시(기준 일시)`))
+          + OPT.line(OPT.txt("기간 시작"), OPT.inp("precip_start", v.precip_start || 기본시작, { w: 150, ph: "YYYY-MM-DD HH", label: "기간 시작" }), OPT.txt(`~ ${OPT.ymdh(OPT.base6())}시(06시 기준)`))
           + OPT.line(OPT.txt("빠른 설정"), OPT.sel("precip_days", String(v.precip_days ?? 2), [["1", "하루(오늘 00시~)"], ["2", "이틀(전일 00시~)"], ["3", "3일(그제 00시~)"], ["0", "직접 입력"]], 170, "강수 기간 빠른 설정"))
-          + OPT.hint("비우면 전일 00시부터. 끝은 왼쪽 위 기준 일시입니다. 빠른 설정을 고르면 열 때마다 그 날수로 다시 계산합니다.")
+          + OPT.hint("비우면 전일 00시부터. 끝은 기준 일시 앞의 06시(일일상황보고는 06시 자료)입니다. 빠른 설정을 고르면 열 때마다 그 날수로 다시 계산합니다.")
           + (!BJ ? "" : OPT.sw("rain_report_basis", !!v.rain_report_basis, "강우/강풍 보고서 기준", "스방 [보고서 › 강우/강풍] 화면 그대로 — 강수량 = 시·군별 강우량 현황의 기간누적, 다우지점 = 화면 위 '다우지점 순위' 3곳(고정). 기상청 값은 쓰지 않고, 기상청 지점인데 스방 값이 다르면 끝나고 알려 줍니다. 기간 시작은 날짜만 씁니다. [06시] 작업에도 적용.")
           + OPT.warn(W.basis)
           + `<div class="ogrp-src">${OPT.radio("precip_src", v.precip_src || "aws", [["aws", "AWS 기준 강수량", "기상청 대표지점"], ["avg", "평균강수량", "스마트 통합 방재시스템"], ["both", "둘 다 병기", "HWP 서식은 칸이 하나라 평균값으로 들어갑니다(병기는 카톡보고에서만 나뉨)"]])}</div>`

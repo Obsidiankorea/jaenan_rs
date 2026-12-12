@@ -704,6 +704,10 @@ fn situation(
         .map(String::from)
         .unwrap_or_else(|| now.format("%Y%m%d%H%M").to_string());
     tm = format!("{}00", &tm[..10]);
+    if kind == Kind::Daily {
+        // 기온 · 강수량 · 다우지점은 06시 자료(머리는 07시 보고)
+        tm = jaenan_core::dates::daily_tm(&tm);
+    }
     if b("wait1700") {
         let mut ctx = Ctx {
             tm: tm.clone(),

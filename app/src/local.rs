@@ -321,12 +321,25 @@ pub fn situation(kind: Kind, tm: &str) -> Result<(PathBuf, Vec<String>), String>
             "alert_pre_daily",
         ),
     };
-    let tm12: String = tm.chars().take(12).collect();
+    let mut tm12: String = tm.chars().take(12).collect();
     let mut f = crate::kma::JobFetch::default();
     let mut log = vec![format!(
         "[이 PC] {name} — 자료 받는 곳: {}",
         crate::kma::mode().label()
     )];
+    if kind == Kind::Daily {
+        // 기온 · 강수량 · 다우지점은 06시 자료(머리는 07시 보고) — 기준 일시가 몇 시든 그날 06:00
+        let t6 = jaenan_core::dates::daily_tm(&tm12);
+        if t6 != tm12 {
+            log.push(format!(
+                "[기준] 일일상황보고는 06시 자료 — {}:{} → {} 06:00",
+                &tm12[8..10],
+                &tm12[10..12],
+                &t6[4..8]
+            ));
+            tm12 = t6;
+        }
+    }
     let mut ko = crate::kma::opts();
     ko.alerts.pre = p.get(pre_key).and_then(|v| v.as_bool()).unwrap_or(false); // 보고서 옵션 '예비특보 포함'
     // 일일상황보고 — 강수량 · [다우지점] 출처(스방 선택). 스방은 기상청보다 먼저 받는다(그래야 강수량을 기상청에 물을지 안다)

@@ -4,6 +4,8 @@
 window.OPT = {
   /* 기준 일시(왼쪽 위) — 'YYYY-MM-DDTHH:MM' → Date */
   base() { const v = document.getElementById("dt")?.value; const d = v ? new Date(v) : new Date(); return isNaN(d) ? new Date() : d; },
+  /* 일일상황보고 기준 — 기준 일시 앞의 가장 가까운 06:00(기온 · 강수량 · 다우지점은 06시 자료) */
+  base6() { const d = OPT.base(); if (d.getHours() < 6) d.setDate(d.getDate() - 1); d.setHours(6, 0, 0, 0); return d; },
   ymdh(d, mm) { const p = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}${mm ? ":" + p(d.getMinutes()) : ""}`; },
   /* 끝에서 (days-1)일 앞 00시 — 옛 ⚙ '빠른 설정'(_기간채우기)과 같다 */
   daysStart(days, mm) { const d = OPT.base(); d.setDate(d.getDate() - Math.max(1, +days) + 1); d.setHours(0, 0, 0, 0); return OPT.ymdh(d, mm); },
