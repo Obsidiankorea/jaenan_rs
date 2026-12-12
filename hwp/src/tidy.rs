@@ -97,6 +97,11 @@ enum Class {
 /// 화면 px → 문단 모양 값(들여쓰기 · 여백은 HWPUNIT 의 두 배로 적힌다 — 96dpi 에서 1px = 150). 잴 수 없을 때만
 const PX: f64 = 150.0;
 
+/// 내어쓰기 값(문단 모양 저장값) — 늘 짝수. 홀수면 한글이 단위를 CHAR(글자 수)로 읽어 둘째 줄이 멀리 밀린다
+fn hang_value(px: f64, f: f64) -> i64 {
+    ((px * f / 2.0).round() as i64) * 2
+}
+
 fn is_pua(c: char) -> bool {
     ('\u{F0000}'..='\u{FFFFD}').contains(&c) || ('\u{E000}'..='\u{F8FF}').contains(&c)
 }
@@ -468,7 +473,8 @@ impl Doc {
                         f
                     }
                 };
-                self.set_para(l, &json!({"indent": -(((x1 - x0) * f).round() as i64)}))?;
+                // 짝수로 — 저장값이 홀수면 한글은 단위를 CHAR(글자 수)로 읽는다(rhwp write_margin_child: stored = 값×2 +1 이면 CHAR). 2026-12-13 ※ 문단 둘째 줄이 멀리 밀렸다
+                self.set_para(l, &json!({"indent": -hang_value(x1 - x0, f)}))?;
                 log.hung += 1;
             }
             // 2.5줄 → 2줄 · *, ※ 는 두 줄 안
@@ -556,5 +562,8 @@ mod tests {
         assert_eq!(prefix_len(" ● (조치사항)"), 3);
         assert_eq!(prefix_len("    (국립공원)"), 4);
         assert_eq!(prefix_len("평문"), 0);
+        // 홀수가 나오지 않는다(50.7px × 150 = 7605 → 7606)
+        assert_eq!(hang_value(50.7, 150.0), 7606);
+        assert!((1..400).all(|i| hang_value(i as f64 * 0.37, 150.0) % 2 == 0));
     }
 }
