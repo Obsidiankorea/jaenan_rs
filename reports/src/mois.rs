@@ -444,10 +444,16 @@ fn nums(s: &str) -> Vec<String> {
 fn polish_line(orig: &str, new: &str) -> Option<String> {
     let lead: String = orig.chars().take_while(|c| c.is_whitespace()).collect();
     let body = orig[lead.len()..].to_string();
-    let mark: String = body
+    // 머리표와 그 뒤 칸까지 원문 그대로('○ (화재)' 는 '○ (화재)', '○발생' 은 '○발생')
+    let m0: String = body
         .chars()
         .take_while(|c| matches!(c, '○' | '※' | '*' | '-' | '·' | 'ㅇ'))
         .collect();
+    let gap: String = body[m0.len()..]
+        .chars()
+        .take_while(|c| c.is_whitespace())
+        .collect();
+    let mark = format!("{m0}{gap}");
     let mut n = new
         .trim()
         .trim_start_matches(['○', '※', '*', '-', '·', 'ㅇ'])
@@ -460,10 +466,8 @@ fn polish_line(orig: &str, new: &str) -> Option<String> {
     if nums(&n).iter().any(|x| !have.contains(x)) {
         return None;
     }
-    if !mark.is_empty() && mark != "-" && mark != "·" {
+    if !m0.is_empty() {
         n = format!("{mark}{n}");
-    } else if !mark.is_empty() {
-        n = format!("{mark} {n}");
     }
     Some(format!("{lead}{n}"))
 }
@@ -530,6 +534,16 @@ mod tests {
         assert_eq!(m.blocks[0].lines[0], "  ○(발생현황) 12.10. 2건, 방역 중");
         assert_eq!(m.blocks[0].lines[1], "   - 이동제한 실시");
         assert_eq!(m.accidents[0].lines[0], "○(화재) 12.12. 3명 부상");
+        // 머리표 뒤 칸은 원문대로 — 글이 같으면 바뀐 것이 아니다
+        let mut m3 = Mois {
+            blocks: vec![Block {
+                title: "t".into(),
+                lines: vec!["  ○ (화재) 불".into(), "  * 주".into()],
+            }],
+            accidents: vec![],
+        };
+        let same = serde_json::json!({"blocks": [{"key": "t", "lines": ["○(화재) 불", "*주"]}]});
+        assert_eq!(polish(&mut m3, &same), 0);
         // 줄 수가 다르면 그 묶음은 그대로
         let mut m2 = m.clone();
         let bad = serde_json::json!({"blocks": [{"key": "AI 대처상황", "lines": ["하나로"]}]});
