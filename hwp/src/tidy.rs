@@ -3,7 +3,9 @@
 //! - **단어 단위 줄 나눔** — 한글 · 영문 모두 어절(단어)로 끊는다(글자 중간에서 안 잘리게)
 //! - **2.5줄 → 2줄** — 마지막 줄이 반 줄 안팎이면 자간 · 장평을 조금씩 줄여 한 줄을 없앤다(못 없애면 되돌림)
 //! - **내어쓰기(줄맞춤)** — `●` `-` `※` `*` 같은 머리나 앞 빈칸 뒤 글 시작에 둘째 줄부터 맞춘다
-//! - **문단 위 여백** — 새 항목(제목 · ● · -)이 시작되는 문단 위에 3~5pt. 쪽이 늘면 되돌린다
+//! - **문단 위 여백** — 제목(□1 □2 …) 위 5pt, ● · - 위 4pt. 쪽이 늘면 되돌린다
+//! - **쪽 머리 상자** — 쪽 나눔 문단의 글자처럼 놓인 제목 상자(「재난안전 예방활동 등」) 위아래 바깥 여백(한 줄쯤)
+//! - **줄 간격 넓히기** — 쪽 수가 그대로인 데까지 본문 줄 간격을 10%씩 넓히고 한 단계 물린다(한글과 조판이 조금 달라 여유)
 //! - **`*` · `※` 문단** — 맑은 고딕, 2pt 작게, 되도록 두 줄 안(자간 · 장평)
 //!
 //! 본문 맨 위 문단과 본문 표 칸 문단을 본다(칸은 줄 나눔 · 2.5줄만). 글상자 · 표 안 표는 건드리지 않는다.
@@ -17,8 +19,14 @@ use crate::{Doc, Result, e};
 /// 다듬기 설정
 #[derive(Debug, Clone)]
 pub struct Tidy {
-    /// 문단 위 여백(문단 모양 값 — 200 = 1pt, 화면 1px = 150). 0 이면 안 넣음
+    /// 문단 위 여백(문단 모양 값 — 200 = 1pt, 화면 1px = 150) — ● · - 앞. 0 이면 안 넣음
     pub gap: i32,
+    /// 제목(□1 □2 · 머리표 PUA) 앞 여백
+    pub head_gap: i32,
+    /// 쪽 머리 상자 바깥 여백 위 · 아래(HWPUNIT, 100 = 1pt). 0 이면 안 건드림
+    pub title_pad: (i32, i32),
+    /// 본문 줄 간격(%) 넓힐 끝. 0 이면 안 넓힘
+    pub spread_max: i32,
     /// `*` · `※` 문단 글꼴(None 이면 안 바꿈)
     pub note_font: Option<String>,
     /// `*` · `※` 문단 글자 줄임(pt)
@@ -34,7 +42,10 @@ pub struct Tidy {
 impl Default for Tidy {
     fn default() -> Self {
         Tidy {
-            gap: 800, // 4pt
+            gap: 800,       // 4pt
+            head_gap: 1000, // 5pt
+            title_pad: (1500, 1200),
+            spread_max: 170,
             note_font: Some("맑은 고딕".into()),
             note_down: 2.0,
             min_ratio: 90,
@@ -58,6 +69,10 @@ pub struct TidyLog {
     pub gaps: usize,
     /// 쪽이 늘어 여백을 되돌렸나
     pub gaps_reverted: bool,
+    /// 쪽 머리 상자에 여백을 넣었나
+    pub title_padded: usize,
+    /// 넓힌 본문 줄 간격(%) — 0 이면 그대로
+    pub spread: i32,
     /// `*` · `※` 문단
     pub notes: usize,
 }
@@ -362,6 +377,42 @@ impl Doc {
             .flat_map(|(s, sec)| (0..sec.paragraphs.len()).map(move |p| Loc::Body(s, p)))
             .collect();
         let word = json!({"koreanBreakUnit": 0, "englishBreakUnit": 0});
+        // 0. 쪽 머리 상자 — 위아래 한 줄쯤(사용자: 너무 위에 붙어 있고 그 밑도)
+        let mut titles = vec![];
+        if o.title_pad != (0, 0) {
+            for l in &body {
+                let Loc::Body(s, p) = *l else { continue };
+                let Some(par) = self.para_at(*l) else {
+                    continue;
+                };
+                if par.column_type != rhwp::model::paragraph::ColumnBreakType::Page
+                    || !par.text.trim().is_empty()
+                    || !matches!(par.controls.first(), Some(Control::Shape(_)))
+                {
+                    continue;
+                }
+                let Ok(j) = self.core.get_shape_properties_native(s, p, 0) else {
+                    continue;
+                };
+                let j: Value = serde_json::from_str(&j).unwrap_or(Value::Null);
+                if j["treatAsChar"] != json!(true)
+                    || j["outerMarginTop"].as_i64().unwrap_or(1) != 0
+                    || j["outerMarginBottom"].as_i64().unwrap_or(1) != 0
+                {
+                    continue;
+                }
+                let set =
+                    json!({"outerMarginTop": o.title_pad.0, "outerMarginBottom": o.title_pad.1});
+                if self
+                    .core
+                    .set_shape_properties_native(s, p, 0, &set.to_string())
+                    .is_ok()
+                {
+                    titles.push((s, p));
+                    log.title_padded += 1;
+                }
+            }
+        }
         // 1. 표 칸 — 단어 단위 · 2.5줄
         for l in self.cell_locs() {
             let t = self.para_at(l).map(|p| p.text.clone()).unwrap_or_default();
@@ -375,6 +426,7 @@ impl Doc {
         let mut fx: Option<f64> = None; // 내어쓰기 값 / px
         let mut prev = Class::Empty;
         let mut gapped: Vec<(Loc, Value)> = vec![];
+        let mut spread: Vec<(Loc, i32)> = vec![]; // 줄 간격 넓힐 본문 문단 · 처음 값
         for l in body {
             let t = self.para_at(l).map(|p| p.text.clone()).unwrap_or_default();
             let cls = class_of(&t);
@@ -421,15 +473,21 @@ impl Doc {
             }
             // 2.5줄 → 2줄 · *, ※ 는 두 줄 안
             self.tidy_lines(l, o, note, &mut log)?;
-            // 문단 위 여백 — 새 항목(제목 · ● · -), 앞 문단이 비지 않았고 지금 여백이 없을 때
-            if o.gap > 0
-                && matches!(cls, Class::Head | Class::Bullet | Class::Dash)
-                && prev != Class::Empty
-                && pp["spacingBeforeRaw"].as_i64().unwrap_or(0) == 0
-            {
+            // 문단 위 여백 — 새 항목(제목 5pt · ● · - 4pt), 앞 문단이 비지 않았고 지금 여백이 없을 때
+            let g = match cls {
+                Class::Head => o.head_gap,
+                Class::Bullet | Class::Dash => o.gap,
+                _ => 0,
+            };
+            if g > 0 && prev != Class::Empty && pp["spacingBeforeRaw"].as_i64().unwrap_or(0) == 0 {
                 gapped.push((l, json!({"spacingBefore": 0})));
-                self.set_para(l, &json!({"spacingBefore": o.gap}))?;
+                self.set_para(l, &json!({"spacingBefore": g}))?;
                 log.gaps += 1;
+            }
+            if pp["lineSpacingType"] == json!("Percent")
+                && self.para_at(l).is_some_and(|p| p.controls.is_empty())
+            {
+                spread.push((l, pp["lineSpacing"].as_f64().unwrap_or(0.0) as i32));
             }
             prev = cls;
         }
@@ -438,6 +496,45 @@ impl Doc {
                 self.set_para(*l, back)?;
             }
             log.gaps_reverted = true;
+        }
+        if self.core.page_count() > pages0 {
+            for &(s, p) in &titles {
+                let _ = self.core.set_shape_properties_native(
+                    s,
+                    p,
+                    0,
+                    r#"{"outerMarginTop":0,"outerMarginBottom":0}"#,
+                );
+            }
+            log.title_padded = 0;
+        }
+        // 줄 간격 넓히기 — 모두 같은 값(가장 흔한 처음 값)에서 10%씩, 쪽 수가 늘기 직전 한 단계 아래
+        if o.spread_max > 0 && !spread.is_empty() && self.core.page_count() <= pages0 {
+            let mut base: Vec<i32> = spread.iter().map(|x| x.1).collect();
+            base.sort();
+            let b0 = base[base.len() / 2];
+            let pages = self.core.page_count();
+            let set = |d: &mut Doc, add: i32| -> Result<()> {
+                for &(l, v) in &spread {
+                    if v == b0 {
+                        d.set_para(l, &json!({"lineSpacing": v + add}))?;
+                    }
+                }
+                Ok(())
+            };
+            let mut ok = 0;
+            let mut add = 10;
+            while b0 + add <= o.spread_max {
+                set(self, add)?;
+                if self.core.page_count() > pages {
+                    break;
+                }
+                ok = add;
+                add += 10;
+            }
+            let keep = (ok - 10).max(0); // 한 단계 물림
+            set(self, keep)?;
+            log.spread = if keep > 0 { b0 + keep } else { 0 };
         }
         Ok(log)
     }
