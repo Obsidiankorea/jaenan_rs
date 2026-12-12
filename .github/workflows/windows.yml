@@ -1,6 +1,9 @@
 # PC 앱(Tauri 'JaenanGisang') 윈도 · 맥(Apple Silicon, 서명 없음) 설치 묶음 — 손으로만 시작한다(push 로는 안 돈다). docs/WINDOWS.md
 #   gh workflow run windows.yml                     시험 · 빌드 · 묶기만(올리지 않음) — 묶음은 실행 화면 Artifacts 에서 받는다
 #   gh workflow run windows.yml -f publish=true     공개 배포 저장소(Obsidiankorea/jaenan-report-release)에 릴리즈로 올린다
+#   gh workflow run windows.yml --ref <브랜치> -f publish=true -f test=true
+#                                                   테스트판 — 채널 win-test · osx-test 로 프리릴리즈 'test' 에 덮어 올린다
+#                                                   (설정 › 업데이트 '테스트판 미리 받기'를 켠 PC 만 받는다)
 # 판 이름은 마지막 커밋 시각(v2026.11.27.1245). 같은 커밋을 두 번 올리면 태그가 겹쳐 실패한다.
 # 올릴 때 필요한 비밀값: RELEASE_TOKEN — 배포 저장소에 릴리즈를 쓸 수 있는 토큰(Contents: Read and write).
 # 기상청 키는 쓰지 않는다(시험은 녹화 응답, 묶음에서는 키를 뺀다).
@@ -11,6 +14,10 @@ on:
     inputs:
       publish:
         description: "공개 배포 저장소에 올린다(끄면 시험 · 빌드 · 묶기만)"
+        type: boolean
+        default: false
+      test:
+        description: "테스트판으로(채널 *-test · 프리릴리즈 test 덮어쓰기 — 체크한 PC 만 받음)"
         type: boolean
         default: false
 
@@ -52,7 +59,8 @@ jobs:
         run: |
           if ("${{ inputs.publish }}" -eq "true") {
             if (-not $env:RELEASE_TOKEN) { throw "비밀값 RELEASE_TOKEN 이 없습니다 — 저장소 Settings › Secrets and variables › Actions" }
-            ./deploy/windows/pack.ps1 -Release
+            if ("${{ inputs.test }}" -eq "true") { ./deploy/windows/pack.ps1 -Release -Test }
+            else { ./deploy/windows/pack.ps1 -Release }
           } else {
             ./deploy/windows/pack.ps1 -Release -Dry
           }
@@ -91,6 +99,8 @@ jobs:
           echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
 
       - name: 빌드 · 묶기
+        env:
+          TEST: ${{ inputs.test && '1' || '' }}
         run: ./deploy/mac/pack.sh
 
       - name: 묶음 보관
@@ -120,5 +130,6 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           VER=$(git log -1 --format=%cd --date=format:v%Y.%m.%d.%H%M)
+          [ "${{ inputs.test }}" = true ] && VER=test   # 테스트판은 고정 태그 test
           ls -l mac
           gh release upload "$VER" mac/* --repo Obsidiankorea/jaenan-report-release --clobber

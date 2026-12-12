@@ -194,7 +194,17 @@ pub async fn call(app: &tauri::AppHandle, ns: &str, f: &str, a: &[Value]) -> Res
         ("set_update", "출처읽기") => Ok(json!({
             "v": crate::relsrc::pref(),
             "nas": crate::relsrc::nas_base(),
+            "test": crate::update::test_on(),
+            "channel": crate::update::channel(false),
         })),
+        // 테스트판 미리 받기 — 켜면 정식판과 테스트판(프리릴리즈 test) 중 더 새 것을 받는다(update.rs)
+        ("set_update", "테스트판") => {
+            let on = arg(0).as_bool().unwrap_or(false);
+            let mut ch = Map::new();
+            ch.insert("update_test".into(), json!(on));
+            save(ch)?;
+            Ok(json!({"test": on}))
+        }
         ("set_update", "출처") => {
             let v = if s(&arg(0)) == "github" {
                 "github"
