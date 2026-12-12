@@ -10,6 +10,9 @@
 //! ⚠️ CLI 쪽 함정(`\r\n` 을 넣으면 라이브러리판이 둘째 줄을 버린다, 차례: 라이브러리 먼저 → CLI 마지막)은
 //! 한 벌로 하면 없어진다. 줄바꿈은 늘 `\n`(문단 안 줄 바꿈)으로 넣는다.
 
+mod tidy;
+pub use tidy::{Tidy, TidyLog};
+
 use rhwp::DocumentCore;
 use rhwp::model::control::Control;
 use serde::Deserialize;

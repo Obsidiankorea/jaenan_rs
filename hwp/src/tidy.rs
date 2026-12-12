@@ -1,0 +1,463 @@
+//! 조판 다듬기 — 채운 뒤 한 번(사용자 2026-12-12).
+//!
+//! - **단어 단위 줄 나눔** — 한글 · 영문 모두 어절(단어)로 끊는다(글자 중간에서 안 잘리게)
+//! - **2.5줄 → 2줄** — 마지막 줄이 반 줄 안팎이면 자간 · 장평을 조금씩 줄여 한 줄을 없앤다(못 없애면 되돌림)
+//! - **내어쓰기(줄맞춤)** — `●` `-` `※` `*` 같은 머리나 앞 빈칸 뒤 글 시작에 둘째 줄부터 맞춘다
+//! - **문단 위 여백** — 새 항목(제목 · ● · -)이 시작되는 문단 위에 3~5pt. 쪽이 늘면 되돌린다
+//! - **`*` · `※` 문단** — 맑은 고딕, 2pt 작게, 되도록 두 줄 안(자간 · 장평)
+//!
+//! 본문 맨 위 문단과 본문 표 칸 문단을 본다(칸은 줄 나눔 · 2.5줄만). 글상자 · 표 안 표는 건드리지 않는다.
+//! 줄 수는 rhwp 조판 결과(LineSeg)로 잰다 — 한글 프로그램과 한두 글자 다를 수 있다.
+use rhwp::model::control::Control;
+use rhwp::model::paragraph::Paragraph;
+use serde_json::{Value, json};
+
+use crate::{Doc, Result, e};
+
+/// 다듬기 설정
+#[derive(Debug, Clone)]
+pub struct Tidy {
+    /// 문단 위 여백(문단 모양 값 — 200 = 1pt, 화면 1px = 150). 0 이면 안 넣음
+    pub gap: i32,
+    /// `*` · `※` 문단 글꼴(None 이면 안 바꿈)
+    pub note_font: Option<String>,
+    /// `*` · `※` 문단 글자 줄임(pt)
+    pub note_down: f64,
+    /// 줄일 수 있는 데까지 — 장평 최소(%) · 자간 최소(%)
+    pub min_ratio: i32,
+    pub min_spacing: i32,
+    /// `*` · `※` 문단은 조금 더
+    pub note_min_ratio: i32,
+    pub note_min_spacing: i32,
+}
+
+impl Default for Tidy {
+    fn default() -> Self {
+        Tidy {
+            gap: 800, // 4pt
+            note_font: Some("맑은 고딕".into()),
+            note_down: 2.0,
+            min_ratio: 90,
+            min_spacing: -10,
+            note_min_ratio: 86,
+            note_min_spacing: -14,
+        }
+    }
+}
+
+/// 한 일
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct TidyLog {
+    /// 줄을 줄인 문단(덩어리) 수
+    pub squeezed: usize,
+    /// 줄이려다 못 줄여 되돌린 수
+    pub gave_up: usize,
+    /// 내어쓰기를 넣은 문단
+    pub hung: usize,
+    /// 위 여백을 넣은 문단
+    pub gaps: usize,
+    /// 쪽이 늘어 여백을 되돌렸나
+    pub gaps_reverted: bool,
+    /// `*` · `※` 문단
+    pub notes: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Loc {
+    Body(usize, usize),
+    Cell(usize, usize, usize, usize, usize),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Class {
+    Empty,
+    Head,
+    Bullet,
+    Dash,
+    Note,
+    Cont,
+    Plain,
+}
+
+/// 화면 px → 문단 모양 값(들여쓰기 · 여백은 HWPUNIT 의 두 배로 적힌다 — 96dpi 에서 1px = 150). 잴 수 없을 때만
+const PX: f64 = 150.0;
+
+fn is_pua(c: char) -> bool {
+    ('\u{F0000}'..='\u{FFFFD}').contains(&c) || ('\u{E000}'..='\u{F8FF}').contains(&c)
+}
+
+fn class_of(t: &str) -> Class {
+    let lead = t.chars().take_while(|c| c.is_whitespace()).count();
+    let Some(c) = t.chars().nth(lead) else {
+        return Class::Empty;
+    };
+    match c {
+        _ if is_pua(c) => Class::Head,
+        '□' | '■' | '▣' | '◆' | '◇' => Class::Head,
+        '●' | '○' | '◦' | '•' | '▪' | '◎' | '▶' | '►' => Class::Bullet,
+        '-' | '·' | '‧' | '–' => Class::Dash,
+        '※' | '*' => Class::Note,
+        _ if lead > 0 => Class::Cont,
+        _ => Class::Plain,
+    }
+}
+
+/// 내어쓸 머리 길이(글자) — 앞 빈칸 + 머리표 + 뒤 빈칸. 머리표가 없으면 앞 빈칸만. 없으면 0
+fn prefix_len(t: &str) -> usize {
+    let cs: Vec<char> = t.chars().collect();
+    let mut i = cs.iter().take_while(|c| c.is_whitespace()).count();
+    let lead = i;
+    if i < cs.len() && !matches!(class_of(t), Class::Cont | Class::Plain | Class::Empty) {
+        i += 1;
+        while i < cs.len() && cs[i].is_whitespace() {
+            i += 1;
+        }
+        return i;
+    }
+    lead
+}
+
+impl Doc {
+    fn para_at(&self, l: Loc) -> Option<&Paragraph> {
+        let d = self.core.document();
+        match l {
+            Loc::Body(s, p) => d.sections.get(s)?.paragraphs.get(p),
+            Loc::Cell(s, p, k, c, cp) => {
+                let par = d.sections.get(s)?.paragraphs.get(p)?;
+                match par.controls.get(k)? {
+                    Control::Table(t) => t.cells.get(c)?.paragraphs.get(cp),
+                    _ => None,
+                }
+            }
+        }
+    }
+
+    /// 줄 시작(글자 차례) — 첫 줄 0 포함
+    fn line_starts(&self, l: Loc) -> Vec<usize> {
+        let Some(p) = self.para_at(l) else {
+            return vec![];
+        };
+        p.line_segs
+            .iter()
+            .map(|s| {
+                p.char_offsets
+                    .iter()
+                    .position(|&o| o >= s.text_start)
+                    .unwrap_or(p.text.chars().count())
+            })
+            .collect()
+    }
+
+    fn char_props(&self, l: Loc, off: usize) -> Value {
+        let r = match l {
+            Loc::Body(s, p) => self.core.get_char_properties_at_native(s, p, off),
+            Loc::Cell(s, p, k, c, cp) => self
+                .core
+                .get_cell_char_properties_at_native(s, p, k, c, cp, off),
+        };
+        r.ok()
+            .and_then(|j| serde_json::from_str(&j).ok())
+            .unwrap_or(Value::Null)
+    }
+
+    fn para_props(&self, l: Loc) -> Value {
+        let r = match l {
+            Loc::Body(s, p) => self.core.get_para_properties_at_native(s, p),
+            Loc::Cell(s, p, k, c, cp) => {
+                self.core.get_cell_para_properties_at_native(s, p, k, c, cp)
+            }
+        };
+        r.ok()
+            .and_then(|j| serde_json::from_str(&j).ok())
+            .unwrap_or(Value::Null)
+    }
+
+    fn set_para(&mut self, l: Loc, j: &Value) -> Result<()> {
+        let j = j.to_string();
+        match l {
+            Loc::Body(s, p) => self.core.apply_para_format_native(s, p, &j).map(|_| ()),
+            Loc::Cell(s, p, k, c, cp) => self
+                .core
+                .apply_para_format_in_cell_native(s, p, k, c, cp, &j)
+                .map(|_| ()),
+        }
+        .map_err(e)
+    }
+
+    fn set_char(&mut self, l: Loc, a: usize, b: usize, j: &Value) -> Result<()> {
+        if b <= a {
+            return Ok(());
+        }
+        let j = j.to_string();
+        match l {
+            Loc::Body(s, p) => self
+                .core
+                .apply_char_format_native(s, p, a, b, &j)
+                .map(|_| ()),
+            Loc::Cell(s, p, k, c, cp) => self
+                .core
+                .apply_char_format_in_cell_native(s, p, k, c, cp, a, b, &j)
+                .map(|_| ()),
+        }
+        .map_err(e)
+    }
+
+    /// 글자 앞 x(화면 px) — 본문 문단만
+    fn x_at(&self, l: Loc, off: usize) -> Option<f64> {
+        let Loc::Body(s, p) = l else { return None };
+        let j: Value =
+            serde_json::from_str(&self.core.get_cursor_rect_native(s, p, off).ok()?).ok()?;
+        j["x"].as_f64()
+    }
+
+    /// 내어쓰기 값 하나가 화면 몇 px 인지 — 둘째 줄 둘째 글자 x 를 내어쓰기 K · 2K 로 재어 그 차이로(첫 글자 너비가 빠진다)
+    fn hang_scale(&mut self, l: Loc) -> Option<f64> {
+        const K: i64 = 3000;
+        let mut xs = vec![];
+        for k in [K, 2 * K] {
+            self.set_para(l, &json!({"indent": -k})).ok()?;
+            let st = self.line_starts(l);
+            let o = *st.get(1)?;
+            xs.push(self.x_at(l, o + 1)?);
+        }
+        self.set_para(l, &json!({"indent": 0})).ok()?;
+        let d = xs[1] - xs[0];
+        (d > 1.0).then(|| K as f64 / d)
+    }
+
+    /// [a, b) 안 줄 수
+    fn lines_in(&self, l: Loc, a: usize, b: usize) -> Vec<usize> {
+        let st = self.line_starts(l);
+        let mut v: Vec<usize> = st.into_iter().filter(|&x| x > a && x < b).collect();
+        v.insert(0, a);
+        v
+    }
+
+    /// [a, b) 를 `want` 줄 안으로 — 자간 · 장평을 한 단계(2%)씩 번갈아 줄인다. 못 되면 처음 값으로 되돌림
+    fn squeeze(
+        &mut self,
+        l: Loc,
+        a: usize,
+        b: usize,
+        want: usize,
+        min_r: i32,
+        min_s: i32,
+    ) -> Result<Option<bool>> {
+        if self.lines_in(l, a, b).len() <= want {
+            return Ok(None);
+        }
+        let cp = self.char_props(l, a);
+        let r0 = cp["ratios"][0].as_i64().unwrap_or(100) as i32;
+        let s0 = cp["spacings"][0].as_i64().unwrap_or(0) as i32;
+        let (mut r, mut sp) = (r0, s0);
+        let mut turn = 0;
+        loop {
+            let can_s = sp - 2 >= min_s.min(s0);
+            let can_r = r - 2 >= min_r.min(r0);
+            if !can_s && !can_r {
+                break;
+            }
+            if (turn % 2 == 0 && can_s) || !can_r {
+                sp -= 2;
+            } else {
+                r -= 2;
+            }
+            turn += 1;
+            self.set_char(
+                l,
+                a,
+                b,
+                &json!({"ratios": vec![r; 7], "spacings": vec![sp; 7]}),
+            )?;
+            if self.lines_in(l, a, b).len() <= want {
+                return Ok(Some(true));
+            }
+        }
+        self.set_char(
+            l,
+            a,
+            b,
+            &json!({"ratios": vec![r0; 7], "spacings": vec![s0; 7]}),
+        )?;
+        Ok(Some(false))
+    }
+
+    /// 문단을 줄바꿈(\n)으로 나눈 덩어리 [a, b)
+    fn chunks(&self, l: Loc) -> Vec<(usize, usize)> {
+        let Some(p) = self.para_at(l) else {
+            return vec![];
+        };
+        let mut v = vec![];
+        let mut a = 0;
+        for (i, c) in p.text.chars().enumerate() {
+            if c == '\n' {
+                v.push((a, i));
+                a = i + 1;
+            }
+        }
+        v.push((a, p.text.chars().count()));
+        v
+    }
+
+    /// 2.5줄 → 2줄 — 마지막 줄이 반 줄 이하인 덩어리마다
+    fn tidy_lines(&mut self, l: Loc, o: &Tidy, note: bool, log: &mut TidyLog) -> Result<()> {
+        for (a, b) in self.chunks(l) {
+            let ls = self.lines_in(l, a, b);
+            let n = ls.len();
+            let (min_r, min_s) = if note {
+                (o.note_min_ratio, o.note_min_spacing)
+            } else {
+                (o.min_ratio, o.min_spacing)
+            };
+            let want = if note && n > 2 {
+                2
+            } else if n >= 2 {
+                let last = b - ls[n - 1];
+                let per = (ls[n - 1] - a) as f64 / (n - 1) as f64;
+                if per <= 0.0 || last as f64 / per > 0.5 {
+                    continue;
+                }
+                n - 1
+            } else {
+                continue;
+            };
+            match self.squeeze(l, a, b, want, min_r, min_s)? {
+                Some(true) => log.squeezed += 1,
+                Some(false) => log.gave_up += 1,
+                None => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// 본문 표(맨 위 문단의 표) 칸 문단들
+    fn cell_locs(&self) -> Vec<Loc> {
+        let mut v = vec![];
+        for (s, sec) in self.core.document().sections.iter().enumerate() {
+            for (p, par) in sec.paragraphs.iter().enumerate() {
+                for (k, c) in par.controls.iter().enumerate() {
+                    if let Control::Table(t) = c {
+                        for (ci, cell) in t.cells.iter().enumerate() {
+                            for cp in 0..cell.paragraphs.len() {
+                                v.push(Loc::Cell(s, p, k, ci, cp));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        v
+    }
+
+    /// 채운 문서 다듬기 — 위 규칙 전부. 쪽 수는 늘리지 않는다(여백 탓이면 되돌림)
+    pub fn tidy(&mut self, o: &Tidy) -> Result<TidyLog> {
+        let mut log = TidyLog::default();
+        let pages0 = self.core.page_count();
+        let body: Vec<Loc> = self
+            .core
+            .document()
+            .sections
+            .iter()
+            .enumerate()
+            .flat_map(|(s, sec)| (0..sec.paragraphs.len()).map(move |p| Loc::Body(s, p)))
+            .collect();
+        let word = json!({"koreanBreakUnit": 0, "englishBreakUnit": 0});
+        // 1. 표 칸 — 단어 단위 · 2.5줄
+        for l in self.cell_locs() {
+            let t = self.para_at(l).map(|p| p.text.clone()).unwrap_or_default();
+            if t.trim().is_empty() {
+                continue;
+            }
+            self.set_para(l, &word)?;
+            self.tidy_lines(l, o, false, &mut log)?;
+        }
+        // 2. 본문
+        let mut fx: Option<f64> = None; // 내어쓰기 값 / px
+        let mut prev = Class::Empty;
+        let mut gapped: Vec<(Loc, Value)> = vec![];
+        for l in body {
+            let t = self.para_at(l).map(|p| p.text.clone()).unwrap_or_default();
+            let cls = class_of(&t);
+            if cls == Class::Empty {
+                prev = cls;
+                continue;
+            }
+            self.set_para(l, &word)?;
+            let pp = self.para_props(l);
+            // *, ※ — 맑은 고딕 · 작게
+            let note = cls == Class::Note;
+            if note {
+                let n = t.chars().count();
+                let first = t.chars().take_while(|c| c.is_whitespace()).count();
+                let size = self.char_props(l, first)["fontSize"]
+                    .as_f64()
+                    .unwrap_or(1300.0);
+                let mut j = json!({"fontSize": ((size - o.note_down * 100.0).max(800.0)) as i64});
+                if let Some(f) = &o.note_font {
+                    j["fontId"] = json!(self.core.find_or_create_font_id_native(f));
+                }
+                self.set_char(l, 0, n, &j)?;
+                log.notes += 1;
+            }
+            // 내어쓰기 — 줄바꿈 없는 문단, 들여쓰기가 비어 있을 때
+            let pre = prefix_len(&t);
+            if pre > 0
+                && !t.contains('\n')
+                && pp["indentRaw"].as_i64().unwrap_or(0) == 0
+                && self.line_starts(l).len() >= 2
+                && let (Some(x0), Some(x1)) = (self.x_at(l, 0), self.x_at(l, pre))
+                && x1 > x0
+            {
+                let f = match fx {
+                    Some(f) => f,
+                    None => {
+                        let f = self.hang_scale(l).unwrap_or(PX);
+                        fx = Some(f);
+                        f
+                    }
+                };
+                self.set_para(l, &json!({"indent": -(((x1 - x0) * f).round() as i64)}))?;
+                log.hung += 1;
+            }
+            // 2.5줄 → 2줄 · *, ※ 는 두 줄 안
+            self.tidy_lines(l, o, note, &mut log)?;
+            // 문단 위 여백 — 새 항목(제목 · ● · -), 앞 문단이 비지 않았고 지금 여백이 없을 때
+            if o.gap > 0
+                && matches!(cls, Class::Head | Class::Bullet | Class::Dash)
+                && prev != Class::Empty
+                && pp["spacingBeforeRaw"].as_i64().unwrap_or(0) == 0
+            {
+                gapped.push((l, json!({"spacingBefore": 0})));
+                self.set_para(l, &json!({"spacingBefore": o.gap}))?;
+                log.gaps += 1;
+            }
+            prev = cls;
+        }
+        if self.core.page_count() > pages0 && !gapped.is_empty() {
+            for (l, back) in &gapped {
+                self.set_para(*l, back)?;
+            }
+            log.gaps_reverted = true;
+        }
+        Ok(log)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 머리_갈래와_길이() {
+        assert_eq!(class_of(" ● (조치사항) 가"), Class::Bullet);
+        assert_eq!(class_of("  - 화재"), Class::Dash);
+        assert_eq!(class_of("    ※ 안전"), Class::Note);
+        assert_eq!(class_of("       * 제설"), Class::Note);
+        assert_eq!(class_of("    (국립공원) 2개"), Class::Cont);
+        assert_eq!(class_of("\u{F02B1} 재난대응"), Class::Head);
+        assert_eq!(class_of("   "), Class::Empty);
+        assert_eq!(prefix_len(" ● (조치사항)"), 3);
+        assert_eq!(prefix_len("    (국립공원)"), 4);
+        assert_eq!(prefix_len("평문"), 0);
+    }
+}

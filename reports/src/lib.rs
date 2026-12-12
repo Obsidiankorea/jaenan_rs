@@ -255,6 +255,9 @@ pub fn daily_preview(
         d.drop_paras("예방활동", 1, false)
             .map_err(|e| e.to_string())?;
     }
+    // 만들기와 같은 조판 다듬기 — 미리보기도 내려받을 모양 그대로
+    d.tidy(&jaenan_hwp::Tidy::default())
+        .map_err(|e| e.to_string())?;
     (0..d.page_count())
         .map(|i| d.page_svg(i).map_err(|e| e.to_string()))
         .collect()
@@ -317,6 +320,8 @@ pub struct Made {
     pub maps: usize,
     pub rich: Vec<String>,
     pub skipped: Vec<String>,
+    /// 조판 다듬기(일일상황보고)
+    pub tidy: Option<jaenan_hwp::TidyLog>,
 }
 
 fn run(text: &str) -> Run {
@@ -555,6 +560,10 @@ pub fn situation(
             v.as_str()
         };
         doc.fill(k, v)?;
+    }
+    if ctx.kind == Kind::Daily {
+        // 조판 다듬기 — 단어 단위 줄 나눔 · 2.5줄→2줄 · 내어쓰기 · 문단 위 여백 · *, ※ 작은 맑은 고딕(jaenan_hwp::tidy)
+        made.tidy = Some(doc.tidy(&jaenan_hwp::Tidy::default())?);
     }
     std::fs::write(out, doc.export_hwpx()?).map_err(|e| e.to_string())?;
     Ok(made)
