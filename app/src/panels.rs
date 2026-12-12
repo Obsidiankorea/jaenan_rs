@@ -305,8 +305,8 @@ pub fn mask_bangjae(p: &mut Map<String, Value>) -> Vec<&'static str> {
 
 /// 실행에 쓸 설정 — [`prefs`] 에 스방에 못 닿으면(5분마다 다시 보는 TCP 확인, `bangjae::reachable`) [`mask_bangjae`].
 /// → (설정, 가린 키). 가린 값은 이번 실행에만 — 파일 · 판은 그대로
-pub fn run_prefs() -> (Map<String, Value>, Vec<&'static str>) {
-    let mut p = prefs();
+/// 주어진 설정으로(저장 전 옵션 — 실시간 미리보기도 같은 길)
+pub fn run_prefs_from(mut p: Map<String, Value>) -> (Map<String, Value>, Vec<&'static str>) {
     let masked = if crate::bangjae::reachable() {
         vec![]
     } else {

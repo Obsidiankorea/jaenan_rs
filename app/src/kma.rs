@@ -403,7 +403,11 @@ impl jaenan_core::Fetch for JobFetch {
 
 /// 설정 파일(main_prefs.json)에서 칸 값 옵션 — 없는 키는 파이썬 기본값
 pub fn opts() -> jaenan_core::Opts {
-    let p = home::prefs();
+    opts_from(&home::prefs())
+}
+
+/// [`opts`] 를 주어진 설정으로(실시간 미리보기 — 저장 전 옵션)
+pub fn opts_from(p: &serde_json::Map<String, serde_json::Value>) -> jaenan_core::Opts {
     let b = |k: &str, d: bool| p.get(k).and_then(|v| v.as_bool()).unwrap_or(d);
     jaenan_core::Opts {
         precip_start: p

@@ -1,18 +1,87 @@
 //! 실시간 미리보기 — 서랍 오른쪽에 지금 자료로 채운 보고서를 그린다.
-//! 자료(기상청 · 스방 · 날씨누리)는 한 번 받아 두고([`crate::local::gather`]), 왼쪽 옵션을 바꿀 때마다 그 자료로 서식만 다시 채운다
+//! 자료(기상청 · 스방 · 날씨누리)는 한 번 받아 두고([`crate::local::gather`]), 왼쪽 옵션을 바꿀 때마다 그 자료로 서식만 다시 채운다.
+//! 기상 옵션(스방 쓰기 · 다우지점 수 · 강수 기간 · 특보)이 바뀌면 자료를 다시 모으되, 받은 주소 · 스방 기간은 기억한 것을 쓴다(새 기간만 묻는다)
 //! ([`crate::local::fill`] → [`jaenan_reports::live_pages`]). 쪽은 A4 에 안 맞으면 길어진다(조판은 한글에서).
 
 use crate::{home, local};
+use chrono::NaiveDateTime;
 use jaenan_core::Kind;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Instant;
+
+/// 기상 자료를 정하는 옵션 — 이것이 바뀌면 자료를 다시 모은다(받은 주소 · 스방 기간은 기억해 두어 다시 묻지 않는다).
+/// 나머지 옵션(날씨 칸 · 1 · 2쪽 고르기 · 문구)은 채우기만 다시
+const WEATHER_KEYS: &[&str] = &[
+    "precip_start",
+    "precip_days",
+    "do_precip",
+    "rain_report_basis",
+    "precip_src",
+    "daw_src",
+    "daw_per_sigun",
+    "daw_total",
+    "alert_pre_daily",
+    "alert_pre_weather",
+    "alert_valid_only",
+    "alert_soon_hours",
+    "alert_show_places",
+    "hwp_alert_compact",
+    "hwp_alert_compact_threshold",
+];
+
+fn weather_key(p: &serde_json::Map<String, Value>) -> String {
+    WEATHER_KEYS
+        .iter()
+        .map(|k| p.get(*k).map(|v| v.to_string()).unwrap_or_default())
+        .collect::<Vec<_>>()
+        .join("|")
+}
+
+/// 스방 [강우/강풍] · 시군 평균 — 같은 기간은 한 번만(성공만 기억)
+#[derive(Default)]
+struct Bang {
+    report: HashMap<(NaiveDateTime, NaiveDateTime), crate::bangjae::RainReport>,
+    avg: HashMap<(NaiveDateTime, NaiveDateTime), HashMap<String, f64>>,
+}
+
+impl crate::daily::Source for Bang {
+    fn report(
+        &mut self,
+        st: NaiveDateTime,
+        en: NaiveDateTime,
+    ) -> Result<crate::bangjae::RainReport, String> {
+        if let Some(r) = self.report.get(&(st, en)) {
+            return Ok(r.clone());
+        }
+        let r = crate::daily::Live.report(st, en)?;
+        self.report.insert((st, en), r.clone());
+        Ok(r)
+    }
+    fn avg(
+        &mut self,
+        st: NaiveDateTime,
+        en: NaiveDateTime,
+    ) -> Result<HashMap<String, f64>, String> {
+        if let Some(r) = self.avg.get(&(st, en)) {
+            return Ok(r.clone());
+        }
+        let r = crate::daily::Live.avg(st, en)?;
+        self.avg.insert((st, en), r.clone());
+        Ok(r)
+    }
+}
 
 struct Cache {
     kind: Kind,
     tm12: String,
     at: Instant,
     when: String,
+    /// 받은 기상청 주소 · 스방 기간(기상 옵션을 바꿔도 이것으로)
+    f: crate::kma::JobFetch,
+    bang: Bang,
+    wkey: String,
     g: local::Gathered,
 }
 
@@ -48,22 +117,41 @@ pub fn render(kind: Kind, tm: &str, over: &Value, fresh: bool) -> Result<Value, 
     }
     let (tpl, wicon_key, pre_key) = names(kind);
     let mut log = vec![];
-    let mut c = CACHE
-        .lock()
-        .map_err(|_| "미리보기 자료가 엉켰습니다".to_string())?;
-    let stale = match &*c {
+    // 미리보기 도중 멈춰도(panic) 다음 미리보기는 되게 — 엉킨 자료는 버리고 새로
+    let mut c = CACHE.lock().unwrap_or_else(|e| {
+        let mut g = e.into_inner();
+        *g = None;
+        g
+    });
+    let wkey = weather_key(&p);
+    // 새로 받기: [↻] · 처음 · 기준 일시나 종류가 바뀜. 다시 모으기: 기상 옵션만 바뀜(받은 것은 그대로 씀)
+    let fresh = match &*c {
         Some(x) => fresh || x.kind != kind || x.tm12 != tm12,
         None => true,
     };
+    let regather = fresh || c.as_ref().is_some_and(|x| x.wkey != wkey);
     let t0 = Instant::now();
-    if stale {
+    if regather {
         jaenan_core::temps::take_notes();
-        let g = local::gather(kind, &tm12, &p, pre_key, &mut log);
+        let (mut f, mut bang, maps, at, when) = match c.take() {
+            Some(x) if !fresh => (x.f, x.bang, Some(x.g.maps), x.at, x.when),
+            _ => (
+                crate::kma::JobFetch::default(),
+                Bang::default(),
+                None,
+                Instant::now(),
+                chrono::Local::now().format("%H:%M").to_string(),
+            ),
+        };
+        let g = local::gather(kind, &tm12, &p, pre_key, &mut log, &mut f, &mut bang, maps);
         *c = Some(Cache {
             kind,
             tm12: tm12.clone(),
-            at: Instant::now(),
-            when: chrono::Local::now().format("%H:%M").to_string(),
+            at,
+            when,
+            f,
+            bang,
+            wkey,
             g,
         });
     }
@@ -75,7 +163,7 @@ pub fn render(kind: Kind, tm: &str, over: &Value, fresh: bool) -> Result<Value, 
     let made = local::fill(&cache.g, &p, tpl, wicon_key, &out, &mut log, true)?;
     let pages = jaenan_reports::live_pages(&out)?;
     let _ = std::fs::remove_file(&out);
-    if stale {
+    if regather {
         log.extend(cache.g.tail.iter().cloned());
     }
     log.extend(
@@ -86,7 +174,8 @@ pub fn render(kind: Kind, tm: &str, over: &Value, fresh: bool) -> Result<Value, 
     Ok(json!({
         "pages": pages,
         "log": log,
-        "fresh": stale,
+        "fresh": fresh,
+        "regather": regather,
         "when": cache.when,
         "age": cache.at.elapsed().as_secs(),
         "data_ms": t_data,
@@ -129,6 +218,16 @@ mod tests {
                 false,
             )
             .unwrap();
+            let c = super::render(
+                jaenan_core::Kind::Daily,
+                tm,
+                &serde_json::json!({"daw_total": 3}),
+                false,
+            )
+            .unwrap();
+            assert_eq!(c["fresh"], false, "기상 옵션만 바뀜 — 새로 받지 않는다");
+            assert_eq!(c["regather"], true, "기상 옵션이 바뀌면 다시 모은다");
+            assert_eq!(b["regather"], false, "문구만 바뀜 — 채우기만");
             Some(Ok::<_, String>((a, b)))
         })
         .unwrap();

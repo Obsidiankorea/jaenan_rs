@@ -307,7 +307,16 @@ pub fn situation(kind: Kind, tm: &str) -> Result<(PathBuf, Vec<String>), String>
         "[이 PC] {name} — 자료 받는 곳: {}",
         crate::kma::mode().label()
     )];
-    let g = gather(kind, &tm12, &p, pre_key, &mut log);
+    let g = gather(
+        kind,
+        &tm12,
+        &p,
+        pre_key,
+        &mut log,
+        &mut crate::kma::JobFetch::default(),
+        &mut crate::daily::Live,
+        None,
+    );
     let out_dir = home::out_dir();
     std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
     let out = crate::api::unique(
@@ -343,20 +352,26 @@ pub struct Gathered {
     pub tail: Vec<String>,
 }
 
-/// 자료 받기 — 보고서 [만들기]와 실시간 미리보기가 같이 쓴다
+/// 자료 받기 — 보고서 [만들기]와 실시간 미리보기가 같이 쓴다. 기상 옵션(스방 · 다우지점 · 강수 기간 · 특보)은 모두 `p` 에서.
+/// `f` · `bang` 은 받은 것을 기억한다 — 미리보기는 같은 것을 넘겨, 기상 옵션을 바꿔도 이미 받은 주소 · 기간은 다시 묻지 않는다.
+/// `maps` 가 있으면 날씨누리 특보 지도를 다시 받지 않는다
+#[allow(clippy::too_many_arguments)]
 pub fn gather(
     kind: Kind,
     tm12: &str,
     p: &serde_json::Map<String, serde_json::Value>,
     pre_key: &str,
     log: &mut Vec<String>,
+    f: &mut crate::kma::JobFetch,
+    bang: &mut dyn crate::daily::Source,
+    maps: Option<Vec<Option<Vec<u8>>>>,
 ) -> Gathered {
     let root = home::root();
-    let mut f = crate::kma::JobFetch::default();
-    let mut ko = crate::kma::opts();
+    let calls0 = f.calls;
+    let mut ko = crate::kma::opts_from(p);
     ko.alerts.pre = p.get(pre_key).and_then(|v| v.as_bool()).unwrap_or(false); // 보고서 옵션 '예비특보 포함'
     // 일일상황보고 — 강수량 · [다우지점] 출처(스방 선택). 스방은 기상청보다 먼저 받는다(그래야 강수량을 기상청에 물을지 안다)
-    let daily = (kind == Kind::Daily).then(|| daily_plan(&ko.precip_start, tm12, log));
+    let daily = (kind == Kind::Daily).then(|| daily_plan(p, &ko.precip_start, tm12, log, bang));
     if let Some((_, plan)) = &daily {
         ko.rain = plan.rain.clone();
     }
@@ -364,7 +379,7 @@ pub fn gather(
         tm: tm12.to_string(),
         now: crate::sample::now(),
         kind,
-        fetch: &mut f,
+        fetch: f,
     };
     let t0 = std::time::Instant::now();
     let full = jaenan_core::full(&mut ctx, &ko);
@@ -387,12 +402,14 @@ pub fn gather(
     };
     drop(ctx);
     let t_data = t0.elapsed().as_secs();
-    let maps = if kind == Kind::Weather {
-        let (m, line) = nuri_maps();
-        log.push(format!("[자료 받는 곳] {line}"));
-        m
-    } else {
-        vec![]
+    let maps = match maps {
+        Some(m) => m,
+        None if kind == Kind::Weather => {
+            let (m, line) = nuri_maps();
+            log.push(format!("[자료 받는 곳] {line}"));
+            m
+        }
+        None => vec![],
     };
     log.push(format!(
         "[날씨누리] 특보 지도 {}/{}장",
@@ -401,7 +418,7 @@ pub fn gather(
     ));
     let mut tail = vec![format!(
         "[기상청] 자료 {t_data}초 · 부른 주소 {}개",
-        f.calls
+        f.calls - calls0
     )];
     for x in f.summary() {
         tail.push(format!("⚠️ 기상청 못 받음 — {x}"));
@@ -458,19 +475,21 @@ pub fn fill(
 /// 일일상황보고 스방 선택 → 출처(`crate::daily::plan`). 실행용 설정(`panels::run_prefs` — 스방에 못 닿으면 기상청 쪽으로 가린 값)을 쓴다.
 /// 가려서 못 쓴 선택 · 샘플 재생(녹화에 스방이 없다)은 그렇다고 적는다 — 켜 둔 '강우/강풍 보고서 기준'을 말없이 기상청으로 바꾸지 않게
 fn daily_plan(
+    p: &serde_json::Map<String, serde_json::Value>,
     start: &Option<String>,
     tm12: &str,
     log: &mut Vec<String>,
+    bang: &mut dyn crate::daily::Source,
 ) -> (crate::daily::Opts, crate::daily::Plan) {
     let mut o;
     if crate::sample::active() {
-        o = crate::daily::Opts::from_prefs(&crate::panels::prefs()); // 스방에 닿나 묻지도 않는다
+        o = crate::daily::Opts::from_prefs(p); // 스방에 닿나 묻지도 않는다
         if o.uses_bangjae() {
             log.push("[샘플] 녹화에는 스방 자료가 없어 스방 선택(강우/강풍 보고서 기준 · 평균강수량 · 다우지점 스방)은 이번에 쓰지 않는다 — 기상청 AWS".into());
         }
         o = o.kma_only();
     } else {
-        let (rp, masked) = crate::panels::run_prefs();
+        let (rp, masked) = crate::panels::run_prefs_from(p.clone());
         o = crate::daily::Opts::from_prefs(&rp);
         let names: Vec<&str> = masked
             .iter()
@@ -496,7 +515,7 @@ fn daily_plan(
             ));
         }
     }
-    let plan = crate::daily::plan(&o, tm12, start.as_deref(), &mut crate::daily::Live);
+    let plan = crate::daily::plan(&o, tm12, start.as_deref(), bang);
     (o, plan)
 }
 
