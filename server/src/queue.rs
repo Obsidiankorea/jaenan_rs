@@ -213,7 +213,16 @@ impl Queue {
     ) -> Result<Value, RunError> {
         self.busy.fetch_add(1, Ordering::SeqCst);
         let _b = Busy(&self.busy);
-        let key = cache_key(job, &args);
+        // 일일상황보고는 캐시 없이 늘 새로(손으로 바꾼 원자료 · 옵션 · 서식이 인자에 다 드러나지 않는다 — 사용자 2026-12-13)
+        let key = if job == "daily" {
+            format!(
+                "{}#{}",
+                cache_key(job, &args),
+                chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+            )
+        } else {
+            cache_key(job, &args)
+        };
         if let Some(v) = self.cached(&key) {
             return Ok(with_cached(v, true));
         }
@@ -397,6 +406,7 @@ impl Queue {
             names.len()
         );
         if !names.is_empty()
+            && job != "daily"
             && let Ok(mut c) = self.cache.lock()
         {
             let sec = self.conf.cache_sec;

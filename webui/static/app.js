@@ -863,10 +863,13 @@ window.dailyPick = () => dailyDlg(true);
 /* 실행 · 진행 */
 async function make(k, task, opts) {
   const r = S.all.find(x => x.key === k);
-  if (k === "daily" && !task && window.__TAURI__ && !opts?._sample && !(await dailyDlg(false))) return;   // 1쪽 소방 · 2쪽 행안부 — 그날 처음 한 번만 묻는다
-  if (k === "daily" && !task && !window.__TAURI__ && !opts?._sample && !(await dailyDlg(false, true))) {   // 웹 — 그날 안 골랐으면 올라왔나 확인부터
-    const w = await dailyWait(); if (!w) return;
-    if (w === "pick" && !(await dailyDlg(true))) return;
+  // 일일상황보고 — 손으로 바꿀 게 많아 [만들기]마다 고르기 창(앞서 고른 것을 채워서). 사용자 2026-12-13
+  if (k === "daily" && !task && window.__TAURI__ && !opts?._sample && !(await dailyDlg(true))) return;
+  if (k === "daily" && !task && !window.__TAURI__ && !opts?._sample) {
+    if (!(await dailyDlg(false, true))) {   // 웹 — 그날 안 골랐으면 올라왔나 확인부터
+      const w = await dailyWait(); if (!w) return;
+      if (w === "pick" && !(await dailyDlg(true))) return;
+    } else if (!(await dailyDlg(true))) return;
   }
   if (r?.gui && window.PANELS?.["opt_" + k]) { openDr(k); return; }   // 판이 있는 창 기능은 서랍(실행 단추는 판 안)
   if (r?.gui) { openDr(k); return; }
