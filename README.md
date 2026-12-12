@@ -50,7 +50,8 @@ cargo build --release --locked -p jaenan-app            # PC 앱(윈도에서 �
 ## 문서
 
 - [docs/DEPLOY.md](docs/DEPLOY.md) — 언레이드 배포 · 갈아타기
-- [docs/WINDOWS.md](docs/WINDOWS.md) — PC 앱 빌드 · 설치 묶음
+- [docs/WINDOWS.md](docs/WINDOWS.md) — PC 앱 빌드 · 설치 묶음 · 테스트판
+- [docs/일일상황보고.md](docs/일일상황보고.md) — 1쪽 소방 · 2쪽 행안부 · 원자료 자동 받기 · 견본 서랍 · 실시간 미리보기
 - [docs/서버 Rust 이관.md](docs/서버%20Rust%20이관.md) — 서버 경로 · 작업 · 짜임 · 받는 곳 고르기 · 동시에 만들기
 - [docs/Rust 리빌드 계획.md](docs/Rust%20리빌드%20계획.md) · [docs/Rust 판 검증.md](docs/Rust%20판%20검증.md) · [docs/Rust 판 행망 시험 결과.md](docs/Rust%20판%20행망%20시험%20결과.md) — PC 앱
 - [docs/로고와 서식 칸.md](docs/로고와%20서식%20칸.md) · [docs/상황판단회의 서식.md](docs/상황판단회의%20서식.md) — 서식
