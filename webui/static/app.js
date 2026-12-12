@@ -821,12 +821,14 @@ function noticeBox(title, text) {
   let ov = document.querySelector(".notice-ov");
   if (!ov) {
     ov = document.createElement("div"); ov.className = "crop-ov notice-ov";
-    ov.innerHTML = `<div class="crop-box" role="alertdialog" aria-label="알림" style="max-width:560px"><b>알림</b><ul class="notice-l"></ul><div class="row"><span style="flex:1"></span><button class="btn pri" data-n="ok">확인</button></div></div>`;
-    ov.addEventListener("click", e => { if (e.target.closest('[data-n="ok"]')) ov.remove(); });
+    // 줄이 많아도 [확인]이 화면 밖으로 밀리지 않게 — 목록만 스크롤, 위 ✕ · Esc · 바깥 눌러도 닫힘
+    ov.innerHTML = `<div class="crop-box notice-box" role="alertdialog" aria-label="알림" style="max-width:560px"><div class="row" style="align-items:center"><b style="flex:1">알림</b><button class="ic" data-n="ok" aria-label="닫기" title="닫기 (Esc)">✕</button></div><ul class="notice-l"></ul><div class="row"><span style="flex:1"></span><button class="btn pri" data-n="ok">확인</button></div></div>`;
+    ov.addEventListener("click", e => { if (e.target === ov || e.target.closest('[data-n="ok"]')) ov.remove(); });
+    ov.addEventListener("keydown", e => { if (e.key === "Escape") ov.remove(); });
     document.body.append(ov);
   }
   const li = document.createElement("li"); li.innerHTML = `<b>${esc(title || "")}</b> ${esc(text)}`;
-  ov.querySelector(".notice-l").append(li); ov.querySelector('[data-n="ok"]').focus();
+  ov.querySelector(".notice-l").append(li); ov.querySelector('.btn[data-n="ok"]').focus();
 }
 /* 공지사항 — static/notices.json(새 판마다 같이 실린다). 게시판 창: 목록(최신 위) · 누르면 펼침.
    켤 때 안 읽은 공지가 있으면 그 창을 띄운다(본 것은 이 PC 에 기억 — localStorage notice-seen) */
