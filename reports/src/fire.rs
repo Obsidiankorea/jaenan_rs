@@ -177,9 +177,25 @@ fn split_people(rest: &str) -> (String, String) {
 /// 1쪽 표에 옮기지 않는 항목(사용자 2026-12-12) — 자살 · 시건개방 · 임산부. 괄호 이름이나 『』 안에 있으면 뺀다(건수는 그대로)
 pub fn skip(label: &str, what: &str) -> bool {
     const NO: [&str; 5] = ["자살", "시건개방", "시건", "임산부", "임부"];
+    const WHAT: [&str; 6] = ["자살", "자해", "번개탄", "투신", "시건개방", "임산부"];
     let l: String = label.chars().filter(|c| !c.is_whitespace()).collect();
     let w: String = what.chars().filter(|c| !c.is_whitespace()).collect();
-    NO.iter().any(|k| l.contains(k)) || w.contains("자살") || w.contains("시건개방")
+    NO.iter().any(|k| l.contains(k)) || WHAT.iter().any(|k| w.contains(k))
+}
+
+/// 자동 고르기에서만 빼는 것 — 도 보고서 28일에 한 번도 실리지 않은 괄호 이름(자택 등의 심정지 · 질병이송 · 화상 · 교상 ·
+/// 실종자 · 기타사고)과 『신변확인』. 손으로는 고를 수 있다. 교통 · 추락 사고로 생긴 심정지는 괄호 이름이 그 사고라 남는다
+pub fn never_auto(it: &Item) -> bool {
+    const NAME: [&str; 6] = [
+        "심정지",
+        "질병이송",
+        "화상사고",
+        "교상사고",
+        "실종자",
+        "기타사고",
+    ];
+    let l: String = it.label.chars().filter(|c| !c.is_whitespace()).collect();
+    skip(&it.label, &it.what) || NAME.contains(&l.as_str()) || it.what.contains("신변")
 }
 
 /// 본문 줄(표 · 글상자 안까지) → 기간 · 갈래 건수 · 항목. 「국내 주요재난」부터는 읽지 않는다(경남 밖)
@@ -408,34 +424,169 @@ impl Item {
 
 /// 고른 항목 → 표 줄들. 같은 구분은 붙여 두고(칸 합치기), 화재 묶음은 맨 뒤(서식 견본 · 우리 보고서 차례)
 pub fn rows(items: &[Item]) -> Vec<Row> {
+    arrange(items.iter().map(Item::row).collect())
+}
+
+/// 표 줄 차례 맞추기 — 같은 구분은 붙여 두고 화재 묶음은 맨 뒤(글을 바꾼 줄 — 서버 AI 다듬기 — 에도 쓴다)
+pub fn arrange(all: Vec<Row>) -> Vec<Row> {
     let mut rs: Vec<Row> = vec![];
-    let (fires, others): (Vec<&Item>, Vec<&Item>) = items.iter().partition(|i| i.sec == "화재");
-    for it in others {
-        let r = it.row();
+    let (fires, others): (Vec<Row>, Vec<Row>) = all.into_iter().partition(|r| r.kind == "화   재");
+    for r in others {
         match rs.iter().rposition(|x| x.kind == r.kind) {
             Some(i) => rs.insert(i + 1, r),
             None => rs.push(r),
         }
     }
-    rs.extend(fires.iter().map(|i| i.row()));
+    rs.extend(fires);
     rs
 }
 
-/// 처음 고르기(저장된 고르기가 없을 때) — 화재 모두, 그다음 구조 · 구급을 차례로 5개까지
+/// 인명 등급 — 사망 · 심정지 · 사상 3, 중상 2, 경상 · 부상 1, 그 밖 0
+pub fn harm(it: &Item) -> u8 {
+    let p = &it.people;
+    if ["사망", "심정지", "사상"].iter().any(|k| p.contains(k)) {
+        3
+    } else if p.contains("중상") {
+        2
+    } else if p.contains("경상") || p.contains("부상") {
+        1
+    } else {
+        0
+    }
+}
+
+/// 다친 사람 수 — '경상 2명' · '사망 1명, 부상 2명' 의 명 앞 숫자를 더한다(없으면 0)
+pub fn heads(it: &Item) -> u32 {
+    static N: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\d+)\s*명").unwrap());
+    N.captures_iter(&it.people)
+        .filter_map(|c| c[1].parse::<u32>().ok())
+        .sum()
+}
+
+/// 재산피해(천원) — '21,375천원' → 21375. '조사 중' · '진행 중' 은 큰 화재로 보아 30,000
+pub fn money_k(it: &Item) -> f64 {
+    if it.money.contains("조사") || it.money.contains("진행") {
+        return 30_000.0;
+    }
+    let d: String = it.money.chars().filter(char::is_ascii_digit).collect();
+    d.parse().unwrap_or(0.0)
+}
+
+/// 소방 인명 칸이 비었나('-' · '확인' · 빈칸) — 소방이 아직 못 채운 큰 사고일 때가 많다
+fn people_blank(it: &Item) -> bool {
+    let p = it.people.trim();
+    p.is_empty() || p == "-" || p == "확인"
+}
+
+/// 고르기 점수 — 도 보고서 28일(11.13.~12.12.)에 맞춘 규칙(work/corpus/analysis/rules.md 5절).
+/// 화재: 10 + log10(재산 천원) + 2·인명 등급. 그 밖: 이름값 + 중상 이상 2 + 여럿 다침(최대 3) + 인명 칸 빔 2 + 구조 갈래 1
+pub fn score(it: &Item) -> f64 {
+    let c = f64::from(harm(it));
+    if it.sec == "화재" {
+        return 10.0 + money_k(it).max(10.0).log10() + 2.0 * c;
+    }
+    let l = &it.label;
+    let name = if l.contains("수난") || l.contains("선박") {
+        4.0
+    } else if l.contains("교통") || l.contains("농기계") {
+        3.0
+    } else if l.contains("산악") {
+        2.5
+    } else if l.contains("추락") {
+        2.0
+    } else if l.contains("낙상") {
+        1.5
+    } else {
+        1.0
+    };
+    let n = heads(it);
+    name + if harm(it) >= 2 { 2.0 } else { 0.0 }
+        + if n >= 2 {
+            f64::from((n - 1).min(3))
+        } else {
+            0.0
+        }
+        + if people_blank(it) { 2.0 } else { 0.0 }
+        + if it.sec == "구조" { 1.0 } else { 0.0 }
+}
+
+/// 처음 고르기(저장된 고르기가 없을 때) — [`score_pick`] 에 손으로 넣는 줄 없이
 pub fn default_pick(items: &[Item]) -> Vec<Item> {
-    let mut v: Vec<Item> = items
+    score_pick(items, 0)
+}
+
+/// 점수 고르기 — 늘 4줄(손으로 넣는 창원 줄 `manual` 만큼 덜). 사람이 고른 것과 견주어 맞힌 비율 0.75~0.80(지난 규칙 0.64).
+/// - 화재: 점수 위 2건은 늘, 셋째는 재산 5,000천원 이상이거나 인명피해가 있을 때. 많아야 3건
+/// - 그 밖: 하나씩 점수 높은 것(이미 고른 같은 이름은 -2), 적어도 1줄
+/// - 다섯째 줄: 화재 3건을 넣고도 그 밖 둘째 점수가 5 이상일 때만
+///
+/// 돌려주는 차례: 그 밖(사망 · 심정지 줄 먼저, 나머지는 문서 차례) → 화재(사망 난 것 먼저, 나머지 문서 차례). [`rows`] 가 같은 구분을 붙인다
+pub fn score_pick(items: &[Item], manual: usize) -> Vec<Item> {
+    let idx: Vec<(usize, &Item)> = items
         .iter()
-        .filter(|i| i.sec == "화재")
-        .take(5)
-        .cloned()
+        .enumerate()
+        .filter(|(_, i)| !never_auto(i))
         .collect();
-    for i in items.iter().filter(|i| i.sec != "화재") {
-        if v.len() >= 5 {
+    let by_score = |v: &mut Vec<(usize, &Item)>| {
+        v.sort_by(|a, b| {
+            score(b.1)
+                .partial_cmp(&score(a.1))
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then(a.0.cmp(&b.0))
+        })
+    };
+    let mut fires: Vec<(usize, &Item)> = idx
+        .iter()
+        .copied()
+        .filter(|(_, i)| i.sec == "화재")
+        .collect();
+    by_score(&mut fires);
+    let mut fp: Vec<(usize, &Item)> = vec![];
+    for (k, f) in fires.iter().enumerate() {
+        if k >= 3 {
             break;
         }
-        v.push(i.clone());
+        if k < 2 || money_k(f.1) >= 5_000.0 || harm(f.1) > 0 {
+            fp.push(*f);
+        }
     }
-    v
+    let mut rest: Vec<(usize, &Item)> = idx
+        .iter()
+        .copied()
+        .filter(|(_, i)| i.sec != "화재")
+        .collect();
+    let mut want = 4usize.saturating_sub(fp.len() + manual).max(1);
+    let mut op: Vec<(usize, &Item)> = vec![];
+    loop {
+        if rest.is_empty() {
+            break;
+        }
+        let adj = |i: &Item, op: &[(usize, &Item)]| {
+            score(i) - 2.0 * op.iter().filter(|o| o.1.label == i.label).count() as f64
+        };
+        let (bi, _) = rest
+            .iter()
+            .enumerate()
+            .max_by(|a, b| {
+                adj(a.1.1, &op)
+                    .partial_cmp(&adj(b.1.1, &op))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then(b.1.0.cmp(&a.1.0))
+            })
+            .expect("비어 있지 않음");
+        if op.len() >= want {
+            // 다섯째 줄 — 화재 3건 + 그 밖 둘째가 무거울 때만
+            if fp.len() == 3 && op.len() == 1 && manual == 0 && adj(rest[bi].1, &op) >= 5.0 {
+                want += 1;
+            } else {
+                break;
+            }
+        }
+        op.push(rest.remove(bi));
+    }
+    op.sort_by_key(|(i, it)| (harm(it) < 3, *i));
+    fp.sort_by_key(|(i, it)| (!it.people.contains("사망"), *i));
+    op.into_iter().chain(fp).map(|(_, i)| i.clone()).collect()
 }
 
 /// 1쪽에 넣을 것 — 상황처리 합계 줄과 고른 사건 · 사고 줄
@@ -646,6 +797,62 @@ mod tests {
             split_people("경상 1명(여/60대)"),
             ("경상 1명".into(), "(여/60대)".into())
         );
+    }
+
+    fn it(sec: &str, label: &str, people: &str, money: &str) -> Item {
+        Item {
+            id: format!("{sec}{label}{people}{money}"),
+            sec: sec.into(),
+            label: label.into(),
+            people: people.into(),
+            money: money.into(),
+            what: "무엇".into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn 점수_고르기는_화재_둘과_그밖_둘() {
+        let v = vec![
+            it("화재", "차량", "-", "300천원"),
+            it("구급", "안전사고", "경상 1명", "-"),
+            it("화재", "공장", "-", "73,000천원"),
+            it("구조", "교통사고", "경상 2명", "-"),
+            it("화재", "주택", "-", "1,000천원"),
+            it("구급", "교통사고", "경상 1명", "-"),
+            it("구급", "심정지", "심정지 1명", "-"),
+            it("구조", "추락사고", "심정지 1명", "-"),
+        ];
+        let p = score_pick(&v, 0);
+        let k: Vec<(&str, &str)> = p
+            .iter()
+            .map(|i| (i.sec.as_str(), i.label.as_str()))
+            .collect();
+        assert_eq!(
+            k,
+            vec![
+                ("구조", "추락사고"),
+                ("구조", "교통사고"),
+                ("화재", "공장"),
+                ("화재", "주택")
+            ],
+            "심정지 괄호 이름은 빠지고, 추락 심정지는 맨 앞, 셋째 화재(1,000천원 · 인명 없음)는 안 넣음"
+        );
+        assert_eq!(
+            score_pick(&v, 1).len(),
+            3,
+            "창원 줄 하나를 손으로 넣으면 하나 덜"
+        );
+        let w = |l: &str, w: &str| Item {
+            label: l.into(),
+            what: w.into(),
+            ..Default::default()
+        };
+        assert!(
+            never_auto(&w("심정지", "자택 내 쓰러짐"))
+                && !never_auto(&w("교통사고", "승용차 단독"))
+        );
+        assert!(never_auto(&w("교통사고", "사고의심자 신변확인")) && skip("화재", "번개탄"));
     }
 
     #[test]

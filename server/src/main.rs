@@ -8,6 +8,7 @@ mod autodaily;
 mod botcmd;
 mod conf;
 mod crypto;
+mod daily_ai;
 mod fetch;
 mod jobs;
 mod keys;

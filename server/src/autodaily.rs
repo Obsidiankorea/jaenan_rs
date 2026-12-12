@@ -181,6 +181,43 @@ pub async fn build(app: &Arc<App>, day: NaiveDate) -> Result<String, String> {
             None => miss.push(src.name()),
         }
     }
+    // AI 고르기 · 다듬기(열쇠가 있을 때) — 실패하면 점수 고르기로 만든다
+    let mut ai_note: Vec<String> = vec![];
+    if let (true, Some(fp)) = (crate::daily_ai::on(), cached(conf, Src::Fire, day)) {
+        match jaenan_reports::fire::read(&fp) {
+            Ok(m) => match crate::daily_ai::pick(app, day, &m.items, 0).await {
+                Ok((picks, usage)) if !picks.is_empty() => {
+                    tracing::info!("[아침 자동] AI 고르기 {}줄 · {usage}", picks.len());
+                    a.insert(
+                        "p1_ai".into(),
+                        Value::Array(
+                            picks
+                                .iter()
+                                .map(|p| json!({"key": p.key, "body": p.body}))
+                                .collect(),
+                        ),
+                    );
+                    for p in &picks {
+                        let it = m.items.iter().find(|i| i.id == p.key);
+                        let head = it
+                            .map(|i| format!("{} {}", i.time, i.place))
+                            .unwrap_or_default();
+                        let mut l = format!("🤖 {head} — {}", p.reason);
+                        if !p.flags.is_empty() {
+                            l.push_str(&format!(" [{}]", p.flags.join(", ")));
+                        }
+                        if let Some(f) = &p.fixed {
+                            l.push_str(&format!(" (AI 글 버림: {f})"));
+                        }
+                        ai_note.push(l);
+                    }
+                }
+                Ok(_) => {}
+                Err(e) => ai_note.push(format!("⚠️ AI 고르기 실패 — 점수 고르기로 만듦: {e}")),
+            },
+            Err(e) => ai_note.push(format!("⚠️ 소방 파일을 읽지 못함: {e}")),
+        }
+    }
     let r = app
         .queue
         .make("daily", a)
@@ -211,6 +248,9 @@ pub async fn build(app: &Arc<App>, day: NaiveDate) -> Result<String, String> {
         .filter(|l| l.starts_with("[소방]") || l.starts_with("[행안부]"))
     {
         cap.push_str(&format!("\n· {l}"));
+    }
+    for l in &ai_note {
+        cap.push_str(&format!("\n{l}"));
     }
     if !miss.is_empty() {
         cap.push_str(&format!(
@@ -338,8 +378,14 @@ mod real {
         std::fs::copy(std::env::var("FIRE_FILE").unwrap(), &f).unwrap();
         std::fs::copy(std::env::var("MOIS_FILE").unwrap(), &m).unwrap();
         let mut o = crate::jobs::Outcome::default();
-        let p1 = crate::jobs::daily_page1(f.to_str().unwrap(), &mut o).unwrap();
-        let p2 = crate::jobs::daily_page2(m.to_str().unwrap(), "202612110700", &Default::default(), &mut o).unwrap();
+        let p1 = crate::jobs::daily_page1(f.to_str().unwrap(), None, &mut o).unwrap();
+        let p2 = crate::jobs::daily_page2(
+            m.to_str().unwrap(),
+            "202612110700",
+            &Default::default(),
+            &mut o,
+        )
+        .unwrap();
         println!("{:#?}", o.log);
         assert!(!p1.rows.is_empty() && !p2.blocks.is_empty());
     }

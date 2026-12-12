@@ -460,7 +460,7 @@ pub fn read_answer(
 
 // ── 부르기 ──────────────────────────────────────────────────────────
 
-fn api_key(app: &App) -> String {
+pub(crate) fn api_key(app: &App) -> String {
     app.keys.get("ANTHROPIC_API_KEY")
 }
 
@@ -515,6 +515,26 @@ pub fn read_sse(raw: &str) -> (String, String, Value) {
 }
 
 async fn call(app: &App, system: &str, user: &str) -> Result<(String, Value), String> {
+    call_with(
+        app,
+        json!(system),
+        user,
+        json!({"effort": "medium"}),
+        &model(),
+        32000,
+    )
+    .await
+}
+
+/// Messages API 한 번 — `system` 은 글이나 블록 배열(cache_control 붙여 캐시), `output_config` 에 effort · format(JSON 스키마)
+pub(crate) async fn call_with(
+    app: &App,
+    system: Value,
+    user: &str,
+    output_config: Value,
+    model: &str,
+    max_tokens: u32,
+) -> Result<(String, Value), String> {
     let k = api_key(app);
     if k.is_empty() {
         let cmd = std::env::var("WIKI_AI_CMD").unwrap_or_default();
@@ -532,7 +552,11 @@ async fn call(app: &App, system: &str, user: &str) -> Result<(String, Value), St
             .map_err(|e| format!("AI 명령을 못 켬: {}", e.kind()))?;
         if let Some(mut si) = ch.stdin.take() {
             use tokio::io::AsyncWriteExt;
-            let _ = si.write_all(format!("{system}\n\n{user}").as_bytes()).await;
+            let sys = system
+                .as_str()
+                .map(String::from)
+                .unwrap_or_else(|| system[0]["text"].as_str().unwrap_or("").to_string());
+            let _ = si.write_all(format!("{sys}\n\n{user}").as_bytes()).await;
         }
         let o = tokio::time::timeout(Duration::from_secs(600), ch.wait_with_output())
             .await
@@ -558,8 +582,8 @@ async fn call(app: &App, system: &str, user: &str) -> Result<(String, Value), St
         ));
     }
     let body = json!({
-        "model": model(), "max_tokens": 32000, "stream": true, "system": system,
-        "output_config": {"effort": "medium"}, "fallbacks": "default",
+        "model": model, "max_tokens": max_tokens, "stream": true, "system": system,
+        "output_config": output_config, "fallbacks": "default",
         "messages": [{"role": "user", "content": user}],
     });
     let mut r = app

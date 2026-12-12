@@ -559,8 +559,13 @@ fn daily_src_ok(p: &str) -> bool {
             .any(|c| matches!(c, std::path::Component::ParentDir))
 }
 
-/// 1쪽 — 소방 파일 → 상황처리현황 · 사건 · 사고(처음 고르기 = 화재부터 5개, 자살 · 시건개방 · 임산부 뺌)
-pub(crate) fn daily_page1(path: &str, o: &mut Outcome) -> Option<jaenan_reports::fire::Page1> {
+/// 1쪽 — 소방 파일 → 상황처리현황 · 사건 · 사고. `ai`(아침 자동의 AI 고르기 — [{key, body}])가 있으면 그 줄 · 글,
+/// 없으면 점수 고르기(자살 · 시건개방 · 임산부 · 자택 심정지 등 뺌)
+pub(crate) fn daily_page1(
+    path: &str,
+    ai: Option<&Value>,
+    o: &mut Outcome,
+) -> Option<jaenan_reports::fire::Page1> {
     use jaenan_reports::fire;
     if !daily_src_ok(path) {
         o.log
@@ -570,8 +575,41 @@ pub(crate) fn daily_page1(path: &str, o: &mut Outcome) -> Option<jaenan_reports:
     let name = crate::autodaily::orig_name(std::path::Path::new(path));
     match fire::read(std::path::Path::new(path)) {
         Ok(m) => {
-            let items = fire::default_pick(&m.items);
-            let rows = fire::rows(&items);
+            let picks: Vec<crate::daily_ai::Pick> = ai
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| {
+                            Some(crate::daily_ai::Pick {
+                                key: x["key"].as_str()?.to_string(),
+                                body: x["body"]
+                                    .as_array()
+                                    .map(|b| {
+                                        b.iter()
+                                            .filter_map(|s| s.as_str().map(String::from))
+                                            .collect()
+                                    })
+                                    .unwrap_or_default(),
+                                reason: String::new(),
+                                flags: vec![],
+                                fixed: None,
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let ai_rows = crate::daily_ai::rows(&m.items, &picks);
+            let rows = if !picks.is_empty() && ai_rows.len() == picks.len() {
+                o.log.push("[소방] AI 가 고르고 다듬은 줄을 넣음".into());
+                ai_rows
+            } else {
+                if !picks.is_empty() {
+                    o.log.push(
+                        "📢 [소방] AI 고른 줄을 문서에서 다 찾지 못해 점수 고르기로 넣음".into(),
+                    );
+                }
+                fire::rows(&fire::default_pick(&m.items))
+            };
             o.log.push(format!(
                 "[소방] {name} — 상황처리 {}건 · 사건 · 사고 {}건 넣음{}",
                 m.total(),
@@ -782,7 +820,7 @@ fn situation(
         page1: (kind == Kind::Daily)
             .then(|| a.get("fire_file").and_then(Value::as_str))
             .flatten()
-            .and_then(|p| daily_page1(p, o)),
+            .and_then(|p| daily_page1(p, a.get("p1_ai"), o)),
     };
     let name = kind.name();
     let out = env.work.join(format!("{name}_{tm}.hwpx"));

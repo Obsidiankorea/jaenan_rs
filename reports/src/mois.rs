@@ -246,7 +246,7 @@ pub struct Page2 {
     pub accidents: Vec<Block>,
 }
 
-/// NDMS 도 주관 정기 훈련 — 요일마다 3개 시군(우리 보고서 11.30.~12.11. 차례). 주말은 없다
+/// NDMS 도 주관 정기 훈련 — 요일마다 3개 시군(우리 보고서 11.13.~12.12. 차례, 30일 가운데 28일 맞음). 일요일은 없다(월요일 보고에 줄 없음)
 pub fn ndms_sigun(d: NaiveDate) -> &'static str {
     match d.weekday().num_days_from_monday() {
         0 => "창원, 진주, 통영",
@@ -254,6 +254,7 @@ pub fn ndms_sigun(d: NaiveDate) -> &'static str {
         2 => "거제, 양산, 의령",
         3 => "함안, 창녕, 고성",
         4 => "남해, 하동, 산청",
+        5 => "함양, 거창, 합천",
         _ => "",
     }
 }

@@ -1,0 +1,460 @@
+//! 일일상황보고 1쪽 — AI 고르기 · 내용 칸 다듬기(사용자 2026-12-12 "api로 문구수정하고 우선순위 정하는것도 하자").
+//!
+//! 도 보고서 · 소방 문서 28일치를 견주어 만든 설계(work/corpus/analysis — rules.md · style.md · prompt_fire.md)를 따른다.
+//! - AI 는 **고르기 · 내용 칸 글 · 까닭 · 알림**만 낸다. 날짜 · 시각 · 곳 · 완진 · 인명 · 재산은 코드가 소방 원문 값으로 채운다
+//!   — 숫자가 AI 를 거치지 않는다.
+//! - 코드가 점수([`fire::score`])를 붙여 주고, 뺄 것([`fire::never_auto`])은 미리 뺀다. 금칙어는 나온 글에서 다시 본다.
+//! - 검사에 떨어진 줄은 규칙 글(`Item::row()`)로, 전체가 떨어지면 점수 고르기로 — AI 없이도 보고서는 나온다.
+//! - 열쇠는 위키 AI 와 같은 `ANTHROPIC_API_KEY`. 모델 `DAILY_AI_MODEL`(기본 claude-opus-5-5). 끄기 `DAILY_AI=0`.
+use jaenan_reports::fire::{self, Item, Row};
+use serde_json::{Value, json};
+
+use crate::App;
+
+const PROMPT: &str = include_str!("prompts/daily_fire.md");
+const FLAGS: [&str; 6] = [
+    "내용_빈칸",
+    "인명_확인",
+    "재산_조사중",
+    "진화중",
+    "실명_가림",
+    "원문_오타의심",
+];
+const BANNED: [&str; 11] = [
+    "자살",
+    "자해",
+    "번개탄",
+    "투신",
+    "목맴",
+    "음독",
+    "시건",
+    "신변확인",
+    "임산부",
+    "임부",
+    "심폐",
+];
+
+/// AI 가 고른 줄 하나(보고서에 넣을 글까지)
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pick {
+    /// 소방 항목 열쇠(`Item::id`)
+    pub key: String,
+    /// 내용 칸 줄들(공개본)
+    pub body: Vec<String>,
+    pub reason: String,
+    pub flags: Vec<String>,
+    /// 검사에 떨어져 규칙 글로 바꿨으면 그 까닭
+    pub fixed: Option<String>,
+}
+
+pub fn on() -> bool {
+    !std::env::var("DAILY_AI").is_ok_and(|v| v.trim() == "0")
+}
+
+fn model() -> String {
+    std::env::var("DAILY_AI_MODEL")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "claude-opus-5-5".into())
+}
+
+pub fn schema() -> Value {
+    json!({
+        "type": "object", "additionalProperties": false,
+        "required": ["rows", "rejected", "none"],
+        "properties": {
+            "rows": {"type": "array", "items": {
+                "type": "object", "additionalProperties": false,
+                "required": ["id", "kind", "body_public", "body_internal", "reason", "flags"],
+                "properties": {
+                    "id": {"type": "integer"},
+                    "kind": {"type": "string"},
+                    "body_public": {"type": "array", "items": {"type": "string"}},
+                    "body_internal": {"type": "array", "items": {"type": "string"}},
+                    "reason": {"type": "string"},
+                    "flags": {"type": "array", "items": {"type": "string", "enum": FLAGS}}
+                }
+            }},
+            "rejected": {"type": "array", "items": {
+                "type": "object", "additionalProperties": false,
+                "required": ["id", "reason"],
+                "properties": {"id": {"type": "integer"}, "reason": {"type": "string"}}
+            }},
+            "none": {"type": "boolean"}
+        }
+    })
+}
+
+/// AI 에 줄 항목들(뺄 것 뺀 뒤) — (보내는 차례 번호 → 항목)
+pub fn candidates(items: &[Item]) -> Vec<&Item> {
+    items.iter().filter(|i| !fire::never_auto(i)).collect()
+}
+
+/// 사용자 메시지(그날 입력 JSON)
+pub fn input(day: chrono::NaiveDate, cands: &[&Item], manual: usize) -> String {
+    let items: Vec<Value> = cands
+        .iter()
+        .enumerate()
+        .map(|(n, i)| {
+            json!({
+                "id": n, "sec": i.sec, "label": i.label,
+                "date": i.date.map(|d| d.to_string()), "time": i.time, "out": i.out,
+                "place": i.place, "what": i.what, "cause": i.cause, "detail": i.detail,
+                "people": i.people, "who": i.who, "money": i.money,
+                "score": (fire::score(i) * 10.0).round() / 10.0, "raw": i.raw,
+            })
+        })
+        .collect();
+    json!({
+        "report_date": day.to_string(),
+        "window": format!("{} 06:00 ~ {} 06:00", day.pred_opt().unwrap_or(day), day),
+        "target_rows": 4, "manual_rows": manual, "items": items,
+    })
+    .to_string()
+}
+
+/// 숫자 토막(쉼표 · 끝 점 뗌) — '\d[\d,.]*'
+fn nums(s: &str) -> Vec<String> {
+    let mut out = vec![];
+    let mut cur = String::new();
+    for c in s.chars() {
+        if c.is_ascii_digit() || (!cur.is_empty() && (c == ',' || c == '.')) {
+            cur.push(c);
+        } else if !cur.is_empty() {
+            out.push(std::mem::take(&mut cur));
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out.into_iter()
+        .map(|n| n.replace(',', "").trim_end_matches('.').to_string())
+        .collect()
+}
+
+/// 공개본이 내부용에서 이름만 ○ 로 가린 것인가 — ○ 묶음은 한 글자 이상 아무 글자나
+fn masked_of(public: &str, internal: &str) -> bool {
+    if public == internal {
+        return true;
+    }
+    // ○ 로 나눈 토막들이 차례대로, 처음 · 끝은 붙어서 나와야 한다
+    let parts: Vec<&str> = public.split(['○', '◯']).collect();
+    let (first, last) = (parts[0], parts[parts.len() - 1]);
+    let Some(mut rest) = internal.strip_prefix(first) else {
+        return false;
+    };
+    for mid in &parts[1..parts.len() - 1] {
+        if mid.is_empty() {
+            continue;
+        }
+        // 가린 자리는 적어도 한 글자
+        let skip1 = rest.chars().next().map(char::len_utf8).unwrap_or(0);
+        if skip1 == 0 {
+            return false;
+        }
+        match rest[skip1..].find(mid) {
+            Some(k) => rest = &rest[skip1 + k + mid.len()..],
+            None => return false,
+        }
+    }
+    rest.chars().count() > last.chars().count() && rest.ends_with(last)
+}
+
+/// 한 줄 검사 — 통과하면 None, 아니면 까닭
+fn check_row(it: &Item, public: &[String], internal: &[String]) -> Option<String> {
+    let all = format!("{}\n{}", public.join("\n"), internal.join("\n"));
+    if let Some(b) = BANNED.iter().find(|b| all.contains(*b)) {
+        return Some(format!("금칙어 '{b}'"));
+    }
+    let fire_ = it.sec == "화재";
+    let max = if fire_ { 2 } else { 1 };
+    if public.is_empty() || public.len() > max || internal.len() != public.len() {
+        return Some("줄 수가 맞지 않음".into());
+    }
+    if public.iter().any(|l| l.chars().count() > 60) {
+        return Some("한 줄이 너무 김".into());
+    }
+    let src: String = [
+        it.raw.join(" "),
+        it.what.clone(),
+        it.cause.clone(),
+        it.detail.clone(),
+    ]
+    .join(" ")
+    .replace(',', "");
+    if let Some(n) = nums(&internal.join(" "))
+        .into_iter()
+        .find(|n| !src.contains(n.as_str()))
+    {
+        return Some(format!("원문에 없는 숫자 '{n}'"));
+    }
+    if public.iter().zip(internal).any(|(p, i)| !masked_of(p, i)) {
+        return Some("공개본이 내부용과 다름(이름 가림 말고)".into());
+    }
+    None
+}
+
+fn clean(s: &str) -> String {
+    s.chars()
+        .filter(|c| !matches!(c, '「' | '」' | '『' | '』' | '*' | '※'))
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+fn strs(v: &Value) -> Vec<String> {
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(clean))
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// AI 답(JSON) → 고른 줄들. 틀린 답이면 Err(규칙 고르기로 떨어지게)
+pub fn parse_answer(text: &str, cands: &[&Item], manual: usize) -> Result<Vec<Pick>, String> {
+    let t = text.trim();
+    let t = t
+        .strip_prefix("```json")
+        .or_else(|| t.strip_prefix("```"))
+        .map(|x| x.trim_end_matches("```"))
+        .unwrap_or(t);
+    let v: Value =
+        serde_json::from_str(t.trim()).map_err(|_| "AI 답이 JSON 이 아님".to_string())?;
+    let rows = v["rows"].as_array().ok_or("AI 답에 rows 가 없음")?;
+    let want = 4usize.saturating_sub(manual).max(1).min(cands.len());
+    let mut seen = std::collections::HashSet::new();
+    let mut out = vec![];
+    for r in rows {
+        let Some(id) = r["id"].as_u64().map(|x| x as usize) else {
+            return Err("AI 답 id 가 숫자가 아님".into());
+        };
+        let Some(it) = cands.get(id) else {
+            return Err(format!("AI 가 없는 항목 {id} 을 골랐음"));
+        };
+        if !seen.insert(id) {
+            return Err(format!("AI 가 항목 {id} 을 두 번 골랐음"));
+        }
+        if fire::never_auto(it) {
+            continue; // 두 겹 — 뺄 것이 섞여 오면 버린다
+        }
+        let public = strs(&r["body_public"]);
+        let internal = strs(&r["body_internal"]);
+        let mut flags: Vec<String> = strs(&r["flags"])
+            .into_iter()
+            .filter(|f| {
+                FLAGS.contains(&f.as_str())
+                    && !["내용_빈칸", "진화중", "재산_조사중"].contains(&f.as_str())
+            })
+            .collect();
+        // 사실과 이어진 알림은 코드가 다시 센다
+        if it.what.trim().is_empty() {
+            flags.push("내용_빈칸".into());
+        }
+        if it.sec == "화재" && it.out.is_none() {
+            flags.push("진화중".into());
+        }
+        if it.sec == "화재" && (it.money.contains("조사") || it.money.trim().is_empty()) {
+            flags.push("재산_조사중".into());
+        }
+        let mut reason: String = clean(r["reason"].as_str().unwrap_or(""))
+            .chars()
+            .take(80)
+            .collect();
+        let src = it.raw.join(" ").replace(',', "");
+        if nums(&reason).iter().any(|n| !src.contains(n.as_str())) {
+            reason.clear();
+        }
+        let (body, fixed) = match check_row(it, &public, &internal) {
+            None => (public, None),
+            Some(why) => (vec![], Some(why)),
+        };
+        out.push(Pick {
+            key: it.id.clone(),
+            body,
+            reason,
+            flags,
+            fixed,
+        });
+    }
+    if out.is_empty() && !cands.is_empty() {
+        return Err("AI 가 한 줄도 고르지 않음".into());
+    }
+    // 줄 수 — 넘치면(다섯째 줄 하나는 봐줌) 뒤에서 자르고, 모자라면 점수 차례로 채운다
+    out.truncate(want + 1);
+    if out.len() < want {
+        let have: Vec<String> = out.iter().map(|p| p.key.clone()).collect();
+        let owned: Vec<Item> = cands.iter().map(|i| (*i).clone()).collect();
+        for it in fire::score_pick(&owned, manual) {
+            if out.len() >= want {
+                break;
+            }
+            if !have.contains(&it.id) {
+                out.push(Pick {
+                    key: it.id.clone(),
+                    body: vec![],
+                    reason: "AI 가 덜 골라 점수로 채움".into(),
+                    flags: vec![],
+                    fixed: None,
+                });
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// 고른 줄 → 표 줄(글은 AI 것, 나머지 칸은 원문 값). 고른 키가 문서에 없으면 건너뛴다
+pub fn rows(items: &[Item], picks: &[Pick]) -> Vec<Row> {
+    let rs: Vec<Row> = picks
+        .iter()
+        .filter_map(|p| {
+            let it = items.iter().find(|i| i.id == p.key)?;
+            let mut r = it.row();
+            if !p.body.is_empty() {
+                r.body = format!(" {}", p.body.join("\n "));
+            }
+            Some(r)
+        })
+        .collect();
+    fire::arrange(rs)
+}
+
+/// 한 번 — 소방 항목 → AI 고르기 · 다듬기. (고른 줄, 쓴 토큰)
+pub async fn pick(
+    app: &App,
+    day: chrono::NaiveDate,
+    items: &[Item],
+    manual: usize,
+) -> Result<(Vec<Pick>, Value), String> {
+    if crate::wiki_ai::api_key(app).is_empty() {
+        return Err("서버에 AI 열쇠(ANTHROPIC_API_KEY)가 없음".into());
+    }
+    let cands = candidates(items);
+    if cands.is_empty() {
+        return Ok((vec![], json!({})));
+    }
+    let system = json!([{"type": "text", "text": PROMPT, "cache_control": {"type": "ephemeral"}}]);
+    let (text, usage) = crate::wiki_ai::call_with(
+        app,
+        system,
+        &input(day, &cands, manual),
+        json!({"effort": "medium", "format": {"type": "json_schema", "schema": schema()}}),
+        &model(),
+        16000,
+    )
+    .await?;
+    let picks = parse_answer(&text, &cands, manual)?;
+    Ok((picks, usage))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn it(sec: &str, label: &str, what: &str, raw: &str) -> Item {
+        Item {
+            id: format!("{label}{what}"),
+            sec: sec.into(),
+            label: label.into(),
+            what: what.into(),
+            people: "경상 1명".into(),
+            money: if sec == "화재" {
+                "3,000천원".into()
+            } else {
+                "-".into()
+            },
+            out: Some("10:00".into()),
+            raw: vec![raw.into()],
+            ..Default::default()
+        }
+    }
+
+    fn items() -> Vec<Item> {
+        vec![
+            it(
+                "구조",
+                "교통사고",
+                "1톤 트럭 대 승용차 충돌",
+                "(교통사고) 함안군『1톤 트럭 대 승용차 충돌』",
+            ),
+            it(
+                "화재",
+                "차량",
+                "남해고속도로 함안1터널 전",
+                "(차량) 『남해고속도로 함안1터널 전』 K7(2010년식) 1대 전소",
+            ),
+            it(
+                "구급",
+                "심정지",
+                "자택 내 쓰러짐",
+                "(심정지) 『자택 내 쓰러짐』",
+            ),
+        ]
+    }
+
+    #[test]
+    fn 숫자는_원문에_있어야_하고_가림은_이름만() {
+        let v = items();
+        let c = candidates(&v);
+        assert_eq!(c.len(), 2, "자택 심정지는 미리 뺀다");
+        let ans = json!({"rows": [
+            {"id": 0, "kind": "교통사고", "body_public": ["2톤 트럭 대 승용차 충돌"], "body_internal": ["2톤 트럭 대 승용차 충돌"], "reason": "r", "flags": []},
+            {"id": 1, "kind": "화   재", "body_public": ["○○고속도로 ○○터널 전 차량화재", "K7(2010년식) 1대 전소"],
+             "body_internal": ["남해고속도로 함안1터널 전 차량화재", "K7(2010년식) 1대 전소"], "reason": "가장 큼", "flags": ["실명_가림"]}
+        ], "rejected": [], "none": false});
+        let p = parse_answer(&ans.to_string(), &c, 2).unwrap();
+        assert_eq!(p.len(), 2);
+        assert!(
+            p[0].body.is_empty() && p[0].fixed.as_deref().unwrap().contains("'2'"),
+            "지어낸 숫자 → 규칙 글"
+        );
+        assert_eq!(
+            p[1].body[0], "○○고속도로 ○○터널 전 차량화재",
+            "이름 가림은 통과"
+        );
+        let rs = rows(&v, &p);
+        assert_eq!(
+            rs.last().unwrap().body,
+            " ○○고속도로 ○○터널 전 차량화재\n K7(2010년식) 1대 전소"
+        );
+        assert_eq!(
+            rs[0].body, " 1톤 트럭 대 승용차 충돌",
+            "떨어진 줄은 원문 글"
+        );
+    }
+
+    #[test]
+    fn 틀린_답은_통째로_버린다() {
+        let v = items();
+        let c = candidates(&v);
+        assert!(parse_answer("모르겠습니다", &c, 0).is_err());
+        let dup = json!({"rows": [{"id": 0, "kind": "", "body_public": ["a"], "body_internal": ["a"], "reason": "", "flags": []},
+                                  {"id": 0, "kind": "", "body_public": ["a"], "body_internal": ["a"], "reason": "", "flags": []}],
+                         "rejected": [], "none": false});
+        assert!(parse_answer(&dup.to_string(), &c, 0).is_err());
+        let ghost = json!({"rows": [{"id": 9, "kind": "", "body_public": ["a"], "body_internal": ["a"], "reason": "", "flags": []}], "rejected": [], "none": false});
+        assert!(parse_answer(&ghost.to_string(), &c, 0).is_err());
+    }
+
+    #[test]
+    fn 금칙어와_공개본_바꿔치기는_막는다() {
+        let v = items();
+        let c = candidates(&v);
+        let ans = json!({"rows": [
+            {"id": 0, "kind": "교통사고", "body_public": ["번개탄 피움"], "body_internal": ["번개탄 피움"], "reason": "", "flags": []},
+            {"id": 1, "kind": "화   재", "body_public": ["전혀 다른 글", "K7(2010년식) 1대 전소"],
+             "body_internal": ["남해고속도로 함안1터널 전 차량화재", "K7(2010년식) 1대 전소"], "reason": "", "flags": []}
+        ], "rejected": [], "none": false});
+        let p = parse_answer(&ans.to_string(), &c, 2).unwrap();
+        assert!(p.iter().all(|x| x.body.is_empty()), "{p:?}");
+        assert!(
+            masked_of("○○마을 인근 창고", "다곡마을 인근 창고")
+                && !masked_of("마을 창고", "다곡마을 인근 창고")
+        );
+        assert!(
+            schema()["properties"]["rows"].is_object() && PROMPT.contains("[가장 중요한 규칙]")
+        );
+    }
+}
