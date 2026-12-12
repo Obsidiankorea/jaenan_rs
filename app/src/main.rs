@@ -10,6 +10,7 @@ mod dailysrc;
 mod dashlocal;
 mod home;
 mod kma;
+mod live;
 mod local;
 mod notice;
 mod panels;

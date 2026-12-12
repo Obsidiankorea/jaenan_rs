@@ -59,6 +59,7 @@
         await window.dailyPick();
         try { const r = await API.p("opt_daily", "읽기", []); if (r?.ok) Object.assign(v, r.v?.v || {}); } catch { }
         names();
+        window.MG?.live?.(false);                          // 고른 소방 · 행안부로 오른쪽 실시간 다시
       }));
       const sync = () => {                                // 강우/강풍 보고서 기준이면 출처 · 다우지점 고르기를 흐리게(옛 _보고서따라)
         if (강수) {

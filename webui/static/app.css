@@ -669,3 +669,8 @@ html.web .wc, html.web #folder, html.web #logdir, html.web #wiki-nav, html.web #
 .mgt.rvt{max-width:none;font-size:11.5px;white-space:nowrap}
 .mgt.rvt th,.mgt.rvt td{padding:2px 5px}
 .mgt.rvt .rvnow td{font-weight:700}
+
+.mgmode{display:inline-flex;border:1px solid var(--line2);border-radius:8px;overflow:hidden}.mgmode button{border:0;background:transparent;color:var(--ink2);padding:3px 10px;font-size:12px;cursor:pointer}.mgmode button.on{background:var(--acc);color:#fff}
+.mglst{color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.mgin[hidden]{display:none}
+.mglv .mgp img{position:static;height:auto}

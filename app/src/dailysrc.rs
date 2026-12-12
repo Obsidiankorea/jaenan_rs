@@ -135,6 +135,9 @@ pub fn find_or_get(
     if let Some(f) = find(src, &dirs(last, vec![]), day) {
         return Some(f);
     }
+    if crate::sample::active() {
+        return None; // 샘플 재생 · 시험 — 누리집에 묻지 않는다
+    }
     match tauri::async_runtime::block_on(download(src, day)) {
         Ok(f) => {
             log.push(format!(

@@ -206,6 +206,16 @@ pub async fn call(app: &tauri::AppHandle, ns: &str, f: &str, a: &[Value]) -> Res
             save(ch)?;
             Ok(json!({"v": v}))
         }
+        // 실시간 미리보기 — 받아 둔 자료로 지금 옵션(인자 0, 저장 전)대로 채운 쪽 그림. 인자 1 기준 일시 · 2 새로 받기
+        (ns, "실시간") if crate::live::kind_of(ns).is_some() => {
+            let kind = crate::live::kind_of(ns).expect("위에서 봄");
+            let (over, tm, fresh) = (arg(0), s(&arg(1)), arg(2).as_bool().unwrap_or(false));
+            tauri::async_runtime::spawn_blocking(move || {
+                crate::live::render(kind, &tm, &over, fresh)
+            })
+            .await
+            .map_err(|e| e.to_string())?
+        }
         // 보고서 옵션 서랍(기상상황보고 · 일일상황보고 · 카톡 · 특보 그림 · 자연재난) — 보고서 서버 웹 창과 같은 코드(jaenan_ui::opts)
         (ns, "읽기") if opts::PANELS.contains(&ns) => {
             Ok(opts::read(ns, &prefs()).unwrap_or_default())

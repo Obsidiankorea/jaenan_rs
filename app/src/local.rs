@@ -287,7 +287,6 @@ pub(crate) fn page1(
 
 pub fn situation(kind: Kind, tm: &str) -> Result<(PathBuf, Vec<String>), String> {
     jaenan_core::temps::take_notes(); // 지난 작업이 남긴 것(같은 일꾼 스레드)
-    let root = home::root();
     let p = home::prefs();
     let (name, tpl, wicon_key, pre_key) = match kind {
         Kind::Weather => (
@@ -304,20 +303,65 @@ pub fn situation(kind: Kind, tm: &str) -> Result<(PathBuf, Vec<String>), String>
         ),
     };
     let tm12: String = tm.chars().take(12).collect();
-    let mut f = crate::kma::JobFetch::default();
     let mut log = vec![format!(
         "[이 PC] {name} — 자료 받는 곳: {}",
         crate::kma::mode().label()
     )];
+    let g = gather(kind, &tm12, &p, pre_key, &mut log);
+    let out_dir = home::out_dir();
+    std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
+    let out = crate::api::unique(
+        &out_dir,
+        &format!("{name}_{}00.hwpx", &tm12[..10.min(tm12.len())]),
+    );
+    let made = fill(&g, &p, tpl, wicon_key, &out, &mut log, true);
+    log.extend(g.tail.iter().cloned());
+    notes(&mut log);
+    let made = made?;
+    log.push(format!(
+        "[이 PC] 날씨 아이콘 {} · 지도 {} · 조각 글자 {:?}{}",
+        made.icons,
+        made.maps,
+        made.rich,
+        if made.skipped.is_empty() {
+            String::new()
+        } else {
+            format!(" · 못 넣음 {:?}", made.skipped)
+        }
+    ));
+    Ok((out, log))
+}
+
+/// 받아 온 보고서 자료 — 기상청 · 스방 · 날씨누리(막히는 일, 한 번만). 채우기([`fill`])는 이것으로 몇 번이고(실시간 미리보기)
+pub struct Gathered {
+    pub kind: Kind,
+    pub tm12: String,
+    pub full: jaenan_core::Full,
+    pub daw: Vec<(f64, String, String)>,
+    pub maps: Vec<Option<Vec<u8>>>,
+    /// 채운 뒤에 붙일 로그(기상청 몇 초 · 못 받은 것 · 스방 조회)
+    pub tail: Vec<String>,
+}
+
+/// 자료 받기 — 보고서 [만들기]와 실시간 미리보기가 같이 쓴다
+pub fn gather(
+    kind: Kind,
+    tm12: &str,
+    p: &serde_json::Map<String, serde_json::Value>,
+    pre_key: &str,
+    log: &mut Vec<String>,
+) -> Gathered {
+    let root = home::root();
+    let mut f = crate::kma::JobFetch::default();
     let mut ko = crate::kma::opts();
     ko.alerts.pre = p.get(pre_key).and_then(|v| v.as_bool()).unwrap_or(false); // 보고서 옵션 '예비특보 포함'
     // 일일상황보고 — 강수량 · [다우지점] 출처(스방 선택). 스방은 기상청보다 먼저 받는다(그래야 강수량을 기상청에 물을지 안다)
-    let daily = (kind == Kind::Daily).then(|| daily_plan(&ko.precip_start, &tm12, &mut log));
+    let daily = (kind == Kind::Daily).then(|| daily_plan(&ko.precip_start, tm12, log));
     if let Some((_, plan)) = &daily {
         ko.rain = plan.rain.clone();
     }
     let mut ctx = Ctx {
-        tm: tm12.clone(),
+        tm: tm12.to_string(),
         now: crate::sample::now(),
         kind,
         fetch: &mut f,
@@ -341,6 +385,7 @@ pub fn situation(kind: Kind, tm: &str) -> Result<(PathBuf, Vec<String>), String>
         )) => jaenan_reports::daily_daw_kma(&mut ctx, &root, o.per, o.total),
         _ => vec![],
     };
+    drop(ctx);
     let t_data = t0.elapsed().as_secs();
     let maps = if kind == Kind::Weather {
         let (m, line) = nuri_maps();
@@ -354,52 +399,60 @@ pub fn situation(kind: Kind, tm: &str) -> Result<(PathBuf, Vec<String>), String>
         maps.iter().filter(|m| m.is_some()).count(),
         maps.len()
     ));
+    let mut tail = vec![format!(
+        "[기상청] 자료 {t_data}초 · 부른 주소 {}개",
+        f.calls
+    )];
+    for x in f.summary() {
+        tail.push(format!("⚠️ 기상청 못 받음 — {x}"));
+    }
+    if let Some((_, plan)) = daily {
+        tail.extend(plan.log); // 스방 조회 · 못 받아 비운 칸 · 기상청으로 대신한 것('📢 ' 은 팝업)
+    }
+    Gathered {
+        kind,
+        tm12: tm12.to_string(),
+        full,
+        daw,
+        maps,
+        tail,
+    }
+}
+
+/// 받아 둔 자료로 서식 채우기 → `out`. `auto` 면 1 · 2쪽 원자료를 그날 것으로 찾거나 받는다(미리보기도 같다 — 한 번 받으면 받은자료에 있다)
+pub fn fill(
+    g: &Gathered,
+    p: &serde_json::Map<String, serde_json::Value>,
+    tpl: &str,
+    wicon_key: &str,
+    out: &std::path::Path,
+    log: &mut Vec<String>,
+    auto: bool,
+) -> Result<jaenan_reports::Made, String> {
+    let root = home::root();
+    let kind = g.kind;
     let o = jaenan_reports::WeatherOpts {
         icons: p.get(wicon_key).and_then(|v| v.as_str()).unwrap_or("icon") != "text",
         icon_mm: p.get("wicon_mm").and_then(|v| v.as_f64()).unwrap_or(8.0),
         icon_dir: root.join("template/icons/weather"),
         logo: logo(),
-        maps,
-        daw,
+        maps: g.maps.clone(),
+        daw: g.daw.clone(),
         page2: (kind == Kind::Daily)
-            .then(|| page2(&p, &tm12, &mut log, true))
+            .then(|| page2(p, &g.tm12, log, auto))
             .flatten(),
         page1: (kind == Kind::Daily)
-            .then(|| page1(&p, &tm12, &mut log, true))
+            .then(|| page1(p, &g.tm12, log, auto))
             .flatten(),
     };
-    let out_dir = home::out_dir();
-    std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
-    let out = crate::api::unique(
-        &out_dir,
-        &format!("{name}_{}00.hwpx", &tm12[..10.min(tm12.len())]),
-    );
-    let made = jaenan_reports::situation(&ctx, &full, &jaenan_reports::tpl(&root, tpl), &out, &o);
-    drop(ctx);
-    log.push(format!(
-        "[기상청] 자료 {t_data}초 · 부른 주소 {}개",
-        f.calls
-    ));
-    for x in f.summary() {
-        log.push(format!("⚠️ 기상청 못 받음 — {x}"));
-    }
-    if let Some((_, plan)) = daily {
-        log.extend(plan.log); // 스방 조회 · 못 받아 비운 칸 · 기상청으로 대신한 것('📢 ' 은 팝업)
-    }
-    notes(&mut log);
-    let made = made?;
-    log.push(format!(
-        "[이 PC] 날씨 아이콘 {} · 지도 {} · 조각 글자 {:?}{}",
-        made.icons,
-        made.maps,
-        made.rich,
-        if made.skipped.is_empty() {
-            String::new()
-        } else {
-            format!(" · 못 넣음 {:?}", made.skipped)
-        }
-    ));
-    Ok((out, log))
+    let mut nf = crate::kma::JobFetch::default(); // 채우기는 묻지 않는다(ctx 는 기준 일시 · 종류만)
+    let ctx = Ctx {
+        tm: g.tm12.clone(),
+        now: crate::sample::now(),
+        kind,
+        fetch: &mut nf,
+    };
+    jaenan_reports::situation(&ctx, &g.full, &jaenan_reports::tpl(&root, tpl), out, &o)
 }
 
 /// 일일상황보고 스방 선택 → 출처(`crate::daily::plan`). 실행용 설정(`panels::run_prefs` — 스방에 못 닿으면 기상청 쪽으로 가린 값)을 쓴다.

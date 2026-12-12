@@ -260,6 +260,105 @@ pub fn daily_preview(
         .collect()
 }
 
+/// 실시간 미리보기 쪽 그림 — 용지를 길게 늘려(A4 에 안 맞아도 다음 쪽으로 넘기지 않고) 그리고, 내용 아래 빈 곳은 잘라 낸다(A4 보다 짧게는 안 자름).
+/// 쪽 나누기(1쪽 · 2쪽)는 그대로 나뉜다
+pub fn live_pages(path: &std::path::Path) -> std::result::Result<Vec<String>, String> {
+    const TIMES: u32 = 4;
+    let mut d = jaenan_hwp::Doc::open_path(path).map_err(|e| e.to_string())?;
+    d.tall_pages(TIMES).map_err(|e| e.to_string())?;
+    (0..d.page_count())
+        .map(|i| {
+            d.page_svg(i)
+                .map(|s| trim_svg(&s, TIMES))
+                .map_err(|e| e.to_string())
+        })
+        .collect()
+}
+
+/// 늘린 쪽 SVG 의 높이를 내용 끝(+ 여백)으로 — 원래 높이(늘리기 전)보다 짧게는 안 자른다
+pub fn trim_svg(svg: &str, times: u32) -> String {
+    static H: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r#"^<svg[^>]*?\bheight="([0-9.]+)"[^>]*?viewBox="0 0 ([0-9.]+) ([0-9.]+)""#,
+        )
+        .unwrap()
+    });
+    // 그린 것의 아래 끝 — 글(y) · 선(y1 y2) · 그림 · 칸 상자(y + height, 자르기 틀은 빼고)
+    static Y: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#"<(text|tspan|line|path|image|rect|use)\b[^>]*>"#).unwrap()
+    });
+    static A: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#"\b(y|y1|y2|height)="(-?[0-9.]+)""#).unwrap()
+    });
+    let Some(c) = H.captures(svg) else {
+        return svg.to_string();
+    };
+    let (full_h, w): (f64, &str) = (
+        c[3].parse().unwrap_or(0.0),
+        c.get(2).map(|m| m.as_str()).unwrap_or("0"),
+    );
+    if full_h <= 0.0 {
+        return svg.to_string();
+    }
+    let page_h = full_h / times.max(1) as f64;
+    let body = svg.split("</defs>").last().unwrap_or(svg); // 자르기 틀(clipPath)은 defs 안
+    let mut bottom: f64 = 0.0;
+    for m in Y.find_iter(body) {
+        let t = m.as_str();
+        let (mut y, mut h, mut y2) = (None, 0.0, None::<f64>);
+        for a in A.captures_iter(t) {
+            let v: f64 = a[2].parse().unwrap_or(0.0);
+            match &a[1] {
+                "y" | "y1" => y = Some(v),
+                "y2" => y2 = Some(v),
+                _ => h = v,
+            }
+        }
+        let b = y
+            .map(|y| y + if h < full_h * 0.9 { h } else { 0.0 })
+            .unwrap_or(0.0)
+            .max(y2.unwrap_or(0.0));
+        if b < full_h * 0.98 {
+            bottom = bottom.max(b);
+        }
+    }
+    let new_h = (bottom + 40.0).max(page_h).min(full_h);
+    let head = c.get(0).unwrap();
+    let new_head = head
+        .as_str()
+        .replacen(
+            &format!("height=\"{}\"", &c[1]),
+            &format!("height=\"{new_h}\""),
+            1,
+        )
+        .replacen(
+            &format!("viewBox=\"0 0 {w} {}\"", &c[3]),
+            &format!("viewBox=\"0 0 {w} {new_h}\""),
+            1,
+        );
+    format!("{new_head}{}", &svg[head.end()..])
+}
+
+#[cfg(test)]
+mod trim_tests {
+    #[test]
+    fn 내용_끝까지_자르되_a4_보다_짧게는_안_자른다() {
+        let s = r#"<svg xmlns="x" width="100" height="400" viewBox="0 0 100 400"><defs><clipPath id="c"><rect x="0" y="0" width="10" height="390"/></clipPath></defs><text x="1" y="150">가</text><rect x="0" y="160" width="5" height="20"/></svg>"#;
+        let t = super::trim_svg(s, 4);
+        assert!(
+            t.starts_with(r#"<svg xmlns="x" width="100" height="220" viewBox="0 0 100 220">"#),
+            "{t}"
+        );
+        let short = s
+            .replace(r#"y="150""#, r#"y="10""#)
+            .replace(r#"y="160""#, r#"y="20""#);
+        assert!(
+            super::trim_svg(&short, 4).contains(r#"height="100""#),
+            "A4(400/4) 아래로는 안 자름"
+        );
+    }
+}
+
 /// [다우지점] 칸 머리(kma_data_processor.다우지점_머리글)
 pub const DAW_HEAD: &str = "※다우지점 : ";
 

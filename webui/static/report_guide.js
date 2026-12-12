@@ -281,6 +281,47 @@
     if (rest.length) { const d = document.createElement("div"); d.className = "fs"; d.innerHTML = "<b>그 밖의 옵션</b>"; d.append(...rest); inBox.append(d); }
   };
 
+  /* ── 오른쪽 실시간 — 지금 자료로 채운 보고서(app/src/live.rs). 자료는 한 번 받아 두고, 왼쪽을 고칠 때마다 서식만 다시 채운다.
+     쪽은 A4 에 안 맞으면 길어진다(조판은 한글에서). 견본 구역 강조는 견본 보기에서만 */
+  const LIVE = new Set(["daily"]);
+  MG.modes = {};
+  let lvSeq = 0, lvT = 0, lvUrls = [];
+  MG.mode = m => {
+    const box = $("mgdoc"); if (!box || !LIVE.has(MG.key)) return;
+    MG.modes[MG.key] = m;
+    box.querySelectorAll("[data-mgmode]").forEach(b => { const on = b.dataset.mgmode === m; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
+    box.querySelector(".mglv").hidden = m !== "live"; box.querySelector(".mgsm").hidden = m === "live";
+    box.querySelector("[data-mglive]").hidden = m !== "live"; box.querySelector(".mglst").textContent = m === "live" ? box.querySelector(".mglst").textContent : "견본 — 경남 누리집 게시본";
+    if (m === "live" && !box.querySelector(".mglv img")) MG.live(false);
+    else if (MG.cur) { const z = MG.zi.get(MG.cur); if (z) scrollDoc(z); }
+  };
+  MG.live = async fresh => {
+    const box = $("mgdoc"), key = MG.key; if (!box || !LIVE.has(key) || MG.modes[key] === "sample" || typeof API === "undefined") return;
+    const st = box.querySelector(".mglst"), lv = box.querySelector(".mglv"), my = ++lvSeq;
+    const first = fresh || !lv.querySelector("img");
+    st.textContent = first ? "기상청 · 스방 자료 받는 중… (처음 한 번 — 수십 초 걸릴 수 있습니다)" : "다시 그리는 중…";
+    const pane = document.querySelector("#db .set-in"), over = pane && window.OPT ? OPT.read(pane) : {};
+    let r; try { r = await API.p("opt_" + key, "실시간", [over, baseT(), !!fresh]); } catch (e) { r = { ok: false, err: e?.message || String(e) }; }
+    if (my !== lvSeq || MG.key !== key) return;
+    if (!r?.ok) { st.textContent = "⚠ 실시간 미리보기 실패 — " + (r?.err || "답 없음"); return; }
+    const v = r.v || {};
+    lvUrls.forEach(u => URL.revokeObjectURL(u));
+    lvUrls = (v.pages || []).map(x => URL.createObjectURL(new Blob([x], { type: "image/svg+xml" })));
+    lv.innerHTML = lvUrls.map((u, i) => `<div class="mgp" data-lp="${i}"><img src="${u}" alt="실시간 ${i + 1}쪽" draggable="false" style="display:block;width:100%"><span class="mgpn">${i + 1}쪽</span></div>`).join("");
+    if (first && MG.cur) { const z = MG.zi.get(MG.cur); if (z) scrollDoc(z); }
+    const warn = (v.log || []).filter(l => /^(⚠|📢)/.test(l));
+    st.textContent = `${v.when || ""} 받은 자료로 · ${v.ms ?? "?"}ms${v.age > 1800 ? " · 30분 넘은 자료(↻)" : ""}${warn.length ? ` · 알림 ${warn.length}` : ""}`;
+    st.title = (v.log || []).join("\n");
+  };
+  const liveLater = () => { if (!LIVE.has(MG.key) || MG.modes[MG.key] === "sample" || $("mgdoc")?.hidden) return; clearTimeout(lvT); lvT = setTimeout(() => MG.live(false), 500); };
+  document.addEventListener("input", e => { if (e.target.closest("#db") && !e.target.closest(".crop-ov")) liveLater(); });
+  document.addEventListener("change", e => { if (e.target.closest("#db") || e.target.id === "dt") liveLater(); });
+  document.addEventListener("click", e => {
+    const m = e.target.closest("[data-mgmode]"); if (m) { MG.mode(m.dataset.mgmode); return; }
+    if (e.target.closest("[data-mglive]")) { MG.live(true); return; }
+    if (e.target.closest("#db .sw2, #db .tg[data-multi] span")) liveLater();   // 켜기 단추 · 여러 고르기는 input 이 안 난다
+  });
+
   /* ── 오른쪽 — 쪽 펼치기 */
   MG.show = (on, k) => {
     const box = $("mgdoc"); if (!box) return;
@@ -290,13 +331,15 @@
     if (box.dataset.k !== MG.key) {
       box.dataset.k = MG.key; MG.zoom = 1;
       const g = MG.g;
-      box.innerHTML = `<div class="mgbar"><b>견본</b><small>${esc(g.doc)}</small><span class="sp"></span>
+      const lv = LIVE.has(MG.key);
+      box.innerHTML = `<div class="mgbar">${lv ? `<span class="mgmode" role="tablist" aria-label="오른쪽 보기"><button role="tab" data-mgmode="live">실시간</button><button role="tab" data-mgmode="sample">견본</button></span><button class="ic" data-mglive="1" title="기상청 · 스방 자료 새로 받기" aria-label="자료 새로 받기">↻</button><small class="mglst"></small>` : `<b>견본</b><small>${esc(g.doc)}</small>`}<span class="sp"></span>
           <button class="ic" data-mgz="-" title="작게 (Ctrl −휠)" aria-label="작게">−</button><button class="mgzv" data-mgz="0" title="쪽 너비에 맞춤">100%</button><button class="ic" data-mgz="+" title="크게 (Ctrl +휠)" aria-label="크게">+</button></div>
-        <div class="mgpages" id="mgpages" tabindex="0" aria-label="견본 쪽 — 구역을 누르면 왼쪽 그 칸으로"><div class="mgin">${g.pages.map((p, i) => `<div class="mgp${p.ar > 1 ? " land" : ""}" data-p="${i}" style="aspect-ratio:${p.ar}">
+        <div class="mgpages" id="mgpages" tabindex="0" aria-label="견본 쪽 — 구역을 누르면 왼쪽 그 칸으로"><div class="mgin mglv" hidden></div><div class="mgin mgsm">${g.pages.map((p, i) => `<div class="mgp${p.ar > 1 ? " land" : ""}" data-p="${i}" style="aspect-ratio:${p.ar}">
           <img src="${p.src}" alt="견본 ${i + 1}쪽" loading="${i ? "lazy" : "eager"}" draggable="false"><span class="mgpn">${i + 1}쪽</span>
           ${g.zones.filter(z => z.p === i).map(z => `<div class="mgzn" data-z="${rootOf(z)}" style="left:${z.box[0] * 100}%;top:${z.box[1] * 100}%;width:${(z.box[2] - z.box[0]) * 100}%;height:${(z.box[3] - z.box[1]) * 100}%"><em>${esc(z.of ? MG.zi.get(z.of).t + " (이어서)" : z.t)}</em><i data-tag></i><div class="mglive" data-livepic></div></div>`).join("")}
         </div>`).join("")}</div></div>`;
     }
+    if (LIVE.has(MG.key)) MG.mode(MG.modes[MG.key] || "live");
     MG.refresh();
     if (!MG.cur) { const f = MG.g.zones.find(z => !z.of && z.fields?.length) || MG.g.zones[0]; if (f) MG.focus(f.id, "focus"); }   // 처음엔 칸이 있는 첫 구역을 펼쳐 둔다
   };
@@ -315,8 +358,10 @@
     if (how !== "doc") scrollDoc(z);
   };
   function scrollDoc(z) {
-    const pane = $("mgpages"), pg = pane?.querySelector(`.mgp[data-p="${z.p}"]`); if (!pg) return;
-    const top = pg.offsetTop + z.box[1] * pg.offsetHeight - 40;
+    const pane = $("mgpages"), live = LIVE.has(MG.key) && MG.modes[MG.key] !== "sample";
+    const pg = pane?.querySelector(live ? `.mglv .mgp[data-lp="${z.p}"]` : `.mgsm .mgp[data-p="${z.p}"]`); if (!pg) return;
+    // 실시간 쪽은 A4 보다 길 수 있다 — 견본 자리 비율을 A4 높이로 어림(위에서부터 차례는 같다)
+    const top = pg.offsetTop + z.box[1] * (live ? pg.offsetWidth * 1.4142 : pg.offsetHeight) - 40;
     const left = pg.offsetLeft + z.box[0] * pg.offsetWidth - 12;
     pane.scrollTo({ top, left: MG.zoom > 1 ? left : 0, behavior: "smooth" });
   }
