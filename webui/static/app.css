@@ -674,3 +674,4 @@ html.web .wc, html.web #folder, html.web #logdir, html.web #wiki-nav, html.web #
 .mglst{color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .mgin[hidden]{display:none}
 .mglv .mgp img{position:static;height:auto}
+.notice-box{grid-template-rows:auto minmax(0,1fr) auto;max-height:88vh}.notice-box .notice-l{overflow:auto;min-height:0;padding-right:6px}

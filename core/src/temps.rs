@@ -109,8 +109,54 @@ pub fn push_note(s: String) {
     });
 }
 pub fn take_notes() -> Vec<String> {
-    NOTES.with(|n| std::mem::take(&mut *n.borrow_mut()))
+    merge_notes(NOTES.with(|n| std::mem::take(&mut *n.borrow_mut())))
 }
+
+/// 같은 까닭의 현재기온 줄을 한 줄로 — 「창원 현재기온: 대표지점(155) 자료 없음 — 21시 정시 값으로 대신함…」 18줄 →
+/// 「현재기온 18개 시군 대표지점 자료 없음 — 21시 정시 값으로 대신함…: 창원(155) · 진주(192) …」(팝업이 화면을 넘지 않게)
+fn merge_notes(v: Vec<String>) -> Vec<String> {
+    const MID: &str = " 현재기온: 대표지점(";
+    const TAIL: &str = ") 자료 없음 — ";
+    let mut out: Vec<String> = vec![];
+    // 까닭 → (out 의 자리, [시군(지점)])
+    let mut groups: Vec<(String, usize, Vec<String>)> = vec![];
+    for s in v {
+        let parsed = s.split_once(MID).and_then(|(sigun, rest)| {
+            rest.split_once(TAIL)
+                .map(|(stn, why)| (format!("{sigun}({stn})"), why.to_string()))
+        });
+        match parsed {
+            Some((who, why)) => match groups.iter_mut().find(|g| g.0 == why) {
+                Some(g) => g.2.push(who),
+                None => {
+                    out.push(String::new());
+                    groups.push((why, out.len() - 1, vec![who]));
+                }
+            },
+            None => out.push(s),
+        }
+    }
+    for (why, i, who) in groups {
+        out[i] = if who.len() == 1 {
+            let (sigun, stn) = who[0].split_once('(').unwrap_or((&who[0], ""));
+            format!("{sigun}{MID}{}{TAIL}{why}", stn.trim_end_matches(')'))
+        } else {
+            let all = if who.len() == SIGUN_N {
+                " — 모든 시군이라 기상청 현재 자료가 아직 안 올라왔을 수 있습니다"
+            } else {
+                ""
+            };
+            format!(
+                "현재기온 {}개 시군 대표지점 자료 없음 — {why}{all}: {}",
+                who.len(),
+                who.join(" · ")
+            )
+        };
+    }
+    out
+}
+
+const SIGUN_N: usize = 18;
 
 /// 빠진 (시군, 대표지점) → 정시자료 awsh 로(그 정시부터 3시간 앞까지). 메모도 남긴다
 pub fn backfill(ctx: &mut Ctx, used: &str, missing: &[(&'static str, u32)]) -> Vec<Sub> {
@@ -211,6 +257,31 @@ pub fn fill(ctx: &mut Ctx, v: &mut Values) -> Vec<Sub> {
         v.insert(c.into(), py_float(t));
     }
     subs
+}
+
+#[cfg(test)]
+mod merge_tests {
+    #[test]
+    fn 같은_까닭의_현재기온_줄은_한_줄로() {
+        let n = |c: &str, s: u32, h: &str| {
+            format!(
+                "{c} 현재기온: 대표지점({s}) 자료 없음 — {h}시 정시 값으로 대신함(보고서는 빨간 글씨)"
+            )
+        };
+        let v = super::merge_notes(vec![
+            "특보 없음".into(),
+            n("창원", 155, "21"),
+            n("진주", 192, "21"),
+            n("통영", 162, "20"),
+        ]);
+        assert_eq!(v.len(), 3, "{v:?}");
+        assert_eq!(v[0], "특보 없음");
+        assert_eq!(
+            v[1],
+            "현재기온 2개 시군 대표지점 자료 없음 — 21시 정시 값으로 대신함(보고서는 빨간 글씨): 창원(155) · 진주(192)"
+        );
+        assert_eq!(v[2], n("통영", 162, "20"), "하나면 그대로");
+    }
 }
 
 #[cfg(test)]
