@@ -91,7 +91,75 @@ fn main() -> anyhow::Result<()> {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
+    // 손으로 시험 — `server daily-ai [yyyymmdd]`: 그날 소방 일일상황을 받아(받아 둔 것 먼저) AI 고르기만 해 보고 찍는다. 텔레그램 · 보고서 없음
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("daily-ai") {
+        return rt.block_on(daily_ai_try(args.get(2).cloned()));
+    }
     rt.block_on(serve())
+}
+
+async fn daily_ai_try(day: Option<String>) -> anyhow::Result<()> {
+    let conf = conf::Conf::from_env();
+    let keys = keys::Keys::load(&conf.root);
+    let app = App::new(conf, keys, tokio::runtime::Handle::current());
+    let day = match day {
+        Some(d) => chrono::NaiveDate::parse_from_str(&d, "%Y%m%d")?,
+        None => chrono::Local::now().date_naive(),
+    };
+    println!(
+        "AI 열쇠 {}",
+        if wiki_ai::api_key(&app).is_empty() {
+            "없음"
+        } else {
+            "있음"
+        }
+    );
+    let fp = autodaily::get(&app.conf.config, jaenan_reports::web::Src::Fire, day)
+        .await
+        .map_err(anyhow::Error::msg)?;
+    println!("소방 파일 {}", autodaily::orig_name(&fp));
+    let m = jaenan_reports::fire::read(&fp).map_err(anyhow::Error::msg)?;
+    let score = jaenan_reports::fire::default_pick(&m.items);
+    println!("\n[점수 고르기] {}줄", score.len());
+    for it in &score {
+        println!("  {} {} {} — {}", it.label, it.time, it.place, it.what);
+    }
+    let t = std::time::Instant::now();
+    let (picks, usage) = daily_ai::pick(&app, day, &m.items, 0)
+        .await
+        .map_err(anyhow::Error::msg)?;
+    println!(
+        "\n[AI 고르기] {}줄 · {:.1}초 · {usage}",
+        picks.len(),
+        t.elapsed().as_secs_f64()
+    );
+    for p in &picks {
+        let it = m.items.iter().find(|i| i.id == p.key);
+        println!(
+            "  {} {} {}{}",
+            it.map(|i| i.label.as_str()).unwrap_or("?"),
+            it.map(|i| i.time.as_str()).unwrap_or(""),
+            it.map(|i| i.place.as_str()).unwrap_or(""),
+            p.fixed
+                .as_deref()
+                .map(|w| format!(" ⚠️ {w}"))
+                .unwrap_or_default()
+        );
+        for l in &p.body {
+            println!("      | {l}");
+        }
+        println!(
+            "      🤖 {}{}",
+            p.reason,
+            if p.flags.is_empty() {
+                String::new()
+            } else {
+                format!(" [{}]", p.flags.join(", "))
+            }
+        );
+    }
+    Ok(())
 }
 
 async fn serve() -> anyhow::Result<()> {
