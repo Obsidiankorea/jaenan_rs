@@ -9,6 +9,20 @@ fn 실제_행안부_파일() {
         .map(|e| e.path())
         .collect();
     fs.sort();
+    // 날짜로 찾기 — 그날 파일이 잡히고, 없는 날은 없음
+    let d = std::path::PathBuf::from(std::env::var("MOIS_DIR").unwrap());
+    let got = jaenan_reports::mois::find(std::slice::from_ref(&d), "261211").unwrap();
+    assert!(
+        got.file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("261211")
+    );
+    assert!(jaenan_reports::mois::find(std::slice::from_ref(&d), "251211").is_none());
+    println!(
+        "찾음 261122 → {:?}",
+        jaenan_reports::mois::find(&[d], "261122").map(|f| f.file_name().unwrap().to_owned())
+    );
     for f in fs {
         let m = jaenan_reports::mois::read(&f).unwrap();
         println!(

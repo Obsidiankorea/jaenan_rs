@@ -103,7 +103,30 @@ pub async fn api(
             json!(f.map(|p| p.to_string()).unwrap_or_default())
         }
         "pick_file" => {
-            let f = app.dialog().file().blocking_pick_file();
+            // (시작 폴더, ["이름 (*.a;*.b)", …]) — 둘 다 없어도 된다
+            let mut d = app.dialog().file();
+            let dir = s(arg(a, 0));
+            if !dir.is_empty() && std::path::Path::new(&dir).is_dir() {
+                d = d.set_directory(dir);
+            }
+            for f in arg(a, 1)
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|f| f.as_str())
+            {
+                let (name, pat) = f.split_once('(').unwrap_or((f, ""));
+                let exts: Vec<&str> = pat
+                    .trim_end_matches(')')
+                    .split(';')
+                    .filter_map(|x| x.trim().strip_prefix("*."))
+                    .filter(|x| *x != "*")
+                    .collect();
+                if !exts.is_empty() {
+                    d = d.add_filter(name.trim(), &exts);
+                }
+            }
+            let f = d.blocking_pick_file();
             json!(f.map(|p| p.to_string()).unwrap_or_default())
         }
         "copy_text" => json!(app.clipboard().write_text(s(arg(a, 0))).is_ok()),

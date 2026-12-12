@@ -87,7 +87,7 @@ pub async fn call(
         // ── 대시보드 ──
         ("opt_dashboard", "읽기") => Ok(
             json!({"kma": dash_kma(), "bangjae": false, "server": dash_url(), "state": dash_state(),
-                   "auto": dash_flag("dash_auto"), "fallback": dash_flag("dash_fallback")}),
+                   "auto": dash_flag_or("dash_open", false), "fallback": dash_flag("dash_fallback")}),
         ),
         // [런처 열기] — 이 PC 에서 대시보드를 띄운다(dashlocal.rs). arg0 = 자료 받는 곳(kma · server), 비면 저장된 것
         ("opt_dashboard", "런처열기") => {
@@ -1541,7 +1541,7 @@ fn dash_save(
     ] {
         ch.insert(k.into(), x);
     }
-    for (k, v) in [("dash_auto", auto), ("dash_fallback", fallback)] {
+    for (k, v) in [("dash_open", auto), ("dash_fallback", fallback)] {
         if let Some(v) = v {
             ch.insert(k.into(), json!(v));
         }
@@ -1571,12 +1571,14 @@ async fn dash_on() -> Value {
     };
     dash_state()
 }
-/// 켜고 끄는 대시보드 설정(없으면 켜짐) — dash_auto: 앱을 켤 때 대시보드도 띄운다 · dash_fallback: gisang.day 에서 못 받으면 기상청 API 로
+/// 켜고 끄는 대시보드 설정(없으면 켜짐) — dash_fallback: gisang.day 에서 못 받으면 기상청 API 로
 fn dash_flag(k: &str) -> bool {
-    home::prefs()
-        .get(k)
-        .and_then(Value::as_bool)
-        .unwrap_or(true)
+    dash_flag_or(k, true)
+}
+/// dash_open: 앱을 켤 때 대시보드(지도)도 띄운다 — 기본 꺼짐(2026-12 사용자: 대부분 보고서 쓰려고 켠다).
+/// 예전 키 dash_auto(기본 켜짐)는 저장만 해도 true 로 남아 있어 새 이름으로 바꿔 모두 한 번 끈다
+fn dash_flag_or(k: &str, d: bool) -> bool {
+    home::prefs().get(k).and_then(Value::as_bool).unwrap_or(d)
 }
 
 /// [런처 열기] — 이 PC 에서 대시보드를 띄우고 앱 창으로 연다(창이 있으면 새로 읽는다). 받는 곳 지킴이도 켠다(한 번)
@@ -1603,9 +1605,9 @@ async fn relaunch(app: &AppHandle, mode: &str) -> Result<Value, String> {
     Ok(dash_state())
 }
 
-/// 앱을 켤 때 — 설정(dash_auto, 기본 켜짐)이 켜 있고 대시보드를 받아 둔 PC 면 저장된 받는 곳으로 띄운다
+/// 앱을 켤 때 — 설정(dash_open, 기본 꺼짐)을 켰고 대시보드를 받아 둔 PC 면 저장된 받는 곳으로 띄운다
 pub fn autostart(app: AppHandle) {
-    if !dash_flag("dash_auto") || !crate::dashlocal::has_bundle() {
+    if !dash_flag_or("dash_open", false) || !crate::dashlocal::has_bundle() {
         return;
     }
     tauri::async_runtime::spawn(async move {

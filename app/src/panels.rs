@@ -55,6 +55,29 @@ pub async fn call(app: &tauri::AppHandle, ns: &str, f: &str, a: &[Value]) -> Res
         ("set_keys", "확인") => Ok(keys_check(&s(&arg(0))).await),
         ("set_source", "읽기") => Ok(source_read()),
         // 일일상황보고 2쪽 — 고른 행안부 일일상황 파일의 대처상황 묶음 · 주요 사고(옵션 창 고르기 목록)
+        // 보고서 만들 때 대화상자 — 그날(yymmdd) 행안부 파일을 내려받기 · 바탕화면 · 문서 · 지난번 고른 폴더에서 찾는다(없으면 "")
+        ("opt_daily", "행안부찾기") => {
+            use tauri::Manager;
+            let mut dirs: Vec<PathBuf> = vec![];
+            if let Some(d) = prefs()
+                .get("p2_mois")
+                .and_then(|v| v.as_str())
+                .and_then(|f| std::path::Path::new(f).parent().map(PathBuf::from))
+            {
+                dirs.push(d);
+            }
+            let pr = app.path();
+            dirs.extend(
+                [pr.download_dir(), pr.desktop_dir(), pr.document_dir()]
+                    .into_iter()
+                    .flatten(),
+            );
+            let f = jaenan_reports::mois::find(&dirs, &s(&arg(0)));
+            Ok(json!(
+                f.map(|f| f.to_string_lossy().to_string())
+                    .unwrap_or_default()
+            ))
+        }
         ("opt_daily", "행안부") => {
             let f = PathBuf::from(s(&arg(0)));
             let m = jaenan_reports::mois::read(&f)?;

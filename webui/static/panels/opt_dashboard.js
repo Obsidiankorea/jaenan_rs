@@ -28,7 +28,7 @@ PANELS.opt_dashboard = {
         <div class="msg" id="db-chkm"></div>
         <div class="hint">폴더 위치(자체 호스팅)는 설정 → 연결 프로그램.</div></div>
       <div class="card2"><h3>자동</h3>
-        <label class="row2" style="cursor:pointer"><input type="checkbox" id="db-auto" ${D.auto !== false ? "checked" : ""}><div class="lab"><b>앱을 켤 때 대시보드도 띄우기</b><small>한 번이라도 [런처 열기]를 한 PC 에서 · 업데이트 뒤 다시 켜질 때도</small></div></label>
+        <label class="row2" style="cursor:pointer"><input type="checkbox" id="db-auto" ${D.auto === true ? "checked" : ""}><div class="lab"><b>앱을 켤 때 대시보드(지도)도 띄우기</b><small>기본 꺼짐 — 켜면 앱을 켤 때마다(업데이트 뒤 다시 켜질 때도) 지도를 같이 엽니다. 한 번이라도 [런처 열기]를 한 PC 에서</small></div></label>
         <label class="row2" style="cursor:pointer"><input type="checkbox" id="db-fb" ${D.fallback !== false ? "checked" : ""}><div class="lab"><b>gisang.day 가 안 되면 기상청 API 로</b><small>서버가 3분 연이어 답하지 않거나 자료가 30분 넘게 멎으면 이 PC 가 직접 받는 모드로 바꿔 다시 띄우고, 서버가 5분 연이어 되면 되돌립니다(기상청 키 ORG_API_KEY 가 있어야)</small></div></label></div></div>`;
     /* [런처 열기]가 쓰는 받는 곳(스방 말고 나머지 자료). 스방은 고르지 않는다 — 행망 PC 면 늘 이 PC 가 모은다(dashlocal.rs) */
     const 조합 = { kma: ["자체 API — 이 PC 가 기상청에서", "[런처 열기]가 이 PC 에 대시보드를 띄우고 이 PC 의 기상청 키(ORG_API_KEY)로 직접 모읍니다. 처음 몇 분은 지도가 비어 있다가 채워집니다."],

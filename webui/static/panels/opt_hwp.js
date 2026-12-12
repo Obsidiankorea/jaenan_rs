@@ -29,7 +29,7 @@
         + OPT.line(OPT.txt("시군당"), OPT.inp("daw_per_sigun", v.daw_per_sigun ?? 2, { type: "number", w: 64, min: 1, label: "시군당 다우지점 수" }), OPT.txt("개, 전체"), OPT.inp("daw_total", v.daw_total ?? 10, { type: "number", w: 64, min: 1, label: "전체 다우지점 수" }), OPT.txt("개소까지")) + `</div>`
         + `<div class="msg ok" id="o-rrb" hidden>↑ 강우/강풍 보고서 기준이 켜져 있어 스방 화면의 다우지점 3곳이 들어갑니다</div>`
         + (BJ ? OPT.hint("스방은 하루씩 나눠 받아 합산하므로 기간이 길면 몇 초 더 걸립니다.") : ""));
-      if (강수 && window.API?.pick_file) h += OPT.card("2쪽 — 재난안전 예방활동 등", "[예방활동] 칸",
+      if (강수 && window.__TAURI__) h += OPT.card("2쪽 — 재난안전 예방활동 등", "[예방활동] 칸",
         OPT.sw("p2_on", v.p2_on !== false, "2쪽 만들기", "끄면 2쪽을 지웁니다. 글꼴은 전부 휴먼명조 13pt")
         + OPT.line(OPT.txt("① NDMS 훈련"), OPT.inp("p2_ndms_kind", v.p2_ndms_kind || "한파", { w: 90, label: "훈련 종류" }),
           OPT.inp("p2_ndms_time", v.p2_ndms_time || "11:00", { w: 64, label: "훈련 시각" }),

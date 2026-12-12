@@ -556,9 +556,74 @@ async function makePicked() {
   toast(`<b>${keys.length}개</b> 맡김 — 동시에 만드는 수는 설정 › 자료 받는 곳 '동시에 만들기'`, 4000);
 }
 
+/* 일일상황보고 2쪽 — 만들기 전에 행안부 「국민 안전관리 일일상황(06시)」 파일의 항목을 체크박스로 고른다(PC 앱, 2026-12 사용자).
+   그날(yymmdd) 파일을 지난번 폴더 · 내려받기 · 바탕화면 · 문서에서 찾고, 없으면 [파일 고르기] · 끌어다 놓기. 고른 것은 옵션(p2_mois · p2_pick_b · p2_pick_a)에 저장.
+   옵션 › 2쪽 만들기를 끄면 묻지 않는다. 취소하면 false */
+document.head.insertAdjacentHTML("beforeend", `<style>.p2i{display:flex;gap:10px;align-items:flex-start;padding:7px 10px;border:1px solid var(--line2);border-radius:9px;cursor:pointer;background:var(--panel2)}
+.p2i:has(input:checked){border-color:var(--acc)}.p2i input{margin-top:3px;width:16px;height:16px;flex:none}.p2i small{display:block;color:var(--ink3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:640px}
+.p2dlg.drop{outline:2px dashed var(--acc);outline-offset:-6px}</style>`);
+async function moisDlg() {
+  const P = (fn, ...a) => API.p("opt_daily", fn, a).then(r => { if (!r?.ok) throw new Error(r?.err || "실패"); return r.v; });
+  let v = {}; try { v = (await P("읽기"))?.v || {}; } catch { }
+  if (v.p2_on === false) return true;
+  const t = baseT(), day = t.slice(2, 8), 날 = `${+t.slice(4, 6)}. ${+t.slice(6, 8)}.`;
+  const base = p => (p || "").split(/[\\/]/).pop().trim();
+  let path = "", keep = false;
+  if (v.p2_mois && base(v.p2_mois).startsWith(day)) { path = v.p2_mois; keep = true; }    // 오늘 이미 고른 파일 — 고른 항목 그대로
+  else { try { path = await P("행안부찾기", day) || ""; } catch { } }
+  return new Promise(done => {
+    const ov = document.createElement("div"); ov.className = "crop-ov";
+    ov.innerHTML = `<div class="crop-box p2dlg" role="dialog" aria-label="행안부 항목 고르기" style="width:min(780px,94vw)">
+      <div class="crop-h"><b>일일상황보고 2쪽 — 행안부 일일상황에서 넣을 항목</b>
+      <small>${esc(날)} 행안부 「국민 안전관리 일일상황(06시)」 파일의 대처상황 묶음과 주요 사고입니다. 우리 보고서에 넣을 것만 체크하세요 — 체크한 묶음마다 번호가 붙고, 사고는 「국내 주요 사고」 아래로 들어갑니다. 파일을 이 창에 끌어다 놓아도 됩니다.</small></div>
+      <div class="row"><button class="btn" data-q="pick">파일 고르기</button><span class="p2nm hint" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span></div>
+      <div class="p2ls" style="overflow:auto;min-height:90px;max-height:58vh;display:grid;gap:5px;align-content:start"></div>
+      <div class="row"><small class="hint">①재난대응 훈련 · ②기타 조치사항은 옵션 › 일일상황보고 › 2쪽에서</small><span style="flex:1"></span><button class="btn" data-q="x">취소</button><button class="btn" data-q="none" title="①② 만 넣고 행안부 항목은 비웁니다">행안부 없이 만들기</button><button class="btn pri" data-q="ok">만들기</button></div></div>`;
+    document.body.append(ov);
+    const box = ov.querySelector(".p2dlg"), nm = ov.querySelector(".p2nm"), ls = ov.querySelector(".p2ls"), ok = ov.querySelector('[data-q="ok"]');
+    const grp = (k, 제목, xs, acc) => {
+      const sel = keep && Array.isArray(v[k]) ? v[k] : null;
+      return `<div class="p2g" data-k="${k}" style="display:grid;gap:5px"><div class="row" style="margin-top:4px"><b>${esc(제목)}</b><small class="hint">${xs.length}개</small><span style="flex:1"></span>${xs.length ? `<button class="btn sm" data-all="1">모두 체크</button><button class="btn sm" data-all="0">모두 해제</button>` : ""}</div>
+        ${xs.length ? xs.map(x => `<label class="p2i" title="${esc(x.lines.map(l => l.trim()).join("\n"))}"><input type="checkbox" value="${esc(x.title)}"${!sel || sel.includes(x.title) ? " checked" : ""}><span style="min-width:0"><b>${esc(x.title.replace(/^○\s*/, ""))}</b><small>${esc(x.lines.slice(acc ? 1 : 0, acc ? 3 : 2).map(l => l.trim()).join(" · "))}</small></span></label>`).join("") : `<div class="hint">없음</div>`}</div>`;
+    };
+    const load = async (p, kp) => {
+      path = p; keep = kp; ls.innerHTML = ""; ok.disabled = !p;
+      nm.textContent = p ? "읽는 중…" : `${날} 행안부 파일을 찾지 못했습니다 — [파일 고르기] 또는 끌어다 놓기 ('${day}' 로 시작하는 파일을 지난번 폴더 · 내려받기 · 바탕화면 · 문서에서 찾습니다)`;
+      if (!p) return;
+      let m; try { m = await P("행안부", p); } catch (e) { nm.textContent = "⚠ 읽지 못함 — " + (e?.message || e); ok.disabled = true; return; }
+      if (p !== path) return;
+      const n = m.name || base(p);
+      nm.innerHTML = `${esc(n)}${n.trim().startsWith(day) ? "" : ` <b style="color:var(--warn)">⚠ ${esc(날)} 파일이 아닌 것 같습니다</b>`}`;
+      nm.title = p;
+      ls.innerHTML = grp("p2_pick_b", "③ 대처상황", m.blocks, false) + grp("p2_pick_a", "국내 주요 사고", m.accidents, true);
+    };
+    let un = null;
+    window.__TAURI__?.event?.listen?.("tauri://drag-drop", e => { box.classList.remove("drop"); const f = (e.payload?.paths || []).find(x => /\.hwpx?$/i.test(x)); if (f) load(f, false); else if (e.payload?.paths?.length) nm.textContent = "⚠ hwpx · hwp 파일을 놓아 주세요"; }).then(u => un = u).catch(() => { });
+    let un2 = null; window.__TAURI__?.event?.listen?.("tauri://drag-enter", () => box.classList.add("drop")).then(u => un2 = u).catch(() => { });
+    let un3 = null; window.__TAURI__?.event?.listen?.("tauri://drag-leave", () => box.classList.remove("drop")).then(u => un3 = u).catch(() => { });
+    const close = r => { un?.(); un2?.(); un3?.(); ov.remove(); document.removeEventListener("keydown", esck, true); done(r); };
+    const esck = e => { if (e.key === "Escape") { e.stopPropagation(); close(false); } };
+    document.addEventListener("keydown", esck, true);
+    const picks = k => [...ls.querySelectorAll(`.p2g[data-k="${k}"] input:checked`)].map(i => i.value);
+    ov.addEventListener("click", async e => {
+      const all = e.target.closest("[data-all]");
+      if (all) { all.closest(".p2g").querySelectorAll("input").forEach(i => i.checked = all.dataset.all === "1"); return; }
+      const q = e.target.closest("[data-q]")?.dataset.q; if (!q) return;
+      if (q === "x") return close(false);
+      if (q === "pick") { const f = await API.pick_file(path.replace(/[\\/][^\\/]*$/, ""), ["한글 (*.hwpx;*.hwp)"]); if (f) load(f, false); return; }
+      try {
+        await P("저장", q === "none" ? { p2_mois: path, p2_pick_b: [], p2_pick_a: [] } : { p2_mois: path, p2_pick_b: picks("p2_pick_b"), p2_pick_a: picks("p2_pick_a") });
+      } catch (er) { toast(`<b style="color:var(--bad)">저장 못 함</b> ${esc(er.message || er)}`, 6000); return; }
+      close(true);
+    });
+    load(path, keep);
+  });
+}
+
 /* 실행 · 진행 */
 async function make(k, task, opts) {
   const r = S.all.find(x => x.key === k);
+  if (k === "daily" && !task && window.__TAURI__ && !opts?._sample && !(await moisDlg())) return;   // 2쪽 행안부 항목 고르기
   if (r?.gui && window.PANELS?.["opt_" + k]) { openDr(k); return; }   // 판이 있는 창 기능은 서랍(실행 단추는 판 안)
   if (r?.gui) { openDr(k); return; }
   await API.run(k, task || "", baseT(), opts || {});

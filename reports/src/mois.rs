@@ -129,6 +129,43 @@ pub fn parse(lines: &[String]) -> Mois {
     m
 }
 
+/// 그날(`yymmdd`) 행안부 일일상황 파일 찾기 — 폴더들(내려받기 · 바탕화면 · 지난번 고른 곳)에서 이름이 그 날짜로 시작하는
+/// hwpx · hwp 를 새것부터 열어 보고, 대처상황 · 주요 사고가 읽히는 첫 파일. 맥 파일 이름은 한글이 풀려 있어(NFD) 날짜 · 확장자로만 가린다
+pub fn find(dirs: &[std::path::PathBuf], yymmdd: &str) -> Option<std::path::PathBuf> {
+    if yymmdd.len() != 6 {
+        return None;
+    }
+    let mut c: Vec<(std::time::SystemTime, std::path::PathBuf)> = vec![];
+    for d in dirs {
+        let Ok(rd) = std::fs::read_dir(d) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let f = e.path();
+            let name = e.file_name().to_string_lossy().to_string();
+            let ext = f
+                .extension()
+                .map(|x| x.to_string_lossy().to_ascii_lowercase())
+                .unwrap_or_default();
+            if !name.trim_start().starts_with(yymmdd)
+                || !(ext == "hwpx" || ext == "hwp")
+                || c.iter().any(|x| x.1 == f)
+            {
+                continue;
+            }
+            let t = e
+                .metadata()
+                .and_then(|m| m.modified())
+                .unwrap_or(std::time::UNIX_EPOCH);
+            c.push((t, f));
+        }
+    }
+    c.sort_by_key(|x| std::cmp::Reverse(x.0));
+    c.into_iter()
+        .map(|x| x.1)
+        .find(|f| read(f).is_ok_and(|m| !m.blocks.is_empty() || !m.accidents.is_empty()))
+}
+
 const WD: [&str; 7] = ["월", "화", "수", "목", "금", "토", "일"];
 
 /// '12.10.' 의 날짜 — 해는 기준일에서(기준일보다 두 달 넘게 뒤면 지난해)
@@ -315,6 +352,19 @@ pub fn lines(p: &Page2) -> Vec<Vec<ParaRun>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 날짜로_시작하는_파일만_찾는다() {
+        let d = std::env::temp_dir().join(format!("mois_find_{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("261211 일일상황.hwpx"), b"not a hwpx").unwrap();
+        std::fs::write(d.join("261211 메모.txt"), b"x").unwrap();
+        // 읽히지 않는 hwpx 뿐이면 없음 · 날짜 꼴이 아니면 없음
+        assert_eq!(find(std::slice::from_ref(&d), "261211"), None);
+        assert_eq!(find(std::slice::from_ref(&d), "2612"), None);
+        assert_eq!(find(&[d.join("없는곳")], "261211"), None);
+        std::fs::remove_dir_all(&d).ok();
+    }
 
     fn sample() -> Vec<String> {
         [
