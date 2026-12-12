@@ -135,7 +135,34 @@ pub fn find_or_get(
     if let Some(f) = find(src, &dirs(last, vec![]), day) {
         return Some(f);
     }
-    match tauri::async_runtime::block_on(download(src, day)) {
+    if crate::sample::active() {
+        return None; // 샘플 재생 · 시험 — 누리집에 묻지 않는다
+    }
+    // 못 받은 것은 1분 기억 — 실시간 미리보기가 옵션을 고칠 때마다 게시판을 다시 긁지 않게(06시 전 · 막힘)
+    static MISS: std::sync::Mutex<Vec<(&'static str, NaiveDate, std::time::Instant, String)>> =
+        std::sync::Mutex::new(Vec::new());
+    {
+        let mut m = MISS.lock().unwrap_or_else(|e| e.into_inner());
+        m.retain(|x| x.2.elapsed().as_secs() < 60);
+        if let Some(x) = m.iter().find(|x| x.0 == src.key() && x.1 == day) {
+            log.push(format!(
+                "⚠️ [{}] 그날 파일을 받지 못했습니다 — {} (1분 안에 다시 묻지 않음)",
+                src.name(),
+                x.3
+            ));
+            return None;
+        }
+    }
+    let r = tauri::async_runtime::block_on(download(src, day));
+    if let Err(e) = &r {
+        MISS.lock().unwrap_or_else(|e| e.into_inner()).push((
+            src.key(),
+            day,
+            std::time::Instant::now(),
+            e.clone(),
+        ));
+    }
+    match r {
         Ok(f) => {
             log.push(format!(
                 "[{}] 누리집에서 받음 — {}",

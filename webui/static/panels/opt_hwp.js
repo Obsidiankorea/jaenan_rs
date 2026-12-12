@@ -6,8 +6,8 @@
     return async (el, call) => {
       const d = await call("읽기"), v = d.v, 강수 = task === "daily", W = d.warn || {};
       const wk = `wicon_${task}`;
-      let h = OPT.card("문서", "", OPT.radio("hwp_open_mode", v.hwp_open_mode || "new", [["new", "새 문서 열기", "서식에서 생성"], ["existing", "기존(열려있는) 문서 수정"]]));
-      h += OPT.card("날씨 칸", "+1w1 ~ +10w",
+      // 제목 · 날짜는 기준 일시로 자동(옵션 없음). 옛 '문서 — 새로/열린 문서 수정'(hwp_open_mode)은 Rust 판이 쓰지 않아 뺐다
+      let h = OPT.card("날씨 칸", "+1w1 ~ +10w",
         OPT.radio(wk, v[wk] || "text", [["text", "글자로 전부", "예: 맑음10,구름많음8"], ["icon", "아이콘 하나", "시군이 가장 많은 날씨 · 같으면 더 흐리거나 비 오는 쪽"]])
         + OPT.line(OPT.txt("아이콘 높이"), OPT.inp("wicon_mm", v.wicon_mm ?? 8, { type: "number", w: 64, min: 3, max: 30, label: "아이콘 높이(mm)" }), OPT.txt("mm"))
         + OPT.hint("가끔 비·한때 비는 한 아이콘으로 묶어 셉니다 · 칸 끝 2(밤)의 맑음·구름많음은 밤 그림"));
@@ -59,6 +59,7 @@
         await window.dailyPick();
         try { const r = await API.p("opt_daily", "읽기", []); if (r?.ok) Object.assign(v, r.v?.v || {}); } catch { }
         names();
+        window.MG?.live?.(false);                          // 고른 소방 · 행안부로 오른쪽 실시간 다시
       }));
       const sync = () => {                                // 강우/강풍 보고서 기준이면 출처 · 다우지점 고르기를 흐리게(옛 _보고서따라)
         if (강수) {

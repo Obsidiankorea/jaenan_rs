@@ -811,6 +811,27 @@ impl Doc {
             .collect())
     }
 
+    /// 구역 수
+    pub fn section_count(&self) -> usize {
+        self.core.document().sections.len()
+    }
+
+    /// 용지 높이를 `times` 배로(미리보기 — A4 에 안 맞아도 쪽을 넘기지 않고 길게). 쪽 나누기가 있는 곳은 그대로 나뉜다
+    pub fn tall_pages(&mut self, times: u32) -> Result<()> {
+        for i in 0..self.section_count() {
+            let j: Value = serde_json::from_str(&self.core.get_page_def_native(i).map_err(e)?)
+                .map_err(|x| format!("용지 설정: {x}"))?;
+            let h = j["height"].as_u64().unwrap_or(84188) as u32;
+            self.core
+                .set_page_def_native(
+                    i,
+                    &format!("{{\"height\":{}}}", h.saturating_mul(times.max(1))),
+                )
+                .map_err(e)?;
+        }
+        Ok(())
+    }
+
     /// 칸(r, c) 문단 수
     pub fn cell_para_count(&self, t: &TableAt, r: u16, c: u16) -> Result<usize> {
         let ci = self.cell_index(t, r, c)?;
