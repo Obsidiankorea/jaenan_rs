@@ -6,6 +6,7 @@ mod alerts;
 mod api;
 mod bangjae;
 mod daily;
+mod dailysrc;
 mod dashlocal;
 mod home;
 mod kma;

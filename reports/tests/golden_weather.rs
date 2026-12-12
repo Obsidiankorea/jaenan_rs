@@ -66,6 +66,7 @@ fn check(kind: Kind, golden: &str, template: &str) {
         maps: vec![],
         daw: vec![],
         page2: None,
+        page1: None,
     };
     let made = situation(&ctx, &fl, &root().join(template), &out, &o).unwrap();
     println!(
@@ -260,6 +261,26 @@ fn daily_daw_field_text() {
             etc: "교통안전 모니터링 철저".into(),
             ..Default::default()
         }),
+        page1: Some({
+            let fire = jaenan_reports::fire::parse(
+                &[
+                    "【2026. 12. 10.(목) 06:00 ~ 12. 11.(금) 06:00】",
+                    " 화 재 : 7건(농막 1)  *창원 1",
+                    "  (농막) 진주시 수곡면『거주용 농막』재산피해 21,375천원",
+                    "   - 10:07~11:38, 전기적 요인(단락), 농막 1동 25㎡ 전소",
+                    "  (비닐하우스) 창녕군 부곡면『비닐하우스(창고용)』재산피해 6,603천원",
+                    "   - 01:58~03:05, 원인 조사중, 비닐하우스 15㎡ 전소",
+                    " 구 조 : 62건*창원 15",
+                    "  (교통사고) 08:41, 양산시 명  동『승용차와 SUV 충돌』경상 1명(여/60대)",
+                    " 구 급 : 222건*창원 145",
+                    " 생활안전 : 37건 *창원 12",
+                    " 구급상담 : 125건*창원 31",
+                ]
+                .map(String::from),
+            );
+            let rows = jaenan_reports::fire::rows(&fire.items);
+            jaenan_reports::fire::Page1 { fire, rows }
+        }),
     };
     let made = situation(
         &ctx,
@@ -271,6 +292,34 @@ fn daily_daw_field_text() {
     .unwrap();
     assert!(made.rich.contains(&"다우지점".to_string()), "{made:?}");
     assert!(made.rich.contains(&"예방활동".to_string()), "{made:?}");
+    // 1쪽 — 소방 합계(창원 더함) · 사건 · 사고 표(교통사고 하나 + 화재 둘, 화재 칸 합침)
+    assert!(made.rich.contains(&"상황처리현황".to_string()), "{made:?}");
+    let d1 = jaenan_hwp::Doc::open_path(&out).unwrap();
+    let all = d1.all_lines().join("|");
+    // 합계 줄은 칸마다 조각(칸 사이 빈칸은 서식 몫) — 빈칸 없이 이어 붙여 본다
+    let joined: String = all
+        .chars()
+        .filter(|c| *c != '|' && !c.is_whitespace())
+        .collect();
+    assert!(
+        joined.contains("(화재8,구조77,구급367,생활안전49,구급상담156)"),
+        "{all}"
+    );
+    assert!(joined.contains("상황처리현황657건"), "{all}");
+    assert!(
+        all.contains("양산시 명동") && all.contains("진주시 수곡면 (완진 : 11:38)"),
+        "{all}"
+    );
+    assert!(
+        !all.contains("고성군 하일면") && !all.contains("감전사고"),
+        "견본 줄은 지운다: {all}"
+    );
+    let t = d1
+        .tables()
+        .into_iter()
+        .find(|t| t.cols == 4 && d1.cell_text(t, 0, 3).contains("피해"))
+        .unwrap();
+    assert_eq!(t.rows, 4, "머리 + 3줄");
     // 2쪽 — 제목 상자 뒤 줄마다 문단(휴먼명조 13pt)
     let body = Doc::open_path(&out).unwrap().body_lines();
     assert!(

@@ -7,6 +7,7 @@
 
 use crate::home;
 use jaenan_core::{Ctx, Kind};
+use jaenan_reports::web::Src;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -111,10 +112,11 @@ fn notes(log: &mut Vec<String>) {
 }
 
 /// 일일상황보고 2쪽 「재난안전 예방활동 등」 — 옵션(p2_*)과 고른 행안부 일일상황 파일. 끄면 None(그 쪽을 지운다)
-fn page2(
+pub(crate) fn page2(
     p: &serde_json::Map<String, serde_json::Value>,
     tm12: &str,
     log: &mut Vec<String>,
+    auto: bool,
 ) -> Option<jaenan_reports::mois::Page2> {
     use jaenan_reports::mois;
     if p.get("p2_on").and_then(|v| v.as_bool()) == Some(false) {
@@ -136,12 +138,19 @@ fn page2(
         etc: s("p2_etc", ""),
         ..Default::default()
     };
-    let path = s("p2_mois", "");
+    // 그날 고른 파일이 아니면(고르지 않았거나 어제 것) — 이 PC 에서 찾고 없으면 누리집에서 받아 항목을 다 넣는다
+    let saved = s("p2_mois", "");
+    let (path, keep) = match day {
+        Some(d) if auto && !for_day(Src::Mois, &saved, d) => (
+            crate::dailysrc::find_or_get(Src::Mois, Some(&saved), d, log)
+                .map(|f| f.to_string_lossy().to_string())
+                .unwrap_or_default(),
+            false,
+        ),
+        _ => (saved, true),
+    };
     if path.is_empty() {
-        log.push(
-            "[행안부] 일일상황 파일을 고르지 않아 대처상황 · 주요 사고는 비웠습니다(옵션 › 2쪽)"
-                .into(),
-        );
+        log.push("[행안부] 일일상황 파일이 없어 대처상황 · 주요 사고는 비웠습니다".into());
         return Some(pg);
     }
     let f = std::path::Path::new(&path);
@@ -153,8 +162,8 @@ fn page2(
         Ok(m) => {
             // 고른 것 — 저장된 목록이 없으면(처음) 다
             let picked = |k: &str, t: &str| match p.get(k).and_then(|v| v.as_array()) {
-                Some(a) => a.iter().any(|x| x.as_str() == Some(t)),
-                None => true,
+                Some(a) if keep => a.iter().any(|x| x.as_str() == Some(t)),
+                _ => true,
             };
             pg.blocks = m
                 .blocks
@@ -185,6 +194,95 @@ fn page2(
         Err(e) => log.push(format!("⚠️ [행안부] {name} 을 읽지 못했습니다: {e}")),
     }
     Some(pg)
+}
+
+/// 저장된 파일이 그날(보고일) 것인가 — 소방 '(12. 11.' · 행안부 '261211' 이름
+pub fn for_day(src: Src, path: &str, d: chrono::NaiveDate) -> bool {
+    use chrono::Datelike;
+    let n = std::path::Path::new(path)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    !n.is_empty()
+        && match src {
+            Src::Fire => {
+                n.contains(&format!("({:02}. {:02}.", d.month(), d.day()))
+                    || n.contains(&format!("({}. {}.", d.month(), d.day()))
+            }
+            Src::Mois => n.trim().starts_with(&d.format("%y%m%d").to_string()),
+        }
+}
+
+/// 일일상황보고 1쪽 「재난안전 상황관리 현황」 — 고른 소방 일일상황 파일(p1_fire)과 고른 사건 · 사고(p1_pick, 없으면 화재부터 5개).
+/// 파일이 없으면 None(서식 견본 그대로)
+pub(crate) fn page1(
+    p: &serde_json::Map<String, serde_json::Value>,
+    tm12: &str,
+    log: &mut Vec<String>,
+    auto: bool,
+) -> Option<jaenan_reports::fire::Page1> {
+    use jaenan_reports::fire;
+    let day = chrono::NaiveDate::parse_from_str(tm12.get(..8).unwrap_or(""), "%Y%m%d").ok();
+    let saved = p
+        .get("p1_fire")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    // [소방 없이] — 그날만 서식 견본 그대로
+    if let Some(d) = day
+        && saved == format!("skip:{}", d.format("%Y%m%d"))
+    {
+        return None;
+    }
+    // 그날 고른 파일이 아니면 — 이 PC 에서 찾고 없으면 누리집에서 받아 처음 고르기(화재부터 5개)로
+    let (path, keep) = match day {
+        Some(d) if auto && !for_day(Src::Fire, &saved, d) => (
+            crate::dailysrc::find_or_get(Src::Fire, Some(&saved), d, log)?
+                .to_string_lossy()
+                .to_string(),
+            false,
+        ),
+        _ if saved.trim().is_empty() => return None,
+        _ => (saved, true),
+    };
+    let f = std::path::Path::new(&path);
+    let name = f
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let m = match fire::read(f) {
+        Ok(m) => m,
+        Err(e) => {
+            log.push(format!("⚠️ [소방] {name} 을 읽지 못했습니다: {e}"));
+            return None;
+        }
+    };
+    let items: Vec<fire::Item> = match p.get("p1_pick").and_then(|v| v.as_array()) {
+        Some(a) if keep => m
+            .items
+            .iter()
+            .filter(|i| a.iter().any(|x| x.as_str() == Some(i.id.as_str())))
+            .cloned()
+            .collect(),
+        _ => fire::default_pick(&m.items),
+    };
+    let rows = fire::rows(&items);
+    log.push(format!(
+        "[소방] {name} — 상황처리 {}건 {} · 사건 · 사고 {}건 넣음",
+        m.total(),
+        m.summary(),
+        rows.len()
+    ));
+    if let (Some(d), Some(e)) = (day, m.end)
+        && d != e
+    {
+        log.push(format!(
+            "⚠️ [소방] 파일 기준일({})이 보고일({})과 다릅니다",
+            e.format("%m.%d"),
+            d.format("%m.%d")
+        ));
+    }
+    Some(fire::Page1 { fire: m, rows })
 }
 
 pub fn situation(kind: Kind, tm: &str) -> Result<(PathBuf, Vec<String>), String> {
@@ -264,7 +362,10 @@ pub fn situation(kind: Kind, tm: &str) -> Result<(PathBuf, Vec<String>), String>
         maps,
         daw,
         page2: (kind == Kind::Daily)
-            .then(|| page2(&p, &tm12, &mut log))
+            .then(|| page2(&p, &tm12, &mut log, true))
+            .flatten(),
+        page1: (kind == Kind::Daily)
+            .then(|| page1(&p, &tm12, &mut log, true))
             .flatten(),
     };
     let out_dir = home::out_dir();

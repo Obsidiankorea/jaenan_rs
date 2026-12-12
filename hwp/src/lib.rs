@@ -133,6 +133,8 @@ pub struct ParaRun {
     pub pt: Option<f64>,
     pub spacing: i32,
     pub font: Option<String>,
+    /// 글자 색 '#rrggbb'(없으면 칸 것 그대로)
+    pub color: Option<String>,
 }
 
 /// 그림을 칸에 맞추는 법 — rhwp_pictures.mjs `fit`
@@ -414,6 +416,9 @@ impl Doc {
                 }
                 if let Some(font) = &r.font {
                     props["fontId"] = json!(self.core.find_or_create_font_id_native(font));
+                }
+                if let Some(c) = &r.color {
+                    props["textColor"] = json!(c);
                 }
                 if n > 0 {
                     self.core
@@ -785,6 +790,109 @@ impl Doc {
         self.core.repeat_and_fill_table_rows_native(&r).map_err(e)?;
         Ok(())
     }
+    /// 표 행 하나 지우기(합친 칸은 rhwp 가 줄인다)
+    pub fn delete_row(&mut self, t: &TableAt, r: u16) -> Result<()> {
+        self.core
+            .delete_table_row_native(t.section, t.para, t.control, r)
+            .map_err(e)?;
+        Ok(())
+    }
+
+    /// 칸(r, c) 문단마다 글자 모양 번호들(차례대로) — 견본 행의 글꼴을 그대로 쓰려고
+    pub fn cell_shapes(&self, t: &TableAt, r: u16, c: u16) -> Result<Vec<Vec<u32>>> {
+        let ci = self.cell_index(t, r, c)?;
+        Ok(self.table_ref(t)?.cells[ci]
+            .paragraphs
+            .iter()
+            .map(|p| p.char_shapes.iter().map(|x| x.char_shape_id).collect())
+            .collect())
+    }
+
+    /// 칸(r, c) 문단 수
+    pub fn cell_para_count(&self, t: &TableAt, r: u16, c: u16) -> Result<usize> {
+        let ci = self.cell_index(t, r, c)?;
+        Ok(self.table_ref(t)?.cells[ci].paragraphs.len())
+    }
+
+    /// 칸(r, c) 의 i 번째 문단 글을 통째로 조각들(글, 글자 모양 번호)로 바꾼다 — 글자 모양은 서식에 있는 번호 그대로(글꼴이 어긋나지 않게).
+    /// 글 안 '\n' 은 줄 바꿈
+    pub fn set_cell_para(
+        &mut self,
+        t: &TableAt,
+        r: u16,
+        c: u16,
+        i: usize,
+        runs: &[(String, u32)],
+    ) -> Result<()> {
+        let ci = self.cell_index(t, r, c)?;
+        let len = self.table_ref(t)?.cells[ci]
+            .paragraphs
+            .get(i)
+            .ok_or(format!("칸 {r},{c} 에 {i} 번째 문단이 없다"))?
+            .text
+            .chars()
+            .count();
+        let path = [(t.control, ci, i)];
+        let (s, p) = (t.section, t.para);
+        if len > 0 {
+            self.core
+                .delete_text_in_cell_by_path(s, p, &path, 0, len)
+                .map_err(e)?;
+        }
+        let text: String = runs.iter().map(|(x, _)| x.as_str()).collect();
+        if text.is_empty() {
+            return Ok(());
+        }
+        self.core
+            .insert_text_in_cell_by_path(s, p, &path, 0, &text)
+            .map_err(e)?;
+        // 넣은 뒤 문단 글 길이(줄 바꿈이 한 글자로 들어가는지 rhwp 에 맡긴다)
+        let total = self.table_ref(t)?.cells[ci].paragraphs[i]
+            .text
+            .chars()
+            .count();
+        let mut at = 0;
+        let mut js = vec![];
+        for (x, id) in runs {
+            let n = x.chars().count();
+            if n == 0 {
+                continue;
+            }
+            let end = (at + n).min(total);
+            if end > at {
+                js.push(json!({"startOffset": at, "endOffset": end, "charShapeId": id}));
+            }
+            at = end;
+        }
+        if at < total
+            && let Some(last) = js.last_mut()
+        {
+            last["endOffset"] = json!(total);
+        }
+        if !js.is_empty() {
+            self.core
+                .set_char_shape_runs_in_cell_by_path_native(
+                    s,
+                    p,
+                    &path,
+                    0,
+                    total,
+                    &Value::Array(js).to_string(),
+                )
+                .map_err(e)?;
+        }
+        Ok(())
+    }
+
+    /// 칸(r, c) 문단 i 를 앞 문단에 붙인다(합친 칸에 남은 빈 문단 걷기)
+    pub fn join_cell_para(&mut self, t: &TableAt, r: u16, c: u16, i: usize) -> Result<()> {
+        let ci = self.cell_index(t, r, c)?;
+        self.core
+            .merge_paragraph_in_cell_by_path(t.section, t.para, &[(t.control, ci, i)])
+            .map_err(e)?;
+        Ok(())
+    }
+
     pub fn delete_table(&mut self, t: &TableAt) -> Result<()> {
         self.core
             .delete_table_control_native(t.section, t.para, t.control)
@@ -901,6 +1009,31 @@ impl Doc {
     }
 
     /// 본문 최상위 문단 글 — 문단 하나에 한 줄(구역 차례대로). 표 · 글상자 안 글은 넣지 않는다(행안부 일일상황 읽기 — reports::mois)
+    /// 모든 문단 글 — 본문 차례대로, 표 칸 · 글상자 안까지(문단 글 다음에 그 문단의 표 · 글상자)
+    pub fn all_lines(&self) -> Vec<String> {
+        fn walk(ps: &[rhwp::model::paragraph::Paragraph], out: &mut Vec<String>) {
+            for p in ps {
+                out.push(p.text.clone());
+                for c in &p.controls {
+                    match c {
+                        Control::Table(t) => t.cells.iter().for_each(|c| walk(&c.paragraphs, out)),
+                        Control::Shape(s) => {
+                            if let Some(tb) = s.drawing().and_then(|d| d.text_box.as_ref()) {
+                                walk(&tb.paragraphs, out)
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        let mut out = vec![];
+        for s in &self.core.document().sections {
+            walk(&s.paragraphs, &mut out);
+        }
+        out
+    }
+
     pub fn body_lines(&self) -> Vec<String> {
         let doc = self.core.document();
         doc.sections

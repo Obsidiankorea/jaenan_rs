@@ -1059,6 +1059,7 @@ pub fn meeting_open_lines(
         pt: Some(pt),
         spacing: -5,
         font: None,
+        color: None,
     };
     let st = |t: Option<NaiveDateTime>| t.map(natural::short_time).unwrap_or_else(|| "-".into());
     let kind = kinds.join("·");
@@ -1390,6 +1391,7 @@ pub fn item_lines(items: &[Item]) -> Vec<Vec<ParaRun>> {
                 pt: Some(pt),
                 spacing: sp,
                 font: None,
+                color: None,
             })
             .collect()
     };
@@ -1405,6 +1407,7 @@ pub fn item_lines(items: &[Item]) -> Vec<Vec<ParaRun>> {
             pt: Some(15.0),
             spacing: sp,
             font: None,
+            color: None,
         }];
         l.extend(pieces(&it.text, 15.0, sp));
         out.push(l);
@@ -1849,6 +1852,7 @@ pub fn meeting(
                     pt: Some(11.0),
                     spacing: 0,
                     font: Some("맑은 고딕".into()),
+                    color: None,
                 }]],
             ));
         }

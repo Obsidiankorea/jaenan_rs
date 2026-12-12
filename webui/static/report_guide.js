@@ -196,7 +196,7 @@
   ];
   /* ── 보고서별 견본 · 구역 */
   const G = { meeting: { doc: "7.18.~19. 호우 대비 상황판단회의 — 실제 회의 완성본", pages: PAGES, zones: Z } };
-  const KEYS = ["outlook", "nature", "typhoon", "typhoon_meeting", "winter", "winter5", "snow", "cold"];   // guide/<키>/guide.json 이 있는 카드
+  const KEYS = ["daily", "outlook", "nature", "typhoon", "typhoon_meeting", "winter", "winter5", "snow", "cold"];   // guide/<키>/guide.json 이 있는 카드
   const HEAD_K = ["kinds", "title", "start", "end", "typ", "stage"];                                      // 자동 구역 — 머리(제목 · 기간) 칸
   const MG = window.MG = { cur: null, zoom: 1, key: null, g: null, zi: new Map() };
   MG.has = k => !!G[k];
@@ -259,6 +259,26 @@
       }).join("")
       + (rest.length ? `<div class="fs"><b>그 밖의 옵션</b>${rest.map(fld).join("")}</div>` : "")
       + (r.key === "meeting" ? `<div class="fs mgcmrow"><div class="row"><button class="btn" id="cm-auto" type="button">문구 종류대로 다시 고르기</button><button class="btn" id="cm-none" type="button">문구 모두 빼기</button></div></div>` : "");
+  };
+
+  /* 옵션 판 카드를 구역 안으로 — guide.json 구역의 cards(카드 제목 앞부분)대로. 판 상자(inBox) 안에서 옮기니 저장 · 바뀜 듣기는 그대로.
+     구역에 맞는 카드가 없으면 메모만, 어느 구역에도 안 맞는 카드는 끝 '그 밖의 옵션'에(일일상황보고) */
+  MG.adopt = inBox => {
+    const g = MG.g; if (!g?.zones.some(z => z.cards) || !inBox) return;
+    const db = $("db"), intro = db.querySelector(".mgintro"), secs = [...db.querySelectorAll(".mgs")];
+    const cards = [...inBox.querySelectorAll(":scope > .card2")];
+    if (intro) inBox.prepend(intro);
+    secs.forEach(x => inBox.append(x));
+    const rest = [];
+    for (const c of cards) {
+      const t = (c.querySelector("h3")?.firstChild?.textContent || "").trim();
+      const z = g.zones.find(z => (z.cards || []).some(p => t.startsWith(p)));
+      const sec = z && inBox.querySelector(`.mgs[data-z="${rootOf(z)}"]`);
+      if (!sec) { rest.push(c); continue; }
+      const memo = sec.querySelector(":scope > .mgmemo");
+      if (memo) memo.before(c); else sec.append(c);
+    }
+    if (rest.length) { const d = document.createElement("div"); d.className = "fs"; d.innerHTML = "<b>그 밖의 옵션</b>"; d.append(...rest); inBox.append(d); }
   };
 
   /* ── 오른쪽 — 쪽 펼치기 */

@@ -41,6 +41,33 @@ pub fn list() -> Vec<&'static str> {
 /// 버리기로 한 전역 옵션(Rust 판에 뜻이 없다)
 const DROPPED_OPTS: [&str; 2] = ["hide_console", "check_update_on_start"];
 
+/// 그날 원자료 파일 — 찾기만(`get` 거짓) 또는 없으면 받기. 받은 것은 `받은자료/`
+async fn daily_src(
+    app: &tauri::AppHandle,
+    src: jaenan_reports::web::Src,
+    pref: &str,
+    day: chrono::NaiveDate,
+    get: bool,
+) -> Result<Value, String> {
+    use tauri::Manager;
+    let pr = app.path();
+    let extra: Vec<PathBuf> = [pr.download_dir(), pr.desktop_dir(), pr.document_dir()]
+        .into_iter()
+        .flatten()
+        .collect();
+    let last = prefs().get(pref).and_then(|v| v.as_str()).map(String::from);
+    let dirs = crate::dailysrc::dirs(last.as_deref(), extra);
+    if let Some(f) = crate::dailysrc::find(src, &dirs, day) {
+        return Ok(json!(f.to_string_lossy()));
+    }
+    if !get {
+        return Ok(json!(""));
+    }
+    crate::dailysrc::download(src, day)
+        .await
+        .map(|f| json!(f.to_string_lossy()))
+}
+
 pub async fn call(app: &tauri::AppHandle, ns: &str, f: &str, a: &[Value]) -> Result<Value, String> {
     if let Some(r) = crate::panels2::call(app, ns, f, a).await {
         return r;
@@ -55,28 +82,83 @@ pub async fn call(app: &tauri::AppHandle, ns: &str, f: &str, a: &[Value]) -> Res
         ("set_keys", "확인") => Ok(keys_check(&s(&arg(0))).await),
         ("set_source", "읽기") => Ok(source_read()),
         // 일일상황보고 2쪽 — 고른 행안부 일일상황 파일의 대처상황 묶음 · 주요 사고(옵션 창 고르기 목록)
-        // 보고서 만들 때 대화상자 — 그날(yymmdd) 행안부 파일을 내려받기 · 바탕화면 · 문서 · 지난번 고른 폴더에서 찾는다(없으면 "")
-        ("opt_daily", "행안부찾기") => {
-            use tauri::Manager;
-            let mut dirs: Vec<PathBuf> = vec![];
-            if let Some(d) = prefs()
-                .get("p2_mois")
-                .and_then(|v| v.as_str())
-                .and_then(|f| std::path::Path::new(f).parent().map(PathBuf::from))
-            {
-                dirs.push(d);
+        // 행안부 — 인자는 보고일 'yymmdd'(옛 꼴) 또는 'yyyymmdd'
+        ("opt_daily", f @ ("행안부찾기" | "행안부받기")) => {
+            let a = s(&arg(0));
+            let day = chrono::NaiveDate::parse_from_str(&a, "%Y%m%d")
+                .or_else(|_| chrono::NaiveDate::parse_from_str(&format!("20{a}"), "%Y%m%d"))
+                .map_err(|_| "날짜는 yyyymmdd".to_string())?;
+            daily_src(
+                app,
+                jaenan_reports::web::Src::Mois,
+                "p2_mois",
+                day,
+                f.ends_with("받기"),
+            )
+            .await
+        }
+        // 고르기 창 오른쪽 미리보기 — 고른 파일 · 항목(인자 0, 저장 전 값)으로 서식 1쪽 표 · 2쪽을 채워 쪽마다 SVG
+        ("opt_daily", "미리보기") => {
+            let mut p = prefs();
+            if let Some(o) = arg(0).as_object() {
+                for (k, v) in o {
+                    p.insert(k.clone(), v.clone());
+                }
             }
-            let pr = app.path();
-            dirs.extend(
-                [pr.download_dir(), pr.desktop_dir(), pr.document_dir()]
-                    .into_iter()
-                    .flatten(),
-            );
-            let f = jaenan_reports::mois::find(&dirs, &s(&arg(0)));
-            Ok(json!(
-                f.map(|f| f.to_string_lossy().to_string())
-                    .unwrap_or_default()
-            ))
+            let tm12 = s(&arg(1));
+            tauri::async_runtime::spawn_blocking(move || {
+                let mut log = vec![];
+                let p1 = crate::local::page1(&p, &tm12, &mut log, false);
+                let p2 = crate::local::page2(&p, &tm12, &mut log, false);
+                let tpl =
+                    crate::home::root().join("template/서버/재난상황과/02_일일상황보고.template");
+                jaenan_reports::daily_preview(&tpl, p1.as_ref(), p2.as_ref())
+                    .map(|pages| json!({"pages": pages, "log": log}))
+            })
+            .await
+            .map_err(|e| e.to_string())?
+        }
+        // 일일상황보고 원자료 찾기 · 받기 — 이 PC(지난번 폴더 · 받은자료 · 내려받기 · 바탕화면 · 문서)에서 그날 파일, 없으면 ""
+        // 받기는 누리집 직접 → 안 되면 보고서 서버(dailysrc)
+        ("opt_daily", f @ ("소방찾기" | "소방받기")) => {
+            let day = chrono::NaiveDate::parse_from_str(&s(&arg(0)), "%Y%m%d")
+                .map_err(|_| "날짜는 yyyymmdd".to_string())?;
+            daily_src(
+                app,
+                jaenan_reports::web::Src::Fire,
+                "p1_fire",
+                day,
+                f.ends_with("받기"),
+            )
+            .await
+        }
+        // 소방 파일 읽기 — 상황처리 합계(창원 더함)와 사건 · 사고(고르기 목록)
+        ("opt_daily", "소방") => {
+            use jaenan_reports::fire;
+            let f = PathBuf::from(s(&arg(0)));
+            let m = fire::read(&f)?;
+            let first: Vec<String> = fire::default_pick(&m.items)
+                .into_iter()
+                .map(|i| i.id)
+                .collect();
+            let items: Vec<Value> = m
+                .items
+                .iter()
+                .map(|i| {
+                    let r = i.row();
+                    json!({
+                        "id": i.id, "sec": i.sec, "kind": r.kind.replace(' ', ""),
+                        "head": format!("{} {} {}{}", r.date, r.time, r.place, r.tail),
+                        "body": r.body.trim(), "people": r.people, "who": r.who, "money": r.money,
+                        "raw": i.raw, "first": first.contains(&i.id),
+                    })
+                })
+                .collect();
+            Ok(json!({
+                "name": f.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+                "end": m.end.map(|d| d.format("%Y%m%d").to_string()).unwrap_or_default(),
+                "total": m.total(), "summary": m.summary(), "items": items,
+            }))
         }
         ("opt_daily", "행안부") => {
             let f = PathBuf::from(s(&arg(0)));

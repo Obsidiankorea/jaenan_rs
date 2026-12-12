@@ -34,6 +34,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/river", get(river))
         .route("/api/requests", any(requests))
         .route("/api/kma/{*path}", get(kma_relay))
+        .route("/api/daily-src/{src}/{day}", get(daily_src))
         .route("/files/{name}", get(file))
         .route("/api/logos", any(logos))
         .route("/api/logos/img", get(logo_img))
@@ -801,6 +802,70 @@ async fn kma_relay(
         StatusCode::GATEWAY_TIMEOUT,
         json!({"ok": false, "error": format!("기상청 응답 없음 — {}", last.unwrap_or("Timeout"))}),
     ))
+}
+
+/// 일일상황보고 원자료(경남소방 · 행안부 게시판 첨부 한글 파일) 대신 받기 — 행망 PC 는 누리집에 못 닿을 수 있다.
+/// `/api/daily-src/{fire|mois}/{yyyymmdd}` → 파일 바이트, 이름은 `x-name`(퍼센트 인코딩). 없으면 404 와 까닭
+async fn daily_src(
+    State(app): S,
+    Path((src, day)): Path<(String, String)>,
+    headers: HeaderMap,
+    RawQuery(raw): RawQuery,
+) -> Response {
+    if !ok_token(&app, &headers, &query(&raw)) {
+        return unauthorized();
+    }
+    use jaenan_reports::web;
+    let (Some(src), Ok(day)) = (
+        web::Src::parse(&src),
+        chrono::NaiveDate::parse_from_str(&day, "%Y%m%d"),
+    ) else {
+        return send(
+            StatusCode::BAD_REQUEST,
+            json!({"ok": false, "error": "fire · mois 와 yyyymmdd 만"}),
+        );
+    };
+    // 행안부 첨부는 Content-Disposition 이름이 깨진 글자(0x04 등)라 hyper 가 답을 버린다 — 틀린 머리는 건너뛰게
+    let Ok(c) = reqwest::Client::builder()
+        .http1_ignore_invalid_headers_in_responses(true)
+        .build()
+    else {
+        return send(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"ok": false, "error": "연결을 못 만듦"}),
+        );
+    };
+    let got = web::fetch(src, day, |u: String| {
+        let c = c.clone();
+        async move {
+            let r = c
+                .get(&u)
+                .header(header::USER_AGENT, "Mozilla/5.0")
+                .timeout(std::time::Duration::from_secs(30))
+                .send()
+                .await
+                .map_err(|e| format!("누리집 응답 없음 — {e}"))?;
+            if !r.status().is_success() {
+                return Err(format!("누리집 답 {}", r.status().as_u16()));
+            }
+            r.bytes()
+                .await
+                .map(|b| b.to_vec())
+                .map_err(|_| "누리집 답을 못 읽음".to_string())
+        }
+    })
+    .await;
+    match got {
+        Ok((name, b)) => {
+            let mut res = bytes(StatusCode::OK, "application/octet-stream", b);
+            let enc: String = form_urlencoded::byte_serialize(name.as_bytes()).collect();
+            if let Ok(v) = HeaderValue::from_str(&enc) {
+                res.headers_mut().insert("x-name", v);
+            }
+            res
+        }
+        Err(e) => send(StatusCode::NOT_FOUND, json!({"ok": false, "error": e})),
+    }
 }
 
 /// 기상청 쪽 실패 표시(`X-GN-Kma-Fail`) — 서버는 닿았다
@@ -1945,5 +2010,39 @@ async fn release_file(State(app): S, Path(p): Path<String>) -> Response {
             StatusCode::NOT_FOUND,
             json!({"ok": false, "error": "아직 받아 두지 않은 파일"}),
         ),
+    }
+}
+
+/// 실제 누리집에서 받아 보기(손으로만 — 바깥에 묻는다) — cargo test -p gn-report-server daily_src_real -- --ignored
+#[cfg(test)]
+mod daily_src_real {
+    #[tokio::test]
+    #[ignore]
+    async fn daily_src_real() {
+        use jaenan_reports::web::{Src, fetch};
+        let c = reqwest::Client::builder()
+            .http1_ignore_invalid_headers_in_responses(true)
+            .build()
+            .unwrap();
+        for (src, day) in [(Src::Fire, (2026, 12, 12)), (Src::Mois, (2026, 12, 11))] {
+            let d = chrono::NaiveDate::from_ymd_opt(day.0, day.1, day.2).unwrap();
+            let c = c.clone();
+            let (n, b) = fetch(src, d, |u: String| {
+                let c = c.clone();
+                async move {
+                    let r = c
+                        .get(&u)
+                        .header("user-agent", "Mozilla/5.0")
+                        .send()
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    Ok(r.bytes().await.map_err(|e| e.to_string())?.to_vec())
+                }
+            })
+            .await
+            .unwrap();
+            println!("{src:?} {n} {}", b.len());
+            assert!(b.starts_with(b"PK"));
+        }
     }
 }

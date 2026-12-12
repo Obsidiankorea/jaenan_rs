@@ -682,6 +682,7 @@ fn situation(
         maps,
         daw,
         page2: None, // 서버판은 2쪽을 지운다(행안부 파일은 PC 에서 고른다)
+        page1: None, // 소방 파일도 PC 에서 고른다(서버판은 서식 견본 그대로)
     };
     let name = kind.name();
     let out = env.work.join(format!("{name}_{tm}.hwpx"));

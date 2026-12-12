@@ -10,6 +10,7 @@ pub mod alert_img;
 pub mod climate;
 pub mod defaults;
 pub mod emergency;
+pub mod fire;
 pub mod kakao;
 pub mod mois;
 pub mod nature;
@@ -21,6 +22,7 @@ pub mod temp_table;
 pub mod tide;
 pub mod typhoon;
 pub mod typhoon_brief;
+pub mod web;
 
 use jaenan_core::{Ctx, Full, Kind};
 use jaenan_hwp::{Doc, Fit, Run};
@@ -232,6 +234,30 @@ pub struct WeatherOpts {
     pub daw: Vec<(f64, String, String)>,
     /// 일일상황보고 2쪽 「재난안전 예방활동 등」([예방활동] 칸) — None 이면 그 쪽(제목 상자 · 칸)을 지운다
     pub page2: Option<mois::Page2>,
+    /// 일일상황보고 1쪽 「재난안전 상황관리 현황」 — 소방 일일상황에서 고른 사건 · 사고와 상황처리 합계. None 이면 서식 견본 그대로
+    pub page1: Option<fire::Page1>,
+}
+
+/// 일일상황보고 고르기 창 미리보기 — 서식에 1쪽 소방 · 2쪽 행안부만 넣고 쪽마다 SVG(날씨 칸은 서식 그대로)
+pub fn daily_preview(
+    tpl: &std::path::Path,
+    p1: Option<&fire::Page1>,
+    p2: Option<&mois::Page2>,
+) -> std::result::Result<Vec<String>, String> {
+    let mut d = jaenan_hwp::Doc::open_path(tpl).map_err(|e| e.to_string())?;
+    if let Some(p) = p1 {
+        fire::fill(&mut d, p)?;
+    }
+    if let Some(p) = p2 {
+        d.para_lines("예방활동", &mois::lines(p))
+            .map_err(|e| e.to_string())?;
+    } else {
+        d.drop_paras("예방활동", 1, false)
+            .map_err(|e| e.to_string())?;
+    }
+    (0..d.page_count())
+        .map(|i| d.page_svg(i).map_err(|e| e.to_string()))
+        .collect()
 }
 
 /// [다우지점] 칸 머리(kma_data_processor.다우지점_머리글)
@@ -468,7 +494,14 @@ pub fn situation(
         }
         rich.push((format!("동네예보 통보문{}", i + 1), runs));
     }
-    if names.contains("상황날짜")
+    if let Some(p1) = &o.page1 {
+        // 소방 사건 · 사고 표 — 줄 · 날짜를 다 쓰므로 [상황날짜] 칸은 따로 채우지 않는다
+        match fire::fill(&mut doc, p1) {
+            Ok(()) => made.rich.push("상황처리현황".into()),
+            Err(e) => made.skipped.push(format!("상황처리현황: {e}")),
+        }
+        placed.insert("상황날짜".to_string());
+    } else if names.contains("상황날짜")
         && let Some(r) = situation_date(&ctx.tm)
     {
         rich.push(("상황날짜".into(), r));

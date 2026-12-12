@@ -278,14 +278,87 @@ pub fn num(i: usize) -> String {
 pub const FONT: &str = "휴먼명조";
 pub const PT: f64 = 13.0;
 
-fn run(text: String, bold: bool) -> Vec<ParaRun> {
-    vec![ParaRun {
-        text,
+/// ※ · * 표시 글꼴(사용자 — 돋움체 12pt)
+pub const MARK_FONT: &str = "돋움체";
+pub const MARK_PT: f64 = 12.0;
+/// 꼭지 — 1쪽 '기상특보 없음' 앞 파란 동그라미와 같은 색
+pub const DOT: &str = "●";
+pub const DOT_COLOR: &str = "#466991";
+/// 꼭지 크기 — 서식 동그라미(2mm)쯤
+pub const DOT_PT: f64 = 10.0;
+
+fn piece(text: &str, bold: bool) -> ParaRun {
+    ParaRun {
+        text: text.into(),
         bold,
         pt: Some(PT),
         spacing: 0,
         font: Some(FONT.into()),
-    }]
+        color: None,
+    }
+}
+
+/// 본문 한 줄 꾸미기 — 앞 칸 그대로, `dot` 이면 파란 꼭지(●), 줄 앞 '(…)' 이름은 굵게(인명/시설피해 · 통제상황 · 국립공원 · 도로 · 조치사항 …),
+/// ※ · * 는 돋움체 12pt(2026-12 사용자)
+fn styled(l: &str, dot: bool) -> Vec<ParaRun> {
+    let mut out = vec![];
+    let lead: String = l.chars().take_while(|c| c.is_whitespace()).collect();
+    let mut rest = &l[lead.len()..];
+    if !lead.is_empty() {
+        out.push(piece(&lead, false));
+    }
+    if dot {
+        out.push(ParaRun {
+            color: Some(DOT_COLOR.into()),
+            pt: Some(DOT_PT),
+            ..piece(DOT, false)
+        });
+        out.push(piece(" ", false));
+    }
+    // 줄 앞 괄호 이름 — 괄호가 짝이 맞는 데까지(안에 괄호가 또 있어도)
+    if rest.starts_with('(') {
+        let mut depth = 0;
+        for (i, c) in rest.char_indices() {
+            match c {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        out.push(piece(&rest[..=i], true));
+                        rest = &rest[i + 1..];
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    out.extend(marks(rest, false));
+    out
+}
+
+/// 글을 조각으로 — ※ · * 만 돋움체 12pt, 나머지는 휴먼명조 13pt(굵기는 `bold`)
+fn marks(s: &str, bold: bool) -> Vec<ParaRun> {
+    let mut out = vec![];
+    let mut buf = String::new();
+    for c in s.chars() {
+        if c == '※' || c == '*' {
+            if !buf.is_empty() {
+                out.push(piece(&std::mem::take(&mut buf), bold));
+            }
+            out.push(ParaRun {
+                font: Some(MARK_FONT.into()),
+                pt: Some(MARK_PT),
+                ..piece(&c.to_string(), bold)
+            });
+        } else {
+            buf.push(c);
+        }
+    }
+    if !buf.is_empty() {
+        out.push(piece(&buf, bold));
+    }
+    out
 }
 
 /// 2쪽 줄들(줄마다 문단 하나) — 제목 줄은 굵게
@@ -295,7 +368,7 @@ pub fn lines(p: &Page2) -> Vec<Vec<ParaRun>> {
     let mut out = vec![];
     let mut n = 0;
     let mut head = |out: &mut Vec<Vec<ParaRun>>, title: &str| {
-        out.push(run(format!("{} {title}", num(n)), true));
+        out.push(marks(&format!("{} {title}", num(n)), true));
         n += 1;
     };
     head(&mut out, "재난대응 능력강화 훈련 및 점검 실시");
@@ -305,45 +378,45 @@ pub fn lines(p: &Page2) -> Vec<Vec<ParaRun>> {
         p.ndms_sigun.trim().to_string()
     };
     if !sigun.is_empty() {
-        out.push(run(
-            format!(
-                "  국가재난관리시스템(NDMS) 도 주관 정기 훈련 ({}{}): {} / {sigun}",
+        out.push(styled(
+            &format!(
+                " 국가재난관리시스템(NDMS) 도 주관 정기 훈련 ({}{}): {} / {sigun}",
                 md(prev),
                 p.ndms_time.trim(),
                 p.ndms_kind.trim()
             ),
-            false,
+            true,
         ));
     }
-    out.push(run(
-        format!(
-            "  국가재난안전통신망(PS-LTE) 정기교신 점검 ({}16:00): 50개 기관 (시․군 18, 소방․경찰 등 재난대응기관 32)",
+    out.push(styled(
+        &format!(
+            " 국가재난안전통신망(PS-LTE) 정기교신 점검 ({}16:00): 50개 기관 (시․군 18, 소방․경찰 등 재난대응기관 32)",
             md(prev)
         ),
-        false,
+        true,
     ));
     head(&mut out, "경상남도 안전관리대책 추진현황");
     if !p.etc.trim().is_empty() {
-        out.push(run(format!(" (기타 조치사항) {}", p.etc.trim()), false));
+        out.push(styled(&format!(" (기타 조치사항) {}", p.etc.trim()), true));
     }
     for b in &p.blocks {
         head(&mut out, &b.title);
         for l in &b.lines {
-            out.push(run(block_line(l, day), false));
+            // ○ 줄이 꼭지 — 파란 동그라미
+            out.push(styled(&block_line(l, day), t(l).starts_with('○')));
         }
     }
     head(&mut out, "국내 주요 사고");
     if p.accidents.is_empty() {
-        out.push(run("  특이사항 없음".into(), false));
+        out.push(styled(" 특이사항 없음", true));
     }
     for a in &p.accidents {
         for (i, l) in a.lines.iter().enumerate() {
-            let l = if i == 0 {
-                accident_line(l, day)
+            if i == 0 {
+                out.push(styled(&accident_line(l, day), true));
             } else {
-                l.clone()
-            };
-            out.push(run(l, false));
+                out.push(styled(l, false));
+            }
         }
     }
     out
@@ -464,18 +537,52 @@ mod tests {
         );
         assert!(txt[2].contains("(12. 10.(목)16:00)"));
         assert!(txt[3].starts_with('\u{F02B2}'));
-        assert_eq!(txt[4], " (기타 조치사항) 교통안전 모니터링 철저");
+        assert_eq!(txt[4], " ● (기타 조치사항) 교통안전 모니터링 철저");
         assert!(txt[5].starts_with("\u{F02B3} 구제역"));
         assert!(txt[9].starts_with("\u{F02B4} 국내 주요 사고"));
         assert_eq!(
             txt[10],
-            " (화재)12.10.(목)08:09경/서울광진구광장동/연기발생(완진10:08)/인명피해없음"
+            " ● (화재)12.10.(목)08:09경/서울광진구광장동/연기발생(완진10:08)/인명피해없음"
         );
+        // 글꼴 — ※ · * 만 돋움체 12pt, 나머지는 휴먼명조 13pt. 꼭지는 파란색, 줄 앞 괄호 이름은 굵게
+        let all: Vec<ParaRun> = lines(&p).into_iter().flatten().collect();
+        assert!(all.iter().all(|r| if r.text == "※" || r.text == "*" {
+            r.font.as_deref() == Some(MARK_FONT) && r.pt == Some(MARK_PT)
+        } else if r.text == DOT {
+            r.pt == Some(DOT_PT)
+        } else {
+            r.font.as_deref() == Some(FONT) && r.pt == Some(PT)
+        }));
+        assert!(all.iter().any(|r| r.text == "(화재)" && r.bold));
         assert!(
-            lines(&p)
-                .iter()
-                .flatten()
-                .all(|r| r.font.as_deref() == Some(FONT) && r.pt == Some(PT))
+            all.iter()
+                .filter(|r| r.text == DOT)
+                .all(|r| r.color.as_deref() == Some(DOT_COLOR))
         );
+    }
+
+    #[test]
+    fn 줄_꾸미기() {
+        let r = styled(" (통제상황) 05시 (여객선) 1척 ※ 기상악화", true);
+        let ts: Vec<(&str, bool)> = r.iter().map(|x| (x.text.as_str(), x.bold)).collect();
+        assert_eq!(
+            ts,
+            vec![
+                (" ", false),
+                ("●", false),
+                (" ", false),
+                ("(통제상황)", true),
+                (" 05시 (여객선) 1척 ", false),
+                ("※", false),
+                (" 기상악화", false)
+            ]
+        );
+        let r = styled("    (국토부·도로공사) 제설작업*(예비살포 등)", false);
+        assert!(r.iter().any(|x| x.text == "(국토부·도로공사)" && x.bold));
+        assert!(
+            r.iter()
+                .any(|x| x.text == "*" && x.font.as_deref() == Some(MARK_FONT))
+        );
+        assert!(!r.iter().any(|x| x.text == DOT));
     }
 }

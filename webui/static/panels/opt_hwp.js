@@ -29,17 +29,19 @@
         + OPT.line(OPT.txt("시군당"), OPT.inp("daw_per_sigun", v.daw_per_sigun ?? 2, { type: "number", w: 64, min: 1, label: "시군당 다우지점 수" }), OPT.txt("개, 전체"), OPT.inp("daw_total", v.daw_total ?? 10, { type: "number", w: 64, min: 1, label: "전체 다우지점 수" }), OPT.txt("개소까지")) + `</div>`
         + `<div class="msg ok" id="o-rrb" hidden>↑ 강우/강풍 보고서 기준이 켜져 있어 스방 화면의 다우지점 3곳이 들어갑니다</div>`
         + (BJ ? OPT.hint("스방은 하루씩 나눠 받아 합산하므로 기간이 길면 몇 초 더 걸립니다.") : ""));
-      if (강수 && window.__TAURI__) h += OPT.card("2쪽 — 재난안전 예방활동 등", "[예방활동] 칸",
-        OPT.sw("p2_on", v.p2_on !== false, "2쪽 만들기", "끄면 2쪽을 지웁니다. 글꼴은 전부 휴먼명조 13pt")
-        + OPT.line(OPT.txt("① NDMS 훈련"), OPT.inp("p2_ndms_kind", v.p2_ndms_kind || "한파", { w: 90, label: "훈련 종류" }),
-          OPT.inp("p2_ndms_time", v.p2_ndms_time || "11:00", { w: 64, label: "훈련 시각" }),
-          OPT.inp("p2_ndms_sigun", v.p2_ndms_sigun || "", { w: 170, ph: "비우면 요일 차례", label: "훈련 시군" }))
-        + OPT.hint("날짜는 보고일 전날 · 시군은 요일 차례(월 창원·진주·통영 … 금 남해·하동·산청, 주말은 훈련 줄 없음) · PS-LTE 점검 줄은 고정")
-        + OPT.line(OPT.txt("② 기타 조치사항"), OPT.inp("p2_etc", v.p2_etc || "", { w: 430, ph: "예) 도로 결빙 관련 교통안전 모니터링 철저 …", label: "기타 조치사항" }))
-        + `<div class="row2 oline"><span class="otxt">③④ 행안부 일일상황</span><button type="button" class="btn sm" id="p2-pick">파일 고르기</button><span class="otxt" id="p2-name"></span>
-           <input type="hidden" data-k="p2_mois" value="${esc(v.p2_mois || "")}"></div>
-           <div id="p2-list"></div>`
-        + OPT.hint("행안부 「국민 안전관리 일일상황(06시)」 hwpx 를 고르면 대처상황 묶음(구제역 · ASF · AI · 대설 …)과 주요 사고가 보입니다. 넣을 것만 켜 두세요 — ○ 를 떼고 날짜에 요일을 붙여 우리 꼴로 옮깁니다(< > 표는 뺌)."));
+      if (강수 && window.__TAURI__) {
+        const pick = (id, what) => `<div class="row2 oline"><button type="button" class="btn sm" data-dpick>고르기 · 미리보기</button><span class="otxt" id="${id}"></span></div>`
+          + OPT.hint(`${what} 한 창에서 고르고 오른쪽에 보고서 모양으로 봅니다. 그날 한 번 고르면 [만들기]는 다시 묻지 않고, 고르지 않으면 그날 파일을 찾거나 누리집에서 받아 넣습니다.`);
+        h += OPT.card("1쪽 — 상황처리현황 · 사건 · 사고", "소방", pick("p1-name", "경남소방 「소방활동 일일상황보고」 사건 · 사고를"));
+        h += OPT.card("2쪽 만들기", "[예방활동] 칸", OPT.sw("p2_on", v.p2_on !== false, "2쪽 만들기", "끄면 2쪽을 지웁니다. 글꼴은 전부 휴먼명조 13pt"));
+        h += OPT.card("① 재난대응 훈련 · 점검", "",
+          OPT.line(OPT.txt("NDMS 훈련"), OPT.inp("p2_ndms_kind", v.p2_ndms_kind || "한파", { w: 90, label: "훈련 종류" }),
+            OPT.inp("p2_ndms_time", v.p2_ndms_time || "11:00", { w: 64, label: "훈련 시각" }),
+            OPT.inp("p2_ndms_sigun", v.p2_ndms_sigun || "", { w: 170, ph: "비우면 요일 차례", label: "훈련 시군" }))
+          + OPT.hint("날짜는 보고일 전날 · 시군은 요일 차례(월 창원·진주·통영 … 금 남해·하동·산청, 주말은 훈련 줄 없음) · PS-LTE 점검 줄은 고정"));
+        h += OPT.card("② 기타 조치사항", "", OPT.inp("p2_etc", v.p2_etc || "", { w: 430, ph: "예) 도로 결빙 관련 교통안전 모니터링 철저 …", label: "기타 조치사항" }));
+        h += OPT.card("③④ 행안부 대처상황 · 국내 주요 사고", "행안부", pick("p2-name", "행안부 「국민 안전관리 일일상황(06시)」 대처상황 · 주요 사고를"));
+      }
       h += OPT.card("특보 지역 축약", "",
         OPT.line(`<button type="button" class="sw2" role="switch" data-k="hwp_alert_compact" aria-checked="${!!v.hwp_alert_compact}" aria-label="특보 지역 축약"></button>`,
           OPT.txt("제외"), OPT.inp("hwp_alert_compact_threshold", v.hwp_alert_compact_threshold ?? 5, { type: "number", w: 60, min: 0, label: "제외 개수" }), OPT.txt("개 이하면 '전 시군(제외:…)'")));
@@ -48,31 +50,16 @@
       if (task === "weather" && d.wait1700)
         h += OPT.card("17시 대기", "줄 옆 단추", OPT.sw("wait_1700", !!v.wait_1700, "17시 발표 자료를 기다린 뒤 작성", "최대 60분, 1분마다 확인 — 끄면 기다리지 않는다"));
       el.innerHTML = h;
-      /* 2쪽 — 행안부 파일의 묶음 · 사고를 켜고 끄는 목록(data-multi = p2_pick_b · p2_pick_a 로 저장). 저장된 목록이 없으면 다 켠다 */
-      const p2list = async (path, keep) => {
-        const box = el.querySelector("#p2-list"), nm = el.querySelector("#p2-name");
-        if (!box) return;
-        box.innerHTML = ""; nm.textContent = path ? "읽는 중…" : "고른 파일 없음";
-        if (!path) return;
-        let m; try { m = await call("행안부", path); } catch (e) { nm.textContent = "⚠ 읽지 못함 — " + (e?.message || e); return; }
-        if (!m?.blocks) { nm.textContent = "⚠ 읽지 못함"; return; }
-        nm.textContent = m.name;
-        const on = (k, t) => !keep || !Array.isArray(v[k]) || v[k].includes(t);
-        const strip = t => t.replace(/^○\s*/, "");
-        const grp = (k, 제목, xs) => !xs.length ? `<div class="hint">${esc(제목)} — 없음</div>` :
-          `<div class="otxt" style="margin:6px 0 2px"><b>${esc(제목)}</b></div><div class="tg" data-k="${k}" data-multi="1" style="display:flex;flex-direction:column;align-items:stretch;gap:4px">${xs.map(x => {
-            const o = on(k, x.title);
-            return `<span data-v="${esc(x.title)}" class="${o ? "on" : ""}" role="checkbox" aria-checked="${o}" tabindex="0" style="text-align:left;white-space:normal" title="${esc(x.lines.join("\n"))}">${esc(strip(x.title))}</span>`;
-          }).join("")}</div>`;
-        box.innerHTML = grp("p2_pick_b", "③ 대처상황(묶음마다 번호가 붙습니다)", m.blocks) + grp("p2_pick_a", "④ 국내 주요 사고", m.accidents);
-      };
-      el.querySelector("#p2-pick")?.addEventListener("click", async () => {
-        const f = await API.pick_file("", ["한글 (*.hwpx;*.hwp)", "모든 파일 (*.*)"]);
-        if (!f) return;
-        el.querySelector('[data-k="p2_mois"]').value = f;
-        p2list(f, false);
-      });
-      if (강수) p2list(v.p2_mois || "", true);
+      /* 1쪽 소방 · ③④ 행안부 — 고르기 창(app.js dailyDlg). 고른 파일 이름만 보인다 */
+      const nm = x => x && !x.startsWith("skip:") ? x.split(/[\\/]/).pop() : x ? "소방 없이(견본 그대로)" : "고른 파일 없음 — 만들 때 그날 파일을 찾거나 받습니다";
+      const names = () => { const a = el.querySelector("#p1-name"), b = el.querySelector("#p2-name"); if (a) a.textContent = nm(v.p1_fire); if (b) b.textContent = nm(v.p2_mois); };
+      names();
+      el.querySelectorAll("[data-dpick]").forEach(b => b.addEventListener("click", async () => {
+        if (!window.dailyPick) return;
+        await window.dailyPick();
+        try { const r = await API.p("opt_daily", "읽기", []); if (r?.ok) Object.assign(v, r.v?.v || {}); } catch { }
+        names();
+      }));
       const sync = () => {                                // 강우/강풍 보고서 기준이면 출처 · 다우지점 고르기를 흐리게(옛 _보고서따라)
         if (강수) {
           const on = OPT.val(el, "rain_report_basis");
