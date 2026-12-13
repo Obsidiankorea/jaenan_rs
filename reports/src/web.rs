@@ -96,15 +96,30 @@ pub fn posts(src: Src, list: &str) -> Vec<(Option<i32>, u32, u32, String)> {
             static A: LazyLock<Regex> = LazyLock::new(|| {
                 Regex::new(r#"nttId=(\d+)"[^>]*>\s*([^<]*일일상황[^<]*)<"#).unwrap()
             });
-            static T: LazyLock<Regex> =
-                LazyLock::new(|| Regex::new(r"\((\d{1,2})\.\s*(\d{1,2})\s*,\s*0?6시\)").unwrap());
-            A.captures_iter(list)
-                .filter_map(|c| {
-                    let t = T.captures(&c[2])?;
+            // 괄호가 빠진 제목도 있다 — '일일상황보고서12.13, 06시)' (26.12.13)
+            static T: LazyLock<Regex> = LazyLock::new(|| {
+                Regex::new(r"(?:\(|보고서\s*)(\d{1,2})\.\s*(\d{1,2})\s*,\s*0?6\s*시").unwrap()
+            });
+            // 제목을 못 읽으면 그 줄의 등록일(2026.12.13.)로 — 지금까지 등록일은 늘 제목 날짜와 같았다
+            static D: LazyLock<Regex> =
+                LazyLock::new(|| Regex::new(r"(\d{4})\.(\d{2})\.(\d{2})\.").unwrap());
+            let hits: Vec<_> = A.captures_iter(list).collect();
+            hits.iter()
+                .enumerate()
+                .filter_map(|(i, c)| {
+                    let end = c.get(0)?.end();
+                    let next = hits.get(i + 1).and_then(|n| n.get(0)).map_or(list.len(), |m| m.start());
+                    let (y, m, d) = match T.captures(&c[2]) {
+                        Some(t) => (None, t[1].parse().ok()?, t[2].parse().ok()?),
+                        None => {
+                            let t = D.captures(&list[end..next])?;
+                            (Some(t[1].parse().ok()?), t[2].parse().ok()?, t[3].parse().ok()?)
+                        }
+                    };
                     Some((
-                        None,
-                        t[1].parse().ok()?,
-                        t[2].parse().ok()?,
+                        y,
+                        m,
+                        d,
                         format!(
                             "{}/frt/bbs/type001/commonSelectBoardArticle.do?bbsId=BBSMSTR_000000000336&nttId={}",
                             src.host(),
@@ -263,9 +278,12 @@ mod tests {
 		2026. 12. 11.(금) 소방활동상황보고</a></td>"#;
     const FIRE_POST: &str = r#"<li><a href="/common/nttFileDownload.do?fileKey=4ca4b7cb8a22c7340f665b16b9e8003d">소방활동 일일상황보고(12. 12. 토. 06시 기준).hwpx
 		</a></li>"#;
-    const MOIS_LIST: &str = r#"<a href="?nttId=131694" onClick="javascript:fn_egov_inqire_notice('131694', 'BBSMSTR_000000000336'); return false;">국민안전관리 일일상황보고서(12.12, 06시)</a>
+    const MOIS_LIST: &str = r#"<a href="?nttId=131697" onClick="javascript:fn_egov_inqire_notice('131697', 'BBSMSTR_000000000336'); return false;">국민안전관리 일일상황보고서12.13, 06시)</a>
+<a href="?nttId=131694" onClick="javascript:fn_egov_inqire_notice('131694', 'BBSMSTR_000000000336'); return false;">국민안전관리 일일상황보고서(12.12, 06시)</a>
 <a href="?nttId=131556" onClick="javascript:fn_egov_inqire_notice('131556', 'BBSMSTR_000000000336'); return false;">국민안전관리 일일상황보고서(12.8, 06시)_수정</a>
-<a href="?nttId=131555" onClick="javascript:fn_egov_inqire_notice('131555', 'BBSMSTR_000000000336'); return false;">국민안전관리 일일상황보고서(12.8, 06시)</a>"#;
+<a href="?nttId=131555" onClick="javascript:fn_egov_inqire_notice('131555', 'BBSMSTR_000000000336'); return false;">국민안전관리 일일상황보고서(12.8, 06시)</a>
+<a href="?nttId=131500">국민안전관리 일일상황보고서 6시</a></td><td>상황담당관</td><td>
+	2026.12.05.</td>"#;
     const MOIS_POST: &str = r#"<a href="/cmm/fms/FileDown.do?atchFileId=FILE_00151369L-qx_lQ&amp;fileSn=1">
 	<img src="/images/board/icon_file.gif" alt="첨부파일" />
 	261211 국민 안전관리 일일상황(06시)_최종.pdf
@@ -305,6 +323,18 @@ mod tests {
             post_url(Src::Mois, MOIS_LIST, d(12, 12))
                 .unwrap()
                 .ends_with("nttId=131694")
+        );
+        assert!(
+            post_url(Src::Mois, MOIS_LIST, d(12, 13))
+                .unwrap()
+                .ends_with("nttId=131697"),
+            "괄호 빠진 제목"
+        );
+        assert!(
+            post_url(Src::Mois, MOIS_LIST, d(12, 5))
+                .unwrap()
+                .ends_with("nttId=131500"),
+            "제목을 못 읽으면 등록일"
         );
         assert_eq!(post_url(Src::Mois, MOIS_LIST, d(12, 1)), None);
         let (u, n) = file_url(Src::Mois, MOIS_POST).unwrap();
