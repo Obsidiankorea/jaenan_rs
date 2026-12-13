@@ -338,12 +338,17 @@ fn styled(l: &str, dot: bool) -> Vec<ParaRun> {
     out
 }
 
-/// 글을 조각으로 — ※ · * 만 돋움체 12pt, 나머지는 휴먼명조 13pt(굵기는 `bold`)
+/// 글을 조각으로 — ※ 는 그 자리부터 줄 끝까지(※ 위기경보 '심각' · ※ 기상악화), * 는 그 글자만 돋움체 12pt,
+/// 나머지는 휴먼명조 13pt(굵기는 `bold`) — 사용자 2026-12-13 "같은 줄이라도 당구장부터 폰트를 바꿔"
 fn marks(s: &str, bold: bool) -> Vec<ParaRun> {
     let mut out = vec![];
+    let (s, tail) = match s.find('※') {
+        Some(i) => (&s[..i], Some(&s[i..])),
+        None => (s, None),
+    };
     let mut buf = String::new();
     for c in s.chars() {
-        if c == '※' || c == '*' {
+        if c == '*' {
             if !buf.is_empty() {
                 out.push(piece(&std::mem::take(&mut buf), bold));
             }
@@ -358,6 +363,13 @@ fn marks(s: &str, bold: bool) -> Vec<ParaRun> {
     }
     if !buf.is_empty() {
         out.push(piece(&buf, bold));
+    }
+    if let Some(t) = tail {
+        out.push(ParaRun {
+            font: Some(MARK_FONT.into()),
+            pt: Some(MARK_PT),
+            ..piece(t, bold)
+        });
     }
     out
 }
@@ -670,19 +682,35 @@ mod tests {
         );
         // 글꼴 — ※ · * 만 돋움체 12pt, 나머지는 휴먼명조 13pt. 꼭지는 파란색, 줄 앞 괄호 이름은 굵게
         let all: Vec<ParaRun> = lines(&p).into_iter().flatten().collect();
-        assert!(all.iter().all(|r| if r.text == "※" || r.text == "*" {
-            r.font.as_deref() == Some(MARK_FONT) && r.pt == Some(MARK_PT)
-        } else if r.text == DOT {
-            r.pt == Some(DOT_PT)
-        } else {
-            r.font.as_deref() == Some(FONT) && r.pt == Some(PT)
-        }));
+        assert!(
+            all.iter()
+                .all(|r| if r.text.starts_with('※') || r.text == "*" {
+                    r.font.as_deref() == Some(MARK_FONT) && r.pt == Some(MARK_PT)
+                } else if r.text == DOT {
+                    r.pt == Some(DOT_PT)
+                } else {
+                    r.font.as_deref() == Some(FONT) && r.pt == Some(PT)
+                })
+        );
         assert!(all.iter().any(|r| r.text == "(화재)" && r.bold));
         assert!(
             all.iter()
                 .filter(|r| r.text == DOT)
                 .all(|r| r.color.as_deref() == Some(DOT_COLOR))
         );
+    }
+
+    #[test]
+    fn 제목_중간_당구장() {
+        let r = marks(
+            "\u{F02B4} 조류인플루엔자(AI) 대처상황 ※ 위기경보 '심각'(26.10.20.~)",
+            true,
+        );
+        assert_eq!(r.len(), 2);
+        assert_eq!(r[0].font.as_deref(), Some(FONT));
+        assert_eq!(r[1].text, "※ 위기경보 '심각'(26.10.20.~)");
+        assert!(r[1].bold && r[1].font.as_deref() == Some(MARK_FONT) && r[1].pt == Some(MARK_PT));
+        assert_eq!(marks("\u{F02B1} 국내 주요 사고", true).len(), 1);
     }
 
     #[test]
@@ -697,8 +725,7 @@ mod tests {
                 (" ", false),
                 ("(통제상황)", true),
                 (" 05시 (여객선) 1척 ", false),
-                ("※", false),
-                (" 기상악화", false)
+                ("※ 기상악화", false)
             ]
         );
         let r = styled("    (국토부·도로공사) 제설작업*(예비살포 등)", false);
