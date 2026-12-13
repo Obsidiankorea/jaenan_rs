@@ -697,8 +697,9 @@ async function dailyDlg(force, peek) {
       <small>왼쪽에서 체크하면 오른쪽에 보고서 모양으로 바로 보입니다${LIVEP ? "(기상 칸도 지금 자료로)" : "(날씨 칸은 견본 그대로)"}. 그날 파일이 없으면 누리집에서 받습니다 — 두 곳 다 06시 조금 넘어 올라옵니다. 파일을 이 창에 끌어다 놓아도 됩니다.</small></div>
       <div style="display:grid;grid-template-columns:minmax(380px,1fr) minmax(380px,1fr);gap:12px;min-height:0">
         <div style="overflow:auto;min-height:0;padding-right:4px">
-          ${LIVEP ? `<section data-src="wx"><div class="row"><h4 style="margin:0">기상 자료</h4><small class="dwxst hint" style="flex:1"></small><button class="btn sm" data-q="wxnew" title="06시 관측 기온 · 강수량(스방은 06:20쯤 나옴)과 특보를 새로 받아 넣습니다. 예보는 서버가 05:20 에 받아 둔 것을 그대로 씁니다">06시 기온 · 강수량 적용</button></div>
+          ${LIVEP ? `<section data-src="wx"><div class="row"><h4 style="margin:0">기상 자료</h4><small class="dwxst hint" style="flex:1"></small><button class="btn sm" data-q="wxnew" title="스방 강우/강풍(평균강수량 · 다우지점)과 06시 관측 기온 · 특보를 새로 받아 넣습니다. 스방 06시 자료는 06:20쯤 나옵니다. 스방이 꺼져 있으면 기상청 AWS 로 넣습니다. 예보는 서버가 05:20 에 받아 둔 것을 그대로 씁니다">↻ 스방 · 06시 관측 다시 받기</button></div>
             <div class="dbasis"></div>
+            <div class="row" style="gap:8px;font-size:13px;margin-top:4px"><span style="width:118px;flex:none" class="hint" title="1쪽 [현재기온 및 평균 강수량] 표의 강수량 줄 — 「없음」이면 줄을 빼고 제목에서 '및 평균 강수량'도 뺍니다. 둘째 줄은 기상청 AWS 대표지점 값입니다">강수량 표 줄</span><select class="dr1">${RAIN_OPT(v.rain1 ?? "1", true)}</select><span class="hint">둘째 줄</span><select class="dr2">${RAIN_OPT(v.rain2 ?? "0", false)}</select></div>
             <details class="dwxo"><summary class="hint">기상 옵션 — 날씨 칸 · 강수량 · 다우지점 · 특보 · 2쪽</summary><div class="dwxbox"></div></details></section>` : ""}
           ${sec("fire", "1쪽 — 재난안전 상황관리 현황 (경남소방)", `「소방활동 일일상황보고(06시 기준)」 — 상황처리 건수(*창원 더함)는 그대로, 사건 · 사고는 4~5개 체크 <label style="margin-left:6px"><input type="checkbox" class="dskip"${S2.fire.skip ? " checked" : ""}> 1쪽은 견본 그대로(소방 없이)</label>`)}
           ${p2on ? sec("mois", "2쪽 — 재난안전 예방활동 등 (행안부)", "「국민 안전관리 일일상황(06시)」 — 체크한 대처상황 묶음마다 번호가 붙고, 사고는 「국내 주요 사고」 아래로") : `<div class="hint" style="margin-top:10px">2쪽은 옵션에서 꺼 두었습니다.</div>`}
@@ -706,7 +707,7 @@ async function dailyDlg(force, peek) {
         <div class="dp"><span class="dpst">미리보기 준비 중…</span><div class="dpp"></div></div>
       </div>
       <div class="row"><small class="dn hint"></small><span style="flex:1"></span>
-        <label class="hint" style="font-size:13px" title="1쪽 [현재기온 및 평균 강수량] 표의 강수량 줄 — 「없음」이면 줄을 빼고 제목에서 '및 평균 강수량'도 뺍니다. 둘째 줄은 기상청 AWS 대표지점 값입니다">강수량 줄 <select class="dr1">${RAIN_OPT(v.rain1 ?? "1", true)}</select> · 둘째 줄 <select class="dr2">${RAIN_OPT(v.rain2 ?? "0", false)}</select></label>
+        ${LIVEP ? "" : `<label class="hint" style="font-size:13px" title="1쪽 [현재기온 및 평균 강수량] 표의 강수량 줄 — 「없음」이면 줄을 빼고 제목에서 '및 평균 강수량'도 뺍니다. 둘째 줄은 기상청 AWS 대표지점 값입니다">강수량 줄 <select class="dr1">${RAIN_OPT(v.rain1 ?? "1", true)}</select> · 둘째 줄 <select class="dr2">${RAIN_OPT(v.rain2 ?? "0", false)}</select></label>`}
         <button class="btn" data-q="x">취소</button><button class="btn" data-q="tmp" title="고른 것 · 옵션을 저장해 두고 창은 그대로 — 다시 열면 이어서">임시저장</button><button class="btn pri" data-q="ok">만들기</button></div></div>`;
     document.body.append(ov);
     const box = ov.querySelector(".ddlg"), pv = ov.querySelector(".dpp"), pst = ov.querySelector(".dpst"), cnt = ov.querySelector(".dn");
@@ -724,7 +725,7 @@ async function dailyDlg(force, peek) {
     const wxOpts = () => wxEl && window.OPT ? OPT.read(wxEl) : {};
     const showBasis = r => {                                 // 쓴 자료가 언제 기준인지 — 왼쪽 [기상 자료]
       const b = ov.querySelector(".dbasis"), st = ov.querySelector(".dwxst"); if (!b) return;
-      b.innerHTML = (r.basis || []).map(x => `<div class="row" style="gap:8px;font-size:13px"><span style="width:118px;flex:none" class="hint">${esc(x.name)}</span><b style="font-weight:500${/못 받음/.test(x.at) ? ";color:var(--warn)" : ""}">${esc(x.at)}</b></div>`).join("");
+      b.innerHTML = (r.basis || []).map(x => `<div class="row" style="gap:8px;font-size:13px"><span style="width:118px;flex:none${x.src ? ";padding-left:12px" : ""}" class="hint">${x.src ? "└ " : ""}${esc(x.name)}</span><b style="font-weight:500${/못 받음|닿지 않음|비움|그대로 둠/.test(x.at) ? ";color:var(--warn)" : ""}">${esc(x.at)}</b></div>`).join("");
       const warn = (r.log || []).filter(l => /^(⚠|📢)/.test(l));
       st.textContent = `${r.when || ""} 받음${r.age > 1800 ? " · 30분 넘음" : ""}${warn.length ? ` · 알림 ${warn.length}` : ""}`;
       st.title = (r.log || []).join("\n"); st.style.color = r.age > 1800 || warn.length ? "var(--warn)" : "";

@@ -19,6 +19,8 @@ const WEATHER_KEYS: &[&str] = &[
     "do_precip",
     "rain_report_basis",
     "daily_rain_src",
+    "rain1", // 강수량 표 줄(N일간 · 없음) — 기간 · 줄이 바뀐다
+    "rain2",
     "precip_src",
     "daw_src",
     "daw_per_sigun",
@@ -186,8 +188,26 @@ pub fn render(kind: Kind, tm: &str, over: &Value, fresh: bool) -> Result<Value, 
         "ms": t0.elapsed().as_millis(),
         "skipped": made.skipped,
         // 쓴 자료의 기준 시각 — 고르기 창 왼쪽 [기상 자료]
-        "basis": cache.g.full.basis.iter().map(|(n, at)| json!({"name": n, "at": at})).collect::<Vec<_>>(),
+        "basis": basis_rows(&cache.g),
     }))
+}
+
+/// [기상 자료] 줄 — 쓴 자료 기준 시각에, 강수량 줄 아래로 스방 강우/강풍 · 평균강수량 · 다우지점 출처
+fn basis_rows(g: &crate::local::Gathered) -> Vec<Value> {
+    let row = |n: &str, at: &str, src: bool| json!({"name": n, "at": at, "src": src});
+    let mut out = vec![];
+    let mut put = false;
+    for (n, at) in &g.full.basis {
+        out.push(row(n, at, false));
+        if n == "강수량" {
+            out.extend(g.src.iter().map(|(n, at)| row(n, at, true)));
+            put = true;
+        }
+    }
+    if !put {
+        out.extend(g.src.iter().map(|(n, at)| row(n, at, true)));
+    }
+    out
 }
 
 /// 판 이름 → 보고서 종류

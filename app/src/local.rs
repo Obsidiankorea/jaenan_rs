@@ -397,6 +397,8 @@ pub struct Gathered {
     pub maps: Vec<Option<Vec<u8>>>,
     /// 채운 뒤에 붙일 로그(기상청 몇 초 · 못 받은 것 · 스방 조회)
     pub tail: Vec<String>,
+    /// 일일상황보고 강수량 쪽 자료가 어디서 왔나 [(이름, 상태)] — 고르기 창 [기상 자료]의 강수량 줄 아래(스방 강우/강풍 · 평균강수량 · 다우지점)
+    pub src: Vec<(String, String)>,
 }
 
 /// 그날 06시 기준 예보 — 보고서 서버가 05:20 에 받아 둔 것(`GET /api/daily-wx/{yyyymmdd}`, 서버 wxpack.rs)을 먼저 넣는다.
@@ -481,7 +483,7 @@ pub fn gather(
     }
     // 일일상황보고 — 강수량 · [다우지점] 출처(스방 선택). 스방은 기상청보다 먼저 받는다(그래야 강수량을 기상청에 물을지 안다)
     let daily = (kind == Kind::Daily).then(|| daily_plan(p, &ko.precip_start, tm12, log, bang));
-    if let Some((_, plan)) = &daily {
+    if let Some((_, plan, _)) = &daily {
         ko.rain = plan.rain.clone();
     }
     if kind == Kind::Daily {
@@ -502,6 +504,7 @@ pub fn gather(
                 daw: crate::daily::Daw::Picks(v),
                 ..
             },
+            _,
         )) => v.clone(),
         Some((
             o,
@@ -509,6 +512,7 @@ pub fn gather(
                 daw: crate::daily::Daw::Kma,
                 ..
             },
+            _,
         )) => jaenan_reports::daily_daw_kma(&mut ctx, &root, o.per, o.total),
         _ => vec![],
     };
@@ -535,7 +539,9 @@ pub fn gather(
     for x in f.summary() {
         tail.push(format!("⚠️ 기상청 못 받음 — {x}"));
     }
-    if let Some((_, plan)) = daily {
+    let mut src = vec![];
+    if let Some((o, plan, off)) = daily {
+        src = src_rows(&o, &plan, off, &daw, tm12);
         tail.extend(plan.log); // 스방 조회 · 못 받아 비운 칸 · 기상청으로 대신한 것('📢 ' 은 팝업)
     }
     Gathered {
@@ -545,6 +551,7 @@ pub fn gather(
         daw,
         maps,
         tail,
+        src,
     }
 }
 
@@ -586,17 +593,81 @@ pub fn fill(
 
 /// 일일상황보고 스방 선택 → 출처(`crate::daily::plan`). 실행용 설정(`panels::run_prefs` — 스방에 못 닿으면 기상청 쪽으로 가린 값)을 쓴다.
 /// 가려서 못 쓴 선택 · 샘플 재생(녹화에 스방이 없다)은 그렇다고 적는다 — 켜 둔 '강우/강풍 보고서 기준'을 말없이 기상청으로 바꾸지 않게
+/// 스방에 닿지 않아(또는 샘플이라) 스방 선택을 기상청 AWS 로 돌렸나
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum BangOff {
+    No,
+    Sample,
+    Unreachable,
+}
+
+/// [기상 자료] 강수량 쪽 줄 — 스방 강우/강풍 · 평균강수량 · 다우지점이 어디서 왔나(사용자 2026-12-13 "실제로는 스방 강우/강풍 자료로 만든다")
+pub fn src_rows(
+    o: &crate::daily::Opts,
+    plan: &crate::daily::Plan,
+    off: BangOff,
+    daw: &[(f64, String, String)],
+    tm12: &str,
+) -> Vec<(String, String)> {
+    use crate::daily::Daw;
+    use jaenan_core::rain::Given;
+    let now = crate::sample::now();
+    let early = off == BangOff::No
+        && tm12.get(..8) == Some(now.format("%Y%m%d").to_string().as_str())
+        && now.format("%H%M").to_string().as_str() < "0620";
+    let bang = match off {
+        BangOff::Sample => "샘플 재생 — 쓰지 않음(기상청 AWS)".to_string(),
+        BangOff::Unreachable => "스방에 닿지 않음 — 기상청 AWS 로 대신".to_string(),
+        BangOff::No if !o.uses_bangjae() => "쓰지 않음(옵션에서 기상청 AWS)".to_string(),
+        BangOff::No => {
+            let got = matches!(plan.rain, Some(Given::Avg(_))) || matches!(plan.daw, Daw::Picks(_));
+            let mut s = if got {
+                format!("{} 받음", now.format("%H:%M"))
+            } else {
+                "못 받음".to_string()
+            };
+            if early {
+                s.push_str(" · 06시 자료는 06:20쯤");
+            }
+            s
+        }
+    };
+    let avg = match &plan.rain {
+        Some(Given::Avg(m)) if o.basis => format!("스방 강우/강풍 보고서 — 시군 {}곳", m.len()),
+        Some(Given::Avg(m)) => format!("스방 평균강수량 — 시군 {}곳", m.len()),
+        Some(Given::Blank) => "비움 — 스방 못 받음(기상청으로 대신하지 않음)".to_string(),
+        None => "기상청 AWS 대표지점".to_string(),
+    };
+    let daw_s = match &plan.daw {
+        Daw::Picks(_) => format!("스방 순위 — {}곳", daw.len()),
+        Daw::Kma => format!(
+            "기상청 AWS — {}곳(시군당 {} · 모두 {})",
+            daw.len(),
+            o.per,
+            o.total
+        ),
+        Daw::Leave => "그대로 둠 — 스방 못 받음".to_string(),
+    };
+    vec![
+        ("스방 강우/강풍".into(), bang),
+        ("평균강수량".into(), avg),
+        ("다우지점".into(), daw_s),
+    ]
+}
+
 fn daily_plan(
     p: &serde_json::Map<String, serde_json::Value>,
     start: &Option<String>,
     tm12: &str,
     log: &mut Vec<String>,
     bang: &mut dyn crate::daily::Source,
-) -> (crate::daily::Opts, crate::daily::Plan) {
+) -> (crate::daily::Opts, crate::daily::Plan, BangOff) {
+    let mut off = BangOff::No;
     let mut o;
     if crate::sample::active() {
         o = crate::daily::Opts::from_prefs(p); // 스방에 닿나 묻지도 않는다
         if o.uses_bangjae() {
+            off = BangOff::Sample;
             log.push("[샘플] 녹화에는 스방 자료가 없어 스방 선택(강우/강풍 보고서 기준 · 평균강수량 · 다우지점 스방)은 이번에 쓰지 않는다 — 기상청 AWS".into());
         }
         o = o.kma_only();
@@ -613,6 +684,7 @@ fn daily_plan(
             })
             .collect();
         if !names.is_empty() {
+            off = BangOff::Unreachable;
             // 로그만 — 스방 강우/강풍이 기본이라(2026-12-13) 행망 밖에서는 늘 기상청 AWS 로 간다(사용자: 안 닿으면 자동 기상청)
             log.push(format!(
                 "스방 서버({})에 닿지 않아 이번 일일상황보고는 {}을(를) 쓰지 않고 기상청 AWS 로 넣었습니다. 설정은 그대로입니다 — 행망에서 다시 만들면 스방으로 넣습니다.",
@@ -622,7 +694,7 @@ fn daily_plan(
         }
     }
     let plan = crate::daily::plan(&o, tm12, start.as_deref(), bang);
-    (o, plan)
+    (o, plan, off)
 }
 
 /// 이 PC 에서 만드는 카드(기능 키) — 화면의 엔진 표시 · 카드 설명이 쓴다
