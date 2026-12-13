@@ -399,6 +399,55 @@ pub struct Gathered {
     pub tail: Vec<String>,
 }
 
+/// 그날 06시 기준 예보 — 보고서 서버가 05:20 에 받아 둔 것(`GET /api/daily-wx/{yyyymmdd}`, 서버 wxpack.rs)을 먼저 넣는다.
+/// 그 주소들은 기상청을 다시 부르지 않는다. 하루 한 번 받아 이 PC 에 기억(05시 발표가 든 것만). 샘플 재생 중 · 서버가 안 되면 그냥 기상청
+fn preload_wx(tm12: &str, f: &mut crate::kma::JobFetch, log: &mut Vec<String>) {
+    use base64::Engine;
+    static WX: std::sync::Mutex<Option<(String, serde_json::Value)>> = std::sync::Mutex::new(None);
+    let day = tm12.get(..8).unwrap_or("").to_string();
+    if day.len() != 8 || !tm12.ends_with("0600") || crate::sample::active() || cfg!(test) {
+        return;
+    }
+    let mut g = WX.lock().unwrap_or_else(|e| e.into_inner());
+    if g.as_ref().is_none_or(|(d, _)| *d != day) {
+        match tauri::async_runtime::block_on(crate::server::get_json(
+            &format!("/api/daily-wx/{day}"),
+            20,
+        )) {
+            Ok(v) if v["urls"].is_object() => *g = Some((day.clone(), v)),
+            Ok(v) => {
+                log.push(format!(
+                    "[예보] 서버에 받아 둔 예보 없음 — {} · 기상청에서 받습니다",
+                    v["error"].as_str().unwrap_or("?")
+                ));
+                return;
+            }
+            Err(e) => {
+                log.push(format!(
+                    "[예보] 서버에 받아 둔 예보를 못 가져옴 — {e} · 기상청에서 받습니다"
+                ));
+                return;
+            }
+        }
+    }
+    let Some((_, v)) = g.as_ref() else { return };
+    let mut n = 0;
+    for (u, b) in v["urls"].as_object().into_iter().flatten() {
+        if let Some(b) = b
+            .as_str()
+            .and_then(|b| base64::engine::general_purpose::STANDARD.decode(b).ok())
+        {
+            f.preload(u.clone(), b);
+            n += 1;
+        }
+    }
+    log.push(format!(
+        "[예보] 서버가 {}에 받아 둔 예보 {n}개를 씀(단기 {} 발표)",
+        v["at"].as_str().unwrap_or("?"),
+        jaenan_core::tm_text(v["issue"].as_str().unwrap_or(""))
+    ));
+}
+
 /// 자료 받기 — 보고서 [만들기]와 실시간 미리보기가 같이 쓴다. 기상 옵션(스방 · 다우지점 · 강수 기간 · 특보)은 모두 `p` 에서.
 /// `f` · `bang` 은 받은 것을 기억한다 — 미리보기는 같은 것을 넘겨, 기상 옵션을 바꿔도 이미 받은 주소 · 기간은 다시 묻지 않는다.
 /// `maps` 가 있으면 날씨누리 특보 지도를 다시 받지 않는다
@@ -434,6 +483,9 @@ pub fn gather(
     let daily = (kind == Kind::Daily).then(|| daily_plan(p, &ko.precip_start, tm12, log, bang));
     if let Some((_, plan)) = &daily {
         ko.rain = plan.rain.clone();
+    }
+    if kind == Kind::Daily {
+        preload_wx(tm12, f, log);
     }
     let mut ctx = Ctx {
         tm: tm12.to_string(),

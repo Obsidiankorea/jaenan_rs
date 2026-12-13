@@ -24,15 +24,15 @@
               ["bangjae", "스방"], ["kma", "기상청 AWS"]])}</div>`)
           + OPT.hint("스방 = [보고서 › 강우/강풍] 화면 그대로(시·군별 기간누적, 다우지점 순위 3곳, 기간 시작은 날짜만) · 행망(스방)에 닿지 않으면 그때만 자동으로 기상청 AWS. 기상청 AWS = 대표지점 강수량 · 다우지점(아래 출처 · 개수 옵션)")
           + (BJ ? "" : OPT.hint("지금 이 PC 는 스방에 닿지 않아 기상청 AWS 로 들어갑니다(행망에서는 스방)."))
-          + (!BJ ? "" : OPT.warn(W.basis)
+          + ((BJ ? OPT.warn(W.basis) : "")   // 스방 옵션은 이 PC 가 스방에 닿지 않아도 보인다(행망 PC 에서 쓸 값을 미리 고른다 · 사용자 2026-12-13)
           + `<div class="ogrp-src">${OPT.radio("precip_src", v.precip_src || "aws", [["aws", "AWS 기준 강수량", "기상청 대표지점"], ["avg", "평균강수량", "스마트 통합 방재시스템"], ["both", "둘 다 병기", "HWP 서식은 칸이 하나라 평균값으로 들어갑니다(병기는 카톡보고에서만 나뉨)"]])}</div>`
           + OPT.hint("관측망이 달라 값이 다릅니다.")));
       }
       h += OPT.card("다우지점", "[다우지점] 필드",
-        `<div class="ogrp-daw">${BJ ? OPT.radio("daw_src", v.daw_src || "kma", [["kma", "기상청 AWS 만", "경남 53개소 · 기존 방식"], ["bangjae", "스방 데이터", "265개소 · AWS 없는 지점까지"]]) + OPT.warn(W.daw) : ""}`
+        `<div class="ogrp-daw">${OPT.radio("daw_src", v.daw_src || "kma", [["kma", "기상청 AWS 만", "경남 53개소 · 기존 방식"], ["bangjae", "스방 데이터", "265개소 · AWS 없는 지점까지"]]) + (BJ ? OPT.warn(W.daw) : "")}`
         + OPT.line(OPT.txt("시군당"), OPT.inp("daw_per_sigun", v.daw_per_sigun ?? 2, { type: "number", w: 64, min: 1, label: "시군당 다우지점 수" }), OPT.txt("개, 전체"), OPT.inp("daw_total", v.daw_total ?? 10, { type: "number", w: 64, min: 1, label: "전체 다우지점 수" }), OPT.txt("개소까지")) + `</div>`
         + `<div class="msg ok" id="o-rrb" hidden>↑ 스방 강우/강풍이라 스방 화면의 다우지점 3곳이 들어갑니다</div>`
-        + (BJ ? OPT.hint("스방은 하루씩 나눠 받아 합산하므로 기간이 길면 몇 초 더 걸립니다.") : ""));
+        + OPT.hint("스방은 하루씩 나눠 받아 합산하므로 기간이 길면 몇 초 더 걸립니다." + (BJ ? "" : " 지금 이 PC 는 스방에 닿지 않아 스방을 고르면 기상청 AWS 로 들어갑니다.")));
       if (강수) {                                        // 웹(서버판)도 — 고르기 창은 서버에 받아 둔 · 올린 파일로(server/src/dailyweb.rs)
         const pick = (id, what) => `<div class="row2 oline"><button type="button" class="btn sm" data-dpick>고르기 · 미리보기</button><span class="otxt" id="${id}"></span></div>`
           + OPT.hint(`${what} 한 창에서 고르고 오른쪽에 보고서 모양으로 봅니다. 그날 한 번 고르면 [만들기]는 다시 묻지 않고, 고르지 않으면 그날 파일을 찾거나 누리집에서 받아 넣습니다.`);

@@ -36,6 +36,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/kma/{*path}", get(kma_relay))
         .route("/api/daily-src/{src}/{day}", get(daily_src))
         .route("/api/daily-ai", axum::routing::post(daily_ai))
+        .route("/api/daily-wx/{day}", get(daily_wx))
         .route("/files/{name}", get(file))
         .route("/api/logos", any(logos))
         .route("/api/logos/img", get(logo_img))
@@ -807,6 +808,31 @@ async fn kma_relay(
 
 /// 일일상황보고 원자료(경남소방 · 행안부 게시판 첨부 한글 파일) 대신 받기 — 행망 PC 는 누리집에 못 닿을 수 있다.
 /// `/api/daily-src/{fire|mois}/{yyyymmdd}` → 파일 바이트, 이름은 `x-name`(퍼센트 인코딩). 없으면 404 와 까닭
+/// 그날 06시 기준 예보(05:20 에 받아 둔 것 — wxpack.rs). PC 일일상황보고가 기상청 대신 이것부터
+async fn daily_wx(
+    State(app): S,
+    Path(day): Path<String>,
+    headers: HeaderMap,
+    RawQuery(raw): RawQuery,
+) -> Response {
+    if !ok_token(&app, &headers, &query(&raw)) {
+        return unauthorized();
+    }
+    let Ok(day) = chrono::NaiveDate::parse_from_str(&day, "%Y%m%d") else {
+        return send(
+            StatusCode::BAD_REQUEST,
+            json!({"ok": false, "error": "yyyymmdd 만"}),
+        );
+    };
+    match crate::wxpack::get(app.clone(), day).await {
+        Ok(mut v) => {
+            v["ok"] = json!(true);
+            send(StatusCode::OK, v)
+        }
+        Err(e) => send(StatusCode::NOT_FOUND, json!({"ok": false, "error": e})),
+    }
+}
+
 async fn daily_src(
     State(app): S,
     Path((src, day)): Path<(String, String)>,

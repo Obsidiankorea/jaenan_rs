@@ -336,6 +336,11 @@ pub struct JobFetch {
 }
 
 impl JobFetch {
+    /// 미리 받아 둔 몸 — 이 주소는 부르지 않는다(서버가 05:20 에 받아 둔 예보, local::preload_wx)
+    pub fn preload(&mut self, url: String, body: Vec<u8>) {
+        self.memo.insert(url, body);
+    }
+
     /// 끝내 실패한 자료 — "통보문 2/3(HTTP 504)" 꼴, 많이 실패한 것부터
     pub fn summary(&self) -> Vec<String> {
         let mut v: Vec<_> = self.stat.iter().filter(|(_, s)| s.1 > 0).collect();

@@ -489,6 +489,11 @@ pub struct JobFetch {
 }
 
 impl JobFetch {
+    /// 이번에 받은 것 {주소: 몸} — 예보 미리 받기(wxpack)가 꺼내 둔다
+    pub fn memo(&self) -> &HashMap<String, Vec<u8>> {
+        &self.memo
+    }
+
     pub fn new(net: Arc<Net>, progress: Arc<Mutex<Progress>>) -> Self {
         JobFetch {
             net,

@@ -26,6 +26,7 @@ mod ui;
 mod watch;
 mod wiki;
 mod wiki_ai;
+mod wxpack;
 mod zipfile;
 
 use std::sync::Arc;
@@ -223,6 +224,7 @@ async fn serve() -> anyhow::Result<()> {
     tokio::spawn(release::run(app.conf.config.clone()));
     // 일일상황보고 아침 자동 — 06:15 부터 소방 · 행안부 게시판을 보고 07:05 에 만들어 텔레그램으로(끄기 AUTO_DAILY=0)
     tokio::spawn(autodaily::run(app.clone()));
+    tokio::spawn(wxpack::run(app.clone())); // 05:20 그날 예보 미리 받기(PC 일일상황보고가 쓴다)
     // 위키 자동 올리기 — NAS 에 원본 볼트가 연결돼 있으면 10분마다 새 판
     let w = app.wiki.clone();
     tokio::spawn(async move {
