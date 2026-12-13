@@ -246,7 +246,7 @@ pub fn parse_answer(text: &str, cands: &[&Item], manual: usize) -> Result<Vec<Pi
             .into_iter()
             .filter(|f| {
                 FLAGS.contains(&f.as_str())
-                    && !["내용_빈칸", "진화중", "재산_조사중"].contains(&f.as_str())
+                    && !["내용_빈칸", "진화중", "재산_조사중", "실명_가림"].contains(&f.as_str())
             })
             .collect();
         // 사실과 이어진 알림은 코드가 다시 센다
@@ -267,8 +267,9 @@ pub fn parse_answer(text: &str, cands: &[&Item], manual: usize) -> Result<Vec<Pi
         if nums(&reason).iter().any(|n| !src.contains(n.as_str())) {
             reason.clear();
         }
+        // 이름은 가리지 않는다 — 원문 이름 그대로(사용자 2026-12-13 "익명화는 하지마"). 공개본은 검사에만 쓴다
         let (body, fixed) = match check_row(it, &public, &internal) {
-            None => (public, None),
+            None => (internal, None),
             Some(why) => (vec![], Some(why)),
         };
         out.push(Pick {
@@ -507,13 +508,14 @@ mod tests {
             "지어낸 숫자 → 규칙 글"
         );
         assert_eq!(
-            p[1].body[0], "○○고속도로 ○○터널 전 차량화재",
-            "이름 가림은 통과"
+            p[1].body[0], "남해고속도로 함안1터널 전 차량화재",
+            "이름은 가리지 않는다(내용 칸은 원문 이름 그대로)"
         );
+        assert!(!p[1].flags.iter().any(|f| f == "실명_가림"));
         let rs = rows(&v, &p);
         assert_eq!(
             rs.last().unwrap().body,
-            " ○○고속도로 ○○터널 전 차량화재\n K7(2010년식) 1대 전소"
+            " 남해고속도로 함안1터널 전 차량화재\n K7(2010년식) 1대 전소"
         );
         assert_eq!(
             rs[0].body, " 1톤 트럭 대 승용차 충돌",
