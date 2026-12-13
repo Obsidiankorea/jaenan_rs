@@ -93,6 +93,8 @@ pub struct Opts {
     /// 강수량 1강~18강 출처 — None 이면 기상청 AWS(기본). 스방에서 받은 시군 값을 주거나(평균강수량 · '강우/강풍 보고서 기준'),
     /// 일부러 비우게(보고서 기준인데 스방을 못 받음) — 파이썬 `_강수량모으기` → `collect_precipitation(평균값=…)`
     pub rain: Option<rain::Given>,
+    /// 일일상황보고 강수량 줄(N일간) — None 이면 옛 한 줄, 빈 목록이면 줄을 뺀다(사용자 2026-12-13). 첫 줄은 precip_start · rain 을 쓴다
+    pub rain_rows: Option<Vec<u32>>,
 }
 
 /// 칸 값 + 보고서를 꾸밀 거리(서버판 server/jobs._기상그림 이 쓰는 전역들)
@@ -124,7 +126,22 @@ pub fn full(ctx: &mut Ctx, o: &Opts) -> Full {
     steps::step("통보문");
     let notice = notice::fill(ctx, &mut v);
     steps::step("강수량");
-    rain::fill_with(ctx, &mut v, o.precip_start.as_deref(), o.rain.as_ref());
+    match &o.rain_rows {
+        Some(r) if r.is_empty() => {
+            for n in 1..=18 {
+                v.insert(format!("{n}강"), "none".into());
+            }
+            v.insert("기준강수량".into(), "기상청 AWS 지점".into());
+            rain::layout_marks(&mut v, r);
+        }
+        r => {
+            rain::fill_with(ctx, &mut v, o.precip_start.as_deref(), o.rain.as_ref());
+            if let Some(r) = r {
+                rain::layout_marks(&mut v, r);
+                rain::fill_more(ctx, &mut v, r);
+            }
+        }
+    }
     steps::step("단기 · 중기예보");
     let mut md = mid::run(ctx); // 파이썬은 create_weather_summary 안(단기보다 먼저)
     let sh = short::run(ctx);

@@ -115,6 +115,27 @@ pub struct TableAt {
     pub cols: u16,
 }
 
+/// 표 안 표(한 겹) — 바깥 최상위 표 칸 문단에 든 표(일일상황보고 기온 · 강수량 표). rhwp 경로(path) API 로 고친다
+#[derive(Debug, Clone)]
+pub struct InnerTable {
+    pub section: usize,
+    pub para: usize,
+    /// 바깥 표까지 — [(바깥 표 control, 칸 차례, 칸 문단)]
+    pub steps: Vec<(usize, usize, usize)>,
+    /// 칸 문단 안에서 이 표의 control 차례
+    pub control: usize,
+    pub rows: u16,
+    pub cols: u16,
+}
+
+impl InnerTable {
+    fn path(&self) -> Vec<(usize, usize, usize)> {
+        let mut v = self.steps.clone();
+        v.push((self.control, 0, 0));
+        v
+    }
+}
+
 /// 조각 글자 하나 — rhwp_pictures.mjs `rich.runs` 의 한 줄
 #[derive(Debug, Clone, Default)]
 pub struct Run {
@@ -1024,6 +1045,176 @@ impl Doc {
 }
 
 impl Doc {
+    /// 표 안 표(몇 겹이든)를 모두 — 차례는 본문 차례
+    pub fn inner_tables(&self) -> Vec<InnerTable> {
+        fn walk(
+            t: &rhwp::model::table::Table,
+            si: usize,
+            pi: usize,
+            steps: Vec<(usize, usize, usize)>,
+            out: &mut Vec<InnerTable>,
+        ) {
+            for (k, cell) in t.cells.iter().enumerate() {
+                for (cp, p) in cell.paragraphs.iter().enumerate() {
+                    for (ic, c) in p.controls.iter().enumerate() {
+                        if let Control::Table(it) = c {
+                            let mut st = steps.clone();
+                            if let Some(last) = st.last_mut() {
+                                last.1 = k;
+                                last.2 = cp;
+                            }
+                            out.push(InnerTable {
+                                section: si,
+                                para: pi,
+                                steps: st.clone(),
+                                control: ic,
+                                rows: it.row_count,
+                                cols: it.col_count,
+                            });
+                            st.push((ic, 0, 0));
+                            walk(it, si, pi, st, out);
+                        }
+                    }
+                }
+            }
+        }
+        let mut out = vec![];
+        for (si, sec) in self.core.document().sections.iter().enumerate() {
+            for (pi, para) in sec.paragraphs.iter().enumerate() {
+                for (ci, ctl) in para.controls.iter().enumerate() {
+                    match ctl {
+                        Control::Table(t) => walk(t, si, pi, vec![(ci, 0, 0)], &mut out),
+                        // 글상자 안 표(일일상황보고 둥근 상자) — rhwp 경로는 첫 단계만 글상자를 받는다
+                        Control::Shape(sh) => {
+                            let Some(tb) = sh
+                                .textbox_shape_at(0)
+                                .and_then(|x| x.drawing())
+                                .and_then(|d| d.text_box.as_ref())
+                            else {
+                                continue;
+                            };
+                            for (cp, p) in tb.paragraphs.iter().enumerate() {
+                                for (ic, c) in p.controls.iter().enumerate() {
+                                    if let Control::Table(it) = c {
+                                        out.push(InnerTable {
+                                            section: si,
+                                            para: pi,
+                                            steps: vec![(ci, 0, cp)],
+                                            control: ic,
+                                            rows: it.row_count,
+                                            cols: it.col_count,
+                                        });
+                                        walk(it, si, pi, vec![(ci, 0, cp), (ic, 0, 0)], &mut out);
+                                    }
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        out
+    }
+    fn inner_ref(&self, it: &InnerTable) -> Option<&rhwp::model::table::Table> {
+        let para = self
+            .core
+            .document()
+            .sections
+            .get(it.section)?
+            .paragraphs
+            .get(it.para)?;
+        let mut ctls = &para.controls;
+        for (i, &(ci, k, cp)) in it.steps.iter().enumerate() {
+            let ps = match ctls.get(ci)? {
+                Control::Table(t) => &t.cells.get(k)?.paragraphs,
+                Control::Shape(sh) if i == 0 => {
+                    &sh.textbox_shape_at(k)?
+                        .drawing()?
+                        .text_box
+                        .as_ref()?
+                        .paragraphs
+                }
+                _ => return None,
+            };
+            ctls = &ps.get(cp)?.controls;
+        }
+        match ctls.get(it.control)? {
+            Control::Table(x) => Some(x),
+            _ => None,
+        }
+    }
+    /// 다시 잰 줄 · 열 수(줄을 넣고 뺀 뒤)
+    pub fn inner_refresh(&self, it: &InnerTable) -> InnerTable {
+        let mut n = it.clone();
+        if let Some(t) = self.inner_ref(it) {
+            n.rows = t.row_count;
+            n.cols = t.col_count;
+        }
+        n
+    }
+    fn inner_cell(&self, it: &InnerTable, r: u16, c: u16) -> Option<(usize, String)> {
+        let t = self.inner_ref(it)?;
+        t.cells
+            .iter()
+            .enumerate()
+            .find(|(_, x)| x.row == r && x.col == c)
+            .map(|(i, x)| {
+                (
+                    i,
+                    x.paragraphs
+                        .iter()
+                        .map(|p| p.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                )
+            })
+    }
+    pub fn inner_cell_text(&self, it: &InnerTable, r: u16, c: u16) -> String {
+        self.inner_cell(it, r, c).map(|x| x.1).unwrap_or_default()
+    }
+    pub fn inner_delete_row(&mut self, it: &InnerTable, r: u16) -> Result<()> {
+        self.core
+            .delete_table_row_by_path_native(it.section, it.para, &it.path(), r)
+            .map_err(e)?;
+        Ok(())
+    }
+    /// 줄 r 아래(below) 또는 위에 같은 모양 빈 줄
+    pub fn inner_insert_row(&mut self, it: &InnerTable, r: u16, below: bool) -> Result<()> {
+        self.core
+            .insert_table_row_by_path_native(it.section, it.para, &it.path(), r, below)
+            .map_err(e)?;
+        Ok(())
+    }
+    /// 칸 첫 문단 글을 바꾼다(글자 모양은 그 자리 것)
+    pub fn inner_set_cell_text(
+        &mut self,
+        it: &InnerTable,
+        r: u16,
+        c: u16,
+        text: &str,
+    ) -> Result<()> {
+        let (ci, _) = self.inner_cell(it, r, c).ok_or("칸이 없다")?;
+        let mut path = it.steps.clone();
+        path.push((it.control, ci, 0));
+        let len = self
+            .inner_ref(it)
+            .and_then(|t| t.cells.get(ci))
+            .and_then(|x| x.paragraphs.first())
+            .map_or(0, |p| p.text.chars().count());
+        if len > 0 {
+            self.core
+                .delete_text_in_cell_by_path(it.section, it.para, &path, 0, len)
+                .map_err(e)?;
+        }
+        if !text.is_empty() {
+            self.core
+                .insert_text_in_cell_by_path(it.section, it.para, &path, 0, text)
+                .map_err(e)?;
+        }
+        Ok(())
+    }
+
     /// 쪽 수 · 쪽 하나를 SVG 로(눈으로 보는 시험용)
     pub fn page_count(&self) -> u32 {
         self.core.page_count()

@@ -661,6 +661,10 @@ async function dailyWait() {
   });
 }
 
+/* 일일상황보고 강수량 줄 고르기(사용자 2026-12-13) — N일간 · 없음 */
+const RAIN_OPT = (cur, first) => (first ? [["1", "1일"], ["2", "2일간"], ["3", "3일간"], ["5", "5일간"], ["7", "7일간"], ["0", "없음"]]
+  : [["0", "없음"], ["1", "1일"], ["2", "2일간"], ["3", "3일간"], ["5", "5일간"], ["7", "7일간"]])
+  .map(([k, t]) => `<option value="${k}"${String(cur) === k ? " selected" : ""}>${t}</option>`).join("");
 async function dailyDlg(force, peek) {
   const P = (fn, ...a) => API.p("opt_daily", fn, a).then(r => { if (!r?.ok) throw new Error(r?.err || "실패"); return r.v; });
   let v = {}; try { v = (await P("읽기"))?.v || {}; } catch { }
@@ -697,7 +701,9 @@ async function dailyDlg(force, peek) {
         </div>
         <div class="dp"><span class="dpst">미리보기 준비 중…</span><div class="dpp"></div></div>
       </div>
-      <div class="row"><small class="dn hint"></small><span style="flex:1"></span><button class="btn" data-q="x">취소</button><button class="btn pri" data-q="ok">만들기</button></div></div>`;
+      <div class="row"><small class="dn hint"></small><span style="flex:1"></span>
+        <label class="hint" style="font-size:13px" title="1쪽 [현재기온 및 평균 강수량] 표의 강수량 줄 — 「없음」이면 줄을 빼고 제목에서 '및 평균 강수량'도 뺍니다. 둘째 줄은 기상청 AWS 대표지점 값입니다">강수량 줄 <select class="dr1">${RAIN_OPT(v.rain1 ?? "1", true)}</select> · 둘째 줄 <select class="dr2">${RAIN_OPT(v.rain2 ?? "0", false)}</select></label>
+        <button class="btn" data-q="x">취소</button><button class="btn pri" data-q="ok">만들기</button></div></div>`;
     document.body.append(ov);
     const box = ov.querySelector(".ddlg"), pv = ov.querySelector(".dpp"), pst = ov.querySelector(".dpst"), cnt = ov.querySelector(".dn");
     const el = k => ov.querySelector(`section[data-src="${k}"]`);
@@ -706,6 +712,7 @@ async function dailyDlg(force, peek) {
     const values = () => ({
       pick_day: ymd, pick_at: Date.now(), p1_ai: sameAI() ? ai.map(x => ({ key: x.key, body: x.body })) : [],
       p1_fire: S2.fire.skip ? skipKey : S2.fire.path, p1_pick: picks("fire"),
+      rain1: ov.querySelector(".dr1")?.value ?? "1", rain2: ov.querySelector(".dr2")?.value ?? "0",
       ...(p2on ? { p2_mois: S2.mois.path, p2_pick_b: picks("mois", "p2_pick_b"), p2_pick_a: picks("mois", "p2_pick_a"), p2_ai: ai2 || {} } : {}),
     });
     /* 오른쪽 — 고른 대로 서식을 채워 쪽마다(늦게 온 옛 답은 버린다) */

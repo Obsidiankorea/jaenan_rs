@@ -192,7 +192,11 @@ fn preview(conf: &crate::conf::Conf, p: &Map<String, Value>, tm: &str) -> Result
         &conf.root,
         jaenan_reports::template_of("daily").ok_or("일일상황보고 서식이 없습니다")?,
     );
-    jaenan_reports::daily_preview(&tpl, p1.as_ref(), p2.as_ref())
+    let rows = jaenan_core::rain::rows_opt(
+        p.get("rain1").and_then(Value::as_str),
+        p.get("rain2").and_then(Value::as_str),
+    );
+    jaenan_reports::daily_preview(&tpl, p1.as_ref(), p2.as_ref(), rows.as_deref())
         .map(|pages| json!({"pages": pages, "log": o.log}))
 }
 

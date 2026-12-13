@@ -56,6 +56,8 @@ pub const KEYS_DAILY: &[&str] = &[
     "do_precip",
     "precip_start",
     "precip_days",
+    "rain1",
+    "rain2",
     "rain_report_basis",
     "daily_rain_src",
     "precip_src",

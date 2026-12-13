@@ -417,6 +417,19 @@ pub fn gather(
     let calls0 = f.calls;
     let mut ko = crate::kma::opts_from(p);
     ko.alerts.pre = p.get(pre_key).and_then(|v| v.as_bool()).unwrap_or(false); // 보고서 옵션 '예비특보 포함'
+    // 일일상황보고 강수량 줄(N일간 · 없음) — 첫 줄이 1일이 아니면 그 기간으로(사용자 2026-12-13)
+    if kind == Kind::Daily {
+        ko.rain_rows = jaenan_core::rain::rows_opt(
+            p.get("rain1").and_then(|v| v.as_str()),
+            p.get("rain2").and_then(|v| v.as_str()),
+        );
+        if let Some(&d) = ko.rain_rows.as_ref().and_then(|r| r.first())
+            && d != 1
+            && ko.precip_start.is_none()
+        {
+            ko.precip_start = jaenan_core::rain::days_start(tm12, d);
+        }
+    }
     // 일일상황보고 — 강수량 · [다우지점] 출처(스방 선택). 스방은 기상청보다 먼저 받는다(그래야 강수량을 기상청에 물을지 안다)
     let daily = (kind == Kind::Daily).then(|| daily_plan(p, &ko.precip_start, tm12, log, bang));
     if let Some((_, plan)) = &daily {

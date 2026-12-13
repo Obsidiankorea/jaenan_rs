@@ -150,6 +150,19 @@ fn day_of(start: Option<NaiveDate>, end: Option<NaiveDate>, hm: &str) -> Option<
     }
 }
 
+/// 인적 칸 둘째 줄 — 짧으면('(남/40대)') 앞 빈칸 6개로 오른쪽에, 길면('(남/60대 외 1명)') 빈칸 없이(사용자 2026-12-13 — 한 줄로,
+/// 빈칸을 빼서라도. 그래도 넘치면 조판 다듬기가 자간 · 장평을 줄여 한 줄에 넣는다 — `hwp::tidy` 괄호 한 덩어리 칸)
+pub fn who_line(who: &str) -> String {
+    let n = who.chars().count();
+    if n == 0 {
+        String::new()
+    } else if n <= 8 {
+        format!("      {who}")
+    } else {
+        who.to_string()
+    }
+}
+
 /// '경상 1명(여/60대)' → ('경상 1명', '(여/60대)'). 없으면 '-' · 인적만 있으면 '확인'
 /// 여럿이면 다 — '사망 1명(남/50대), 부상 2명(여/30대)' → ('사망 1명, 부상 2명', '(남/50대) (여/30대)')
 fn split_people(rest: &str) -> (String, String) {
@@ -733,11 +746,7 @@ pub fn fill(doc: &mut jaenan_hwp::Doc, p: &Page1) -> Result<(), String> {
         )?;
         doc.set_cell_para(&t, n, 2, 1, &[(r.body.clone(), body_id)])?;
         doc.set_cell_para(&t, n, 3, 0, &[(format!("(인명) {}", r.people), people_id)])?;
-        let who = if r.who.is_empty() {
-            String::new()
-        } else {
-            format!("      {}", r.who)
-        };
+        let who = who_line(&r.who);
         doc.set_cell_para(&t, n, 3, 1, &[(who, who_id)])?;
         doc.set_cell_para(&t, n, 3, 2, &[(format!("(재산) {}", r.money), money_id)])?;
     }
@@ -828,6 +837,9 @@ mod tests {
 
     #[test]
     fn 인명피해는_여럿이면_다_넣는다() {
+        assert_eq!(who_line("(남/40대)"), "      (남/40대)");
+        assert_eq!(who_line("(남/60대 외 1명)"), "(남/60대 외 1명)");
+        assert_eq!(who_line(""), "");
         let (p, w) = split_people("사망 1명(남/50대), 부상 2명(여/30대)");
         assert_eq!(p, "사망 1명, 부상 2명");
         assert_eq!(w, "(남/50대) (여/30대)");

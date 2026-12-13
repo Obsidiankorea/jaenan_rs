@@ -438,6 +438,7 @@ pub fn opts_from(p: &serde_json::Map<String, serde_json::Value>) -> jaenan_core:
             }),
         },
         rain: None, // 기상청 AWS — 일일상황보고 스방 선택은 local.rs 가 정한다(crate::daily)
+        rain_rows: None, // 일일상황보고 강수량 줄도 local.rs 가 정한다
     }
 }
 

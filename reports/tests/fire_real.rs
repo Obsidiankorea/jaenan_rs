@@ -92,7 +92,7 @@ fn 미리보기_그리기() {
     let tpl = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../template/서버/재난상황과/02_일일상황보고.template");
     let t = std::time::Instant::now();
-    let pages = jaenan_reports::daily_preview(&tpl, Some(&p1), Some(&p2)).unwrap();
+    let pages = jaenan_reports::daily_preview(&tpl, Some(&p1), Some(&p2), Some(&[1, 5])).unwrap();
     println!("쪽 {} · {:?}", pages.len(), t.elapsed());
     let out = std::env::var("OUT").unwrap();
     std::fs::create_dir_all(&out).unwrap();

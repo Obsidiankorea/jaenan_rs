@@ -6,7 +6,7 @@
 //! 파이썬 `collect_precipitation(평균값=…)` 과 같이 기상청을 부르지 않고 그 값을 쓴다.
 
 use crate::{Ctx, REP_STN, Values, kma};
-use chrono::{Datelike, Duration, NaiveDateTime, Timelike};
+use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, Timelike};
 use std::collections::HashMap;
 
 /// (시작, 끝) — 시작을 안 주면 전일 00시. 끝은 기준 일시의 정시
@@ -128,6 +128,86 @@ fn rn_day(ctx: &mut Ctx, tm: &str) -> HashMap<u32, f64> {
     out
 }
 
+/// 일일상황보고 강수량 줄(사용자 2026-12-13) — rain1 · rain2 = 'N'(N일간) · '0'(없음). 둘 다 안 주면 None(옛 한 줄 그대로)
+pub fn rows_opt(r1: Option<&str>, r2: Option<&str>) -> Option<Vec<u32>> {
+    if r1.is_none() && r2.is_none() {
+        return None;
+    }
+    let d = |s: Option<&str>, def: u32| {
+        s.and_then(|x| x.trim().parse::<u32>().ok())
+            .unwrap_or(def)
+            .min(31)
+    };
+    Some(
+        [d(r1, 1), d(r2, 0)]
+            .into_iter()
+            .filter(|&x| x > 0)
+            .collect(),
+    )
+}
+
+/// N일간 시작 — 기준 일시 날짜에서 N일 앞 00시('YYYYMMDD00'). 1일 = 전일 00시(옛 기본)
+pub fn days_start(tm: &str, days: u32) -> Option<String> {
+    let d = NaiveDate::parse_from_str(tm.get(..8)?, "%Y%m%d").ok()?;
+    Some(
+        (d - Duration::days(days as i64))
+            .format("%Y%m%d00")
+            .to_string(),
+    )
+}
+
+/// 표 왼쪽 칸 이름 — 1일은 옛 그대로 '강수량(mm)', 그 밖은 '5일간(mm)'
+pub fn row_label(days: u32) -> String {
+    if days <= 1 {
+        "강수량(mm)".into()
+    } else {
+        format!("{days}일간(mm)")
+    }
+}
+
+/// 표 모양 표시 — '강수량줄'(줄 수) · '강수량이름@k'. 보고서가 이걸 보고 줄을 빼거나 늘린다(`jaenan_reports` rain_layout)
+pub fn layout_marks(v: &mut Values, rows: &[u32]) {
+    v.insert("강수량줄".into(), rows.len().to_string());
+    for (k, d) in rows.iter().enumerate() {
+        v.insert(format!("강수량이름@{k}"), row_label(*d));
+    }
+}
+
+/// 둘째 줄부터 — 기상청 AWS N일간. 칸 '{n}강@{k}', 기준강수량 뒤에 ' · 5일간 12.8. ~ 13.'
+pub fn fill_more(ctx: &mut Ctx, v: &mut Values, rows: &[u32]) {
+    for (k, &days) in rows.iter().enumerate().skip(1) {
+        for n in 1..=18 {
+            v.insert(format!("{n}강@{k}"), "none".into());
+        }
+        if ctx.kind.skip("시간대별강수") {
+            continue;
+        }
+        let Some((st, en)) = days_start(&ctx.tm, days).and_then(|s| period(&ctx.tm, Some(&s)))
+        else {
+            continue;
+        };
+        let range = basis_text(st, en).replace(" 기상청 AWS 지점", "");
+        let b = v.get("기준강수량").cloned().unwrap_or_default();
+        let nb = if b.is_empty() || b == "none" {
+            format!("{days}일간 {range} 기상청 AWS 지점")
+        } else if b.contains("기상청") {
+            format!("{b} · {days}일간 {range}")
+        } else {
+            format!("{b} · {days}일간 {range} 기상청 AWS")
+        };
+        v.insert("기준강수량".into(), nb);
+        let ps = pieces(st, en);
+        let got: Vec<HashMap<u32, f64>> = ps.iter().map(|(tm, _)| rn_day(ctx, tm)).collect();
+        for (i, stn) in REP_STN.iter().enumerate() {
+            let vals: Vec<Option<f64>> = got.iter().map(|g| g.get(stn).copied()).collect();
+            if vals.iter().all(|x| x.is_some()) {
+                let sum: f64 = ps.iter().zip(&vals).map(|((_, s), x)| s * x.unwrap()).sum();
+                v.insert(format!("{}강@{k}", i + 1), format!("{:.1}", sum.max(0.0)));
+            }
+        }
+    }
+}
+
 pub fn fill(ctx: &mut Ctx, v: &mut Values, start: Option<&str>) {
     fill_with(ctx, v, start, None)
 }
@@ -181,6 +261,21 @@ pub fn fill_with(ctx: &mut Ctx, v: &mut Values, start: Option<&str>, given: Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 강수량_줄_옵션() {
+        assert_eq!(rows_opt(None, None), None);
+        assert_eq!(rows_opt(Some("1"), None), Some(vec![1]));
+        assert_eq!(rows_opt(Some("1"), Some("5")), Some(vec![1, 5]));
+        assert_eq!(rows_opt(Some("0"), Some("0")), Some(vec![]));
+        assert_eq!(rows_opt(Some("0"), Some("5")), Some(vec![5]));
+        assert_eq!(days_start("202612130600", 1).as_deref(), Some("2026121200"));
+        assert_eq!(days_start("202612130600", 5).as_deref(), Some("2026120800"));
+        let (s, e) = period("202612130600", days_start("202612130600", 5).as_deref()).unwrap();
+        assert_eq!(basis_text(s, e), "12.8. ~ 13. 기상청 AWS 지점");
+        assert_eq!(row_label(1), "강수량(mm)");
+        assert_eq!(row_label(5), "5일간(mm)");
+    }
 
     #[test]
     fn pieces_like_python() {

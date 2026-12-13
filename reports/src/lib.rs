@@ -290,13 +290,63 @@ pub fn file_name_shown(f: &std::path::Path) -> String {
     }
 }
 
+/// 일일상황보고 [현재기온 및 평균 강수량] 표의 강수량 줄 — core 가 남긴 '강수량줄'(줄 수) · '강수량이름@k' · '{n}강@k' 대로.
+/// 0 이면 줄을 지우고 제목에서 '및 평균 강수량'을 뺀다. 2 면 첫 줄을 복제해 둘째 줄 값을 넣는다. 표시가 없으면(옛 한 줄) 그대로
+pub fn rain_layout(doc: &mut jaenan_hwp::Doc, v: &jaenan_core::Values) -> jaenan_hwp::Result<()> {
+    let Some(n) = v.get("강수량줄").and_then(|s| s.parse::<usize>().ok()) else {
+        return Ok(());
+    };
+    // 바깥 상자 표 안의 표 — 셋째 줄 첫 칸이 '강수량(mm)'
+    let Some(t) = doc
+        .inner_tables()
+        .into_iter()
+        .find(|t| t.rows >= 3 && t.cols >= 19 && doc.inner_cell_text(t, 2, 0).contains("강수량"))
+    else {
+        return Err("기온 · 강수량 표를 못 찾음".into());
+    };
+    if n == 0 {
+        doc.inner_delete_row(&t, 2)?;
+        doc.replace_all("및 평균 강수량", "")?;
+        doc.replace_all("현재기온 ]", "현재기온]")?;
+        return Ok(());
+    }
+    if let Some(l) = v.get("강수량이름@0")
+        && doc.inner_cell_text(&t, 2, 0).trim() != l
+    {
+        doc.inner_set_cell_text(&t, 2, 0, l)?;
+    }
+    for k in 1..n {
+        let r = 2 + k as u16;
+        doc.inner_insert_row(&t, r - 1, true)?;
+        let t = doc.inner_refresh(&t);
+        if let Some(l) = v.get(&format!("강수량이름@{k}")) {
+            doc.inner_set_cell_text(&t, r, 0, l)?;
+        }
+        for c in 1..=18u16 {
+            let x = v
+                .get(&format!("{c}강@{k}"))
+                .filter(|s| !s.is_empty() && *s != "none")
+                .map_or(" ", String::as_str)
+                .to_string();
+            doc.inner_set_cell_text(&t, r, c, &x)?;
+        }
+    }
+    Ok(())
+}
+
 /// 일일상황보고 고르기 창 미리보기 — 서식에 1쪽 소방 · 2쪽 행안부만 넣고 쪽마다 SVG(날씨 칸은 서식 그대로)
 pub fn daily_preview(
     tpl: &std::path::Path,
     p1: Option<&fire::Page1>,
     p2: Option<&mois::Page2>,
+    rain_rows: Option<&[u32]>,
 ) -> std::result::Result<Vec<String>, String> {
     let mut d = jaenan_hwp::Doc::open_path(tpl).map_err(|e| e.to_string())?;
+    if let Some(r) = rain_rows {
+        let mut v = jaenan_core::Values::new();
+        jaenan_core::rain::layout_marks(&mut v, r);
+        rain_layout(&mut d, &v).map_err(|e| e.to_string())?;
+    }
     if let Some(p) = p1 {
         fire::fill(&mut d, p)?;
     }
@@ -713,6 +763,10 @@ pub fn situation(
         doc.fill(k, v)?;
     }
     if ctx.kind == Kind::Daily {
+        // 강수량 줄 — 빼거나(제목 '및 평균 강수량'도) 둘째 줄(N일간)을 붙인다(사용자 2026-12-13)
+        if let Err(e) = rain_layout(&mut doc, &vals) {
+            made.skipped.push(format!("강수량 줄: {e}"));
+        }
         // 조판 다듬기 — 단어 단위 줄 나눔 · 2.5줄→2줄 · 내어쓰기 · 문단 위 여백 · *, ※ 작은 맑은 고딕(jaenan_hwp::tidy)
         made.tidy = Some(doc.tidy(&jaenan_hwp::Tidy::default())?);
     }

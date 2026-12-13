@@ -180,6 +180,9 @@ pub fn specs(job: &str) -> Vec<(&'static str, Spec)> {
                 ("daw_src", Choice(&["kma", "bangjae"])),
                 ("precip_avg", Bool),
                 ("rain_start", Dt),
+                // 강수량 줄 — N일간 · 0 = 없음(사용자 2026-12-13)
+                ("rain1", Choice(&["0", "1", "2", "3", "5", "7"])),
+                ("rain2", Choice(&["0", "1", "2", "3", "5", "7"])),
                 // 1 · 2쪽 원자료(받아 둔 곳 daily_src 안만 — daily_src_ok) · 고른 항목 · 아침 자동 AI 줄 · 2쪽 훈련 줄
                 ("fire_file", Text(600)),
                 ("mois_file", Text(600)),
@@ -840,9 +843,24 @@ fn situation(
             compact,
         },
         rain: None,
+        rain_rows: None,
     };
-    let mut daw_blank = false;
     if kind == Kind::Daily {
+        ko.rain_rows = jaenan_core::rain::rows_opt(
+            a.get("rain1").and_then(Value::as_str),
+            a.get("rain2").and_then(Value::as_str),
+        );
+        // 첫 줄이 1일이 아니면 그 기간으로(강수 시작을 따로 주지 않았을 때)
+        if let Some(&d) = ko.rain_rows.as_ref().and_then(|r| r.first())
+            && d != 1
+            && ko.precip_start.is_none()
+        {
+            ko.precip_start = jaenan_core::rain::days_start(&tm, d);
+        }
+    }
+    let no_rain = ko.rain_rows.as_ref().is_some_and(|r| r.is_empty());
+    let mut daw_blank = false;
+    if kind == Kind::Daily && !no_rain {
         if b("rain_basis") {
             ko.rain = Some(jaenan_core::rain::Given::Blank);
             daw_blank = true;

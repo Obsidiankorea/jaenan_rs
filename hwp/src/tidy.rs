@@ -37,6 +37,8 @@ pub struct Tidy {
     /// `*` · `※` 문단은 조금 더
     pub note_min_ratio: i32,
     pub note_min_spacing: i32,
+    /// 이 글이 든 본문 문단은 무조건 한 줄 — 자간 · 장평을 한글 한계(장평 50% · 자간 -50%)까지(사용자 2026-12-13 PS-LTE 줄)
+    pub one_line: Vec<String>,
 }
 
 impl Default for Tidy {
@@ -52,6 +54,7 @@ impl Default for Tidy {
             min_spacing: -10,
             note_min_ratio: 86,
             note_min_spacing: -14,
+            one_line: vec!["(PS-LTE)".into()],
         }
     }
 }
@@ -100,6 +103,12 @@ const PX: f64 = 150.0;
 /// 내어쓰기 값(문단 모양 저장값) — 늘 짝수. 홀수면 한글이 단위를 CHAR(글자 수)로 읽어 둘째 줄이 멀리 밀린다
 fn hang_value(px: f64, f: f64) -> i64 {
     ((px * f / 2.0).round() as i64) * 2
+}
+
+/// 칸 문단이 괄호 한 덩어리 — '  (남/60대 외 1명)'
+fn one_group(t: &str) -> bool {
+    let t = t.trim();
+    t.starts_with('(') && t.ends_with(')') && !t.contains('\n') && t[1..].find('(').is_none()
 }
 
 fn is_pua(c: char) -> bool {
@@ -426,6 +435,15 @@ impl Doc {
             }
             self.set_para(l, &word)?;
             self.tidy_lines(l, o, false, &mut log)?;
+            // 괄호 한 덩어리 칸('(남/60대 외 1명)') — 한 줄로(사용자 2026-12-13). 더 세게 줄인다
+            if one_group(&t) {
+                let n = t.chars().count();
+                if let Some(true) =
+                    self.squeeze(l, 0, n, 1, o.note_min_ratio - 6, o.note_min_spacing - 6)?
+                {
+                    log.squeezed += 1;
+                }
+            }
         }
         // 2. 본문
         let mut fx: Option<f64> = None; // 내어쓰기 값 / px
@@ -477,8 +495,15 @@ impl Doc {
                 self.set_para(l, &json!({"indent": -hang_value(x1 - x0, f)}))?;
                 log.hung += 1;
             }
-            // 2.5줄 → 2줄 · *, ※ 는 두 줄 안
-            self.tidy_lines(l, o, note, &mut log)?;
+            // 2.5줄 → 2줄 · *, ※ 는 두 줄 안 · 무조건 한 줄
+            if o.one_line.iter().any(|k| t.contains(k.as_str())) {
+                let n = t.chars().count();
+                if let Some(true) = self.squeeze(l, 0, n, 1, 50, -50)? {
+                    log.squeezed += 1;
+                }
+            } else {
+                self.tidy_lines(l, o, note, &mut log)?;
+            }
             // 문단 위 여백 — 새 항목(제목 5pt · ● · - 4pt), 앞 문단이 비지 않았고 지금 여백이 없을 때
             let g = match cls {
                 Class::Head => o.head_gap,
@@ -549,6 +574,14 @@ impl Doc {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 괄호_한_덩어리_칸() {
+        assert!(one_group("(남/60대 외 1명)"));
+        assert!(one_group("      (남/40대)"));
+        assert!(!one_group("(인명) 경상 1명"));
+        assert!(!one_group("(남/50대) (여/30대)"));
+    }
 
     #[test]
     fn 머리_갈래와_길이() {

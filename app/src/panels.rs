@@ -112,7 +112,11 @@ pub async fn call(app: &tauri::AppHandle, ns: &str, f: &str, a: &[Value]) -> Res
                 let p2 = crate::local::page2(&p, &tm12, &mut log, false);
                 let tpl =
                     crate::home::root().join("template/서버/재난상황과/02_일일상황보고.template");
-                jaenan_reports::daily_preview(&tpl, p1.as_ref(), p2.as_ref())
+                let rows = jaenan_core::rain::rows_opt(
+                    p.get("rain1").and_then(|v| v.as_str()),
+                    p.get("rain2").and_then(|v| v.as_str()),
+                );
+                jaenan_reports::daily_preview(&tpl, p1.as_ref(), p2.as_ref(), rows.as_deref())
                     .map(|pages| json!({"pages": pages, "log": log}))
             })
             .await
