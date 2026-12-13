@@ -166,6 +166,8 @@ pub struct Short {
     pub wg: [[String; 4]; 3],
     /// 그글피(+4) — 단기예보가 그날을 담고 있을 때만 (w1, w2, g1, g2, c1, c2)
     pub plus4: [Option<String>; 6],
+    /// 쓴 발표 시각('YYYYMMDDHHMM' — 못 물으면 빈 글)
+    pub issue: String,
 }
 
 fn none() -> String {
@@ -179,8 +181,10 @@ pub fn run(ctx: &mut Ctx) -> Short {
         afternoon: std::array::from_fn(|_| none()),
         wg: std::array::from_fn(|_| std::array::from_fn(|_| none())),
         plus4: Default::default(),
+        issue: String::new(),
     };
     let issue = latest_issue(ctx).unwrap_or_default();
+    s.issue = issue.clone();
     let tf10: String = issue.chars().take(10).collect();
     let Some(base) = base_day(ctx) else { return s };
 

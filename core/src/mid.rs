@@ -103,6 +103,8 @@ pub struct Mid {
     pub c: BTreeMap<i64, (String, String)>,
     /// 단기예보로 채운 날씨 칸(꼬리 없음)
     pub from_short: Vec<String>,
+    /// 쓴 발표 시각(TM_FC — 못 받으면 빈 글)
+    pub issue: String,
 }
 
 pub fn run(ctx: &mut Ctx) -> Mid {
@@ -110,6 +112,7 @@ pub fn run(ctx: &mut Ctx) -> Mid {
         gw: BTreeMap::new(),
         c: BTreeMap::new(),
         from_short: vec![],
+        issue: String::new(),
     };
     let Some(base) = NaiveDate::parse_from_str(ctx.tm.get(..8).unwrap_or(""), "%Y%m%d").ok() else {
         return m;
@@ -123,6 +126,9 @@ pub fn run(ctx: &mut Ctx) -> Mid {
         // 범위 안 가장 늦은 발표로 — 날짜는 TM_EF 로 맞추니 칸은 그대로 맞는다.
         // 2026-12 부터 중기예보는 18시 하루 한 번(06시 발표 없음) — 전날 18시 판을 쓰는 것이 보통이라 알리지 않는다
         let rows = latest_only(&h, rows);
+        if let (Some(i), Some(r)) = (h.iter().position(|x| x == "TM_FC"), rows.first()) {
+            m.issue = r.get(i).cloned().unwrap_or_default();
+        }
         let col = |n: &str| h.iter().position(|x| x == n);
         // 강수 열 — RN_ST(강수확률 %). 기상청 중기예보 개편(2026-12) 뒤 이름이 바뀌었을 수 있어 RN 으로 시작하는 열도 본다
         let irn = col("RN_ST").or_else(|| h.iter().position(|x| x.starts_with("RN")));

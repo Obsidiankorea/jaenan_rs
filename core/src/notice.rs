@@ -291,6 +291,8 @@ fn xml_tag(xml: &str, tag: &str) -> Option<String> {
 pub struct DayParts {
     pub days: [String; DAYS],
     pub precip: [Vec<String>; DAYS],
+    /// 통보문 발표 시각(tmFc, 'YYYYMMDDHHMM') — 못 받으면 빈 글
+    pub issue: String,
 }
 
 pub fn fill(ctx: &mut Ctx, v: &mut Values) -> DayParts {
@@ -299,8 +301,15 @@ pub fn fill(ctx: &mut Ctx, v: &mut Values) -> DayParts {
         "{}/api/typ02/openApi/VilageFcstMsgService/getWthrSituation?pageNo=1&numOfRows=10&dataType=XML&stnId=159&authKey=",
         kma::HOST
     );
-    let parsed = kma::get_text(ctx.fetch, &url)
-        .and_then(|x| xml_tag(&x, "wfSv1"))
+    let xml = kma::get_text(ctx.fetch, &url);
+    let issue = xml
+        .as_deref()
+        .and_then(|x| xml_tag(x, "tmFc"))
+        .map(|t| t.trim().to_string())
+        .unwrap_or_default();
+    let parsed = xml
+        .as_deref()
+        .and_then(|x| xml_tag(x, "wfSv1"))
         .map(|t| t.trim().to_string())
         .filter(|t| !t.is_empty());
     let Some(text) = parsed else {
@@ -361,6 +370,7 @@ pub fn fill(ctx: &mut Ctx, v: &mut Values) -> DayParts {
     DayParts {
         days: days.map(|d| if d.is_empty() { none() } else { d }),
         precip: lines,
+        issue,
     }
 }
 

@@ -686,6 +686,7 @@ async function dailyDlg(force, peek) {
   if (v.p2_mois && (mine || forDay.mois(v.p2_mois))) Object.assign(S2.mois, { path: v.p2_mois, keep: true });
   let ai = mine && Array.isArray(v.p1_ai) ? v.p1_ai : [];
   let ai2 = mine && v.p2_ai && typeof v.p2_ai === "object" && !Array.isArray(v.p2_ai) ? v.p2_ai : null;   // 🤖 2쪽 다듬은 글 {blocks, accidents}   // 🤖 AI 고르기 답 [{key, body, reason, flags}]
+  const LIVEP = !!window.__TAURI__ && !!window.PANELS?.opt_daily;   // PC — 오른쪽을 실시간(기상 자료까지)으로, 서랍을 거치지 않는다(사용자 2026-12-13 "한 번에")
   return new Promise(done => {
     const ov = document.createElement("div"); ov.className = "crop-ov";
     const sec = (k, 제목, 설명) => `<section data-src="${k}"><h4>${esc(제목)}</h4><div class="hint" style="font-size:12px">${설명}</div>
@@ -693,9 +694,12 @@ async function dailyDlg(force, peek) {
       <div class="dsum hint" style="font-size:13px"></div><div class="dls" style="display:grid;gap:5px;align-content:start"></div></section>`;
     ov.innerHTML = `<div class="crop-box ddlg" role="dialog" aria-label="일일상황보고 소방 · 행안부 고르기" style="width:min(1360px,97vw);height:min(920px,94vh);display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:8px">
       <div class="crop-h"><b>일일상황보고 — 소방 · 행안부 일일상황에서 넣을 것 (${esc(날)})</b>
-      <small>왼쪽에서 체크하면 오른쪽에 보고서 모양으로 바로 보입니다(날씨 칸은 견본 그대로). 그날 파일이 없으면 누리집에서 받습니다 — 두 곳 다 06시 조금 넘어 올라옵니다. 파일을 이 창에 끌어다 놓아도 됩니다.</small></div>
+      <small>왼쪽에서 체크하면 오른쪽에 보고서 모양으로 바로 보입니다${LIVEP ? "(기상 칸도 지금 자료로)" : "(날씨 칸은 견본 그대로)"}. 그날 파일이 없으면 누리집에서 받습니다 — 두 곳 다 06시 조금 넘어 올라옵니다. 파일을 이 창에 끌어다 놓아도 됩니다.</small></div>
       <div style="display:grid;grid-template-columns:minmax(380px,1fr) minmax(380px,1fr);gap:12px;min-height:0">
         <div style="overflow:auto;min-height:0;padding-right:4px">
+          ${LIVEP ? `<section data-src="wx"><div class="row"><h4 style="margin:0">기상 자료</h4><small class="dwxst hint" style="flex:1"></small><button class="btn sm" data-q="wxnew" title="기상청 · 스방 자료를 새로 받습니다">↻ 새로 받기</button></div>
+            <div class="dbasis"></div>
+            <details class="dwxo"><summary class="hint">기상 옵션 — 날씨 칸 · 강수량 · 다우지점 · 특보 · 2쪽</summary><div class="dwxbox"></div></details></section>` : ""}
           ${sec("fire", "1쪽 — 재난안전 상황관리 현황 (경남소방)", `「소방활동 일일상황보고(06시 기준)」 — 상황처리 건수(*창원 더함)는 그대로, 사건 · 사고는 4~5개 체크 <label style="margin-left:6px"><input type="checkbox" class="dskip"${S2.fire.skip ? " checked" : ""}> 1쪽은 견본 그대로(소방 없이)</label>`)}
           ${p2on ? sec("mois", "2쪽 — 재난안전 예방활동 등 (행안부)", "「국민 안전관리 일일상황(06시)」 — 체크한 대처상황 묶음마다 번호가 붙고, 사고는 「국내 주요 사고」 아래로") : `<div class="hint" style="margin-top:10px">2쪽은 옵션에서 꺼 두었습니다.</div>`}
         </div>
@@ -716,17 +720,27 @@ async function dailyDlg(force, peek) {
       ...(p2on ? { p2_mois: S2.mois.path, p2_pick_b: picks("mois", "p2_pick_b"), p2_pick_a: picks("mois", "p2_pick_a"), p2_ai: ai2 || {} } : {}),
     });
     /* 오른쪽 — 고른 대로 서식을 채워 쪽마다(늦게 온 옛 답은 버린다) */
-    let seq = 0, tmr = 0, urls = [];
+    let seq = 0, tmr = 0, urls = [], wxEl = null, gotWx = false, wantFresh = false;
+    const wxOpts = () => wxEl && window.OPT ? OPT.read(wxEl) : {};
+    const showBasis = r => {                                 // 쓴 자료가 언제 기준인지 — 왼쪽 [기상 자료]
+      const b = ov.querySelector(".dbasis"), st = ov.querySelector(".dwxst"); if (!b) return;
+      b.innerHTML = (r.basis || []).map(x => `<div class="row" style="gap:8px;font-size:13px"><span style="width:118px;flex:none" class="hint">${esc(x.name)}</span><b style="font-weight:500${/못 받음/.test(x.at) ? ";color:var(--warn)" : ""}">${esc(x.at)}</b></div>`).join("");
+      const warn = (r.log || []).filter(l => /^(⚠|📢)/.test(l));
+      st.textContent = `${r.when || ""} 받음${r.age > 1800 ? " · 30분 넘음" : ""}${warn.length ? ` · 알림 ${warn.length}` : ""}`;
+      st.title = (r.log || []).join("\n"); st.style.color = r.age > 1800 || warn.length ? "var(--warn)" : "";
+    };
     const preview = () => {
       clearTimeout(tmr);
       tmr = setTimeout(async () => {
-        const my = ++seq; pst.textContent = "미리보기 그리는 중…";
-        let r; try { r = await P("미리보기", values(), t); } catch (e) { if (my === seq) pst.textContent = "⚠ 미리보기 못 그림 — " + (e?.message || e); return; }
+        const my = ++seq, fresh = wantFresh; wantFresh = false;
+        pst.textContent = LIVEP && (!gotWx || fresh) ? "기상청 · 스방 자료 받는 중… (처음 한 번 — 수십 초 걸릴 수 있습니다)" : "미리보기 그리는 중…";
+        let r; try { r = LIVEP ? await P("실시간", { ...wxOpts(), ...values() }, baseT(), fresh) : await P("미리보기", values(), t); } catch (e) { if (my === seq) pst.textContent = "⚠ 미리보기 못 그림 — " + (e?.message || e); return; }
         if (my !== seq) return;
+        if (LIVEP) { gotWx = true; showBasis(r); }
         urls.forEach(u => URL.revokeObjectURL(u));
         urls = (r.pages || []).map(s => URL.createObjectURL(new Blob([s], { type: "image/svg+xml" })));
         pv.innerHTML = urls.map((u, i) => `<img src="${u}" alt="${i + 1}쪽 미리보기">`).join("");
-        pst.textContent = `미리보기 — ${urls.length}쪽 (조판은 한글에서 다듬기)`;
+        pst.textContent = `미리보기 — ${urls.length}쪽${LIVEP ? ` · ${r.ms ?? "?"}ms` : ""} (조판은 한글에서 다듬기)`;
       }, 300);
     };
     /* 🤖 답 보이기 — set 이면 체크도 그대로 맞춘다 */
@@ -836,7 +850,10 @@ async function dailyDlg(force, peek) {
       if (e.target.classList.contains("dskip")) { S2.fire.skip = e.target.checked; el("fire").querySelector(".dls").style.opacity = S2.fire.skip ? .45 : 1; }
       count(); preview();
     });
+    ov.addEventListener("input", e => { if (e.target.closest(".dwxbox")) preview(); });
     ov.addEventListener("click", async e => {
+      if (e.target.closest(".dwxbox .sw2, .dwxbox .tg[data-multi] span")) { setTimeout(preview); return; }   // 켜기 단추는 change 가 안 난다(OPT.wire 가 먼저 뒤집는다)
+      if (e.target.closest("[data-q=wxnew]")) { wantFresh = true; preview(); return; }
       const all = e.target.closest("[data-all]");
       if (all) { all.closest(".p2g").querySelectorAll("input").forEach(i => i.checked = all.dataset.all === "1"); preview(); return; }
       const b = e.target.closest("[data-q]"), q = b?.dataset.q; if (!q) return;
@@ -851,11 +868,15 @@ async function dailyDlg(force, peek) {
       if (q === "pick") { const f = await API.pick_file(S2[k].path.replace(/[\\/][^\\/]*$/, ""), ["한글 (*.hwpx;*.hwp)"]); if (f) load(k, f, false); return; }
       if (q === "get") { S2[k].tried = false; load(k, "", false); return; }
       if (q === "ai") { if (!S2.fire.path) { toast("소방 파일을 먼저 고르세요", 4000); return; } runAI(false); return; }
-      try { await P("저장", values()); } catch (er) { toast(`<b style="color:var(--bad)">저장 못 함</b> ${esc(er.message || er)}`, 6000); return; }
+      try { if (wxEl) await P("저장", wxOpts()); await P("저장", values()); } catch (er) { toast(`<b style="color:var(--bad)">저장 못 함</b> ${esc(er.message || er)}`, 6000); return; }
       close(true);
     });
     if (S2.fire.skip) el("fire").querySelector(".dls").style.opacity = .45;
     count();
+    if (LIVEP) drawerPanel("daily", ov.querySelector(".dwxbox")).then(() => {
+      wxEl = ov.querySelector(".dwxbox .set-in");
+      wxEl?.querySelectorAll("[data-dpick]").forEach(b => b.closest(".card2")?.remove());
+    });
     (async () => {
       if (!S2.fire.path) try { S2.fire.path = await P("소방찾기", ymd) || ""; } catch { }
       if (p2on && !S2.mois.path) try { S2.mois.path = await P("행안부찾기", ymd) || ""; } catch { }
@@ -1089,6 +1110,7 @@ document.addEventListener("click", e => {
   const sf = e.target.closest("[data-side]"); if (sf) { openSide(sf.dataset.k); return; }   // 대시보드 · 감시모드 — 가운데 화면
   const c = e.target.closest(".card");
   if (c && (e.ctrlKey || e.metaKey) && !S.all.find(r => r.key === c.dataset.k)?.gui) { pickToggle(c.dataset.k); return; }
+  if (c && c.dataset.k === "daily" && window.__TAURI__) { make("daily"); return; }   // 일일상황보고 — 고르기 창 하나로(기상 · 1쪽 · 2쪽 · 실시간)
   if (c) openDr(c.dataset.k);
 });
 document.addEventListener("keydown", e => {

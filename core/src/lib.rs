@@ -100,6 +100,8 @@ pub struct Opts {
 /// 칸 값 + 보고서를 꾸밀 거리(서버판 server/jobs._기상그림 이 쓰는 전역들)
 pub struct Full {
     pub v: Values,
+    /// 쓴 자료의 기준 — (자료, 언제) 예) ("단기예보", "12.13. 05시 발표"). 고르기 창 왼쪽에 보인다
+    pub basis: Vec<(String, String)>,
     /// 날씨 칸 원래 값(+1w1 ~ +10w) — 중기 꼬리 `1` 이 붙기 전(아이콘 고르기용)
     pub weather_raw: BTreeMap<String, String>,
     /// [특보] 칸 줄별 조각
@@ -112,6 +114,21 @@ pub struct Full {
     pub temp_subs: Vec<temps::Sub>,
 }
 
+/// 'YYYYMMDDHH[MM]' → '12.13. 06시'(분이 있으면 '12.13. 06:30'). 모양이 다르면 그대로
+pub fn tm_text(s: &str) -> String {
+    let d: String = s.chars().filter(|c| c.is_ascii_digit()).collect();
+    if d.len() < 10 {
+        return s.to_string();
+    }
+    let (m, dd, h) = (&d[4..6], &d[6..8], &d[8..10]);
+    let m = m.trim_start_matches('0');
+    let dd = dd.trim_start_matches('0');
+    match d.get(10..12) {
+        Some(mi) if mi != "00" => format!("{m}.{dd}. {h}:{mi}"),
+        _ => format!("{m}.{dd}. {h}시"),
+    }
+}
+
 /// 칸 값만(파이썬 fill_text_fields 와 같은 {칸: 글자})
 pub fn values(ctx: &mut Ctx, o: &Opts) -> Values {
     full(ctx, o).v
@@ -119,6 +136,7 @@ pub fn values(ctx: &mut Ctx, o: &Opts) -> Values {
 
 /// 칸 값 + 꾸밀 거리
 pub fn full(ctx: &mut Ctx, o: &Opts) -> Full {
+    let tm = ctx.tm.clone();
     let mut v = Values::new();
     dates::fill(ctx, &mut v);
     steps::step("기온");
@@ -188,8 +206,29 @@ pub fn full(ctx: &mut Ctx, o: &Opts) -> Full {
         }
     }
     let weekday = dates::weekday_idx(ctx);
+    let issued = |s: &str| {
+        if s.is_empty() {
+            "못 받음".to_string()
+        } else {
+            format!("{} 발표", tm_text(s))
+        }
+    };
+    let mut basis = vec![("현재기온".to_string(), format!("{} 관측", tm_text(&tm)))];
+    basis.push(("기상개황(통보문)".into(), issued(&notice.issue)));
+    if o.rain_rows.as_ref().is_none_or(|r| !r.is_empty()) {
+        let st = o
+            .precip_start
+            .as_deref()
+            .map(tm_text)
+            .unwrap_or_else(|| "전일 00시".into());
+        basis.push(("강수량".into(), format!("{st} ~ {}", tm_text(&tm))));
+    }
+    basis.push(("단기예보".into(), issued(&sh.issue)));
+    basis.push(("중기예보".into(), issued(&md.issue)));
+    basis.push(("기상특보".into(), format!("{} 기준", tm_text(&tm))));
     Full {
         v,
+        basis,
         weather_raw,
         alert_lines,
         notice,
@@ -204,5 +243,17 @@ pub fn py_float(f: f64) -> String {
         format!("{f:.1}")
     } else {
         format!("{f}")
+    }
+}
+
+#[cfg(test)]
+mod tm_text_tests {
+    #[test]
+    fn 기준_시각_글() {
+        assert_eq!(super::tm_text("202612130600"), "12.13. 06시");
+        assert_eq!(super::tm_text("2026121305"), "12.13. 05시");
+        assert_eq!(super::tm_text("202612121730"), "12.12. 17:30");
+        assert_eq!(super::tm_text("2026-12-12 00"), "12.12. 00시");
+        assert_eq!(super::tm_text("?"), "?");
     }
 }

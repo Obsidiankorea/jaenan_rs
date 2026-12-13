@@ -185,6 +185,8 @@ pub fn render(kind: Kind, tm: &str, over: &Value, fresh: bool) -> Result<Value, 
         "data_ms": t_data,
         "ms": t0.elapsed().as_millis(),
         "skipped": made.skipped,
+        // 쓴 자료의 기준 시각 — 고르기 창 왼쪽 [기상 자료]
+        "basis": cache.g.full.basis.iter().map(|(n, at)| json!({"name": n, "at": at})).collect::<Vec<_>>(),
     }))
 }
 
