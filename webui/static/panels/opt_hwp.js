@@ -8,9 +8,10 @@
       const wk = `wicon_${task}`;
       // 제목 · 날짜는 기준 일시로 자동(옵션 없음). 옛 '문서 — 새로/열린 문서 수정'(hwp_open_mode)은 Rust 판이 쓰지 않아 뺐다
       let h = OPT.card("날씨 칸", "+1w1 ~ +10w",
-        OPT.radio(wk, v[wk] || "text", [["text", "글자로 전부", "예: 맑음10,구름많음8"], ["icon", "아이콘 하나", "시군이 가장 많은 날씨 · 같으면 더 흐리거나 비 오는 쪽"]])
-        + OPT.line(OPT.txt("아이콘 높이"), OPT.inp("wicon_mm", v.wicon_mm ?? 8, { type: "number", w: 64, min: 3, max: 30, label: "아이콘 높이(mm)" }), OPT.txt("mm"))
-        + OPT.hint("가끔 비·한때 비는 한 아이콘으로 묶어 셉니다 · 칸 끝 2(밤)의 맑음·구름많음은 밤 그림"));
+        // 기본은 아이콘(서버 local.rs 도 값이 없으면 icon)
+        OPT.line(`<div class="rads">${OPT.radio(wk, v[wk] || "icon", [["icon", "아이콘"], ["text", "글자"]])}</div>`,
+          OPT.txt("높이"), OPT.inp("wicon_mm", v.wicon_mm ?? 8, { type: "number", w: 56, min: 3, max: 30, label: "아이콘 높이(mm)" }), OPT.txt("mm"))
+        + OPT.hint("아이콘 = 시군이 가장 많은 날씨(같으면 더 흐리거나 비 오는 쪽) · 글자 = 예: 맑음10,구름많음8 · 가끔 비·한때 비는 한 아이콘으로 묶어 셉니다 · 칸 끝 2(밤)의 맑음·구름많음은 밤 그림"));
       if (!강수) h += OPT.card("강수량", "", OPT.hint("기상상황보고 서식에는 강수량 칸이 없어 강수량은 조회하지 않습니다."));
       else {
         const 기본시작 = OPT.daysStart(2);
@@ -19,10 +20,9 @@
           + OPT.line(OPT.txt("기간 시작"), OPT.inp("precip_start", v.precip_start || 기본시작, { w: 150, ph: "YYYY-MM-DD HH", label: "기간 시작" }), OPT.txt(`~ ${OPT.ymdh(OPT.base6())}시(06시 기준)`))
           + OPT.line(OPT.txt("빠른 설정"), OPT.sel("precip_days", String(v.precip_days ?? 2), [["1", "하루(오늘 00시~)"], ["2", "이틀(전일 00시~)"], ["3", "3일(그제 00시~)"], ["0", "직접 입력"]], 170, "강수 기간 빠른 설정"))
           + OPT.hint("비우면 전일 00시부터. 끝은 기준 일시 앞의 06시(일일상황보고는 06시 자료)입니다. 빠른 설정을 고르면 열 때마다 그 날수로 다시 계산합니다.")
-          + OPT.line(OPT.txt("자료"))
-          + OPT.radio("daily_rain_src", v.daily_rain_src || (v.rain_report_basis === false ? "kma" : "bangjae"), [
-              ["bangjae", "스방 강우/강풍 (기본)", "스방 [보고서 › 강우/강풍] 화면 그대로 — 강수량 = 시·군별 기간누적, 다우지점 = 화면 '다우지점 순위' 3곳. 기간 시작은 날짜만 씁니다. 행망(스방)에 닿지 않으면 그때만 자동으로 기상청 AWS"],
-              ["kma", "기상청 AWS", "기상청 대표지점 강수량 · 다우지점(아래 출처 · 개수 옵션)"]])
+          + OPT.line(OPT.txt("자료"), `<div class="rads">${OPT.radio("daily_rain_src", v.daily_rain_src || (v.rain_report_basis === false ? "kma" : "bangjae"), [
+              ["bangjae", "스방"], ["kma", "기상청 AWS"]])}</div>`)
+          + OPT.hint("스방 = [보고서 › 강우/강풍] 화면 그대로(시·군별 기간누적, 다우지점 순위 3곳, 기간 시작은 날짜만) · 행망(스방)에 닿지 않으면 그때만 자동으로 기상청 AWS. 기상청 AWS = 대표지점 강수량 · 다우지점(아래 출처 · 개수 옵션)")
           + (BJ ? "" : OPT.hint("지금 이 PC 는 스방에 닿지 않아 기상청 AWS 로 들어갑니다(행망에서는 스방)."))
           + (!BJ ? "" : OPT.warn(W.basis)
           + `<div class="ogrp-src">${OPT.radio("precip_src", v.precip_src || "aws", [["aws", "AWS 기준 강수량", "기상청 대표지점"], ["avg", "평균강수량", "스마트 통합 방재시스템"], ["both", "둘 다 병기", "HWP 서식은 칸이 하나라 평균값으로 들어갑니다(병기는 카톡보고에서만 나뉨)"]])}</div>`

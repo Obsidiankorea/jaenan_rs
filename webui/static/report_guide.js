@@ -240,11 +240,12 @@
     const used = new Set(zs.flatMap(z => z.fields || []));
     const rest = (r.opts || []).filter(o => !used.has(o.k));
     return `<div class="mgintro"><b>보고서 차례대로 씁니다</b><span>구역 제목을 누르면 펼쳐지고, 오른쪽 견본(${esc(MG.g.doc)})의 그 자리가 빛납니다. 오른쪽 자리를 눌러도 이리로 옵니다.</span></div>`
-      + zs.map(z => {
+      // 일일상황보고 머리(제목 · 날짜)는 기준 일시로 자동 — 옵션이 없으면 구역째 뺀다
+      + zs.filter(z => !(r.key === "daily" && z.head && !(z.fields || []).length && !z.crops.length)).map(z => {
         const auto = Array.isArray(z.memo), nm = auto ? z.memo.length : 0;
         return `<section class="fs mgs" data-z="${z.id}" aria-label="${esc(z.t)}">
         <div class="mgh" tabindex="0" role="button" aria-expanded="false"><span class="mgn">${esc(z.n)}</span><b>${esc(z.t)}</b>${z.alt ? `<small class="mgalt">${esc(z.alt)}</small>` : ""}${nm ? `<small class="mgalt">메모 ${nm}</small>` : ""}<span class="mgst" data-st></span><span class="sp"></span>
-          ${z.info ? `<button class="ic mgb" type="button" data-mgi aria-expanded="false" title="개념 · 작성법 (이게 뭔가요?)" aria-label="${esc(z.t)} 설명"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg></button>` : ""}
+          ${z.info || nm ? `<button class="ic mgb" type="button" data-mgi aria-expanded="false" title="개념 · 작성법 (이게 뭔가요?)" aria-label="${esc(z.t)} 설명"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg></button>` : ""}
           <button class="ic mgb" type="button" data-mgbig title="오른쪽 견본에서 크게" aria-label="${esc(z.t)} 견본 크게"><svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
           <svg class="mgcv" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div>
         ${z.src.length ? `<div class="mgsrc"><small>참고</small>${z.src.map(s => `<span>${esc(s)}</span>`).join("")}</div>` : ""}
@@ -252,7 +253,7 @@
         ${(z.fields || []).map(k => opt.has(k) ? fld(opt.get(k)) : "").join("")}
         ${z.crops.length ? window.cropRow(z.crops) : ""}
         ${z.cm ? `<div id="cm-${z.cm}" class="mgcm"></div>` : ""}
-        ${auto ? memoBox(z) || `<div class="hint">이 구역에는 작성법 메모가 없습니다.</div>` : ""}
+        ${!z.info && nm ? `<div class="mginfo" hidden>${memoBox(z)}</div>` : ""}
         ${z.info ? `<div class="mginfo" hidden>${z.info}${memoBox(z)}
           ${z.wiki || z.links ? `<div class="row">${z.wiki ? `<button class="btn sm" type="button" data-mgwiki>위키에서 보기</button>` : ""}${(z.links || []).map(([t, u]) => `<button class="btn sm" type="button" data-url="${esc(u)}">${esc(t)} ↗</button>`).join("")}</div>` : ""}
         </div>` : ""}</section>`;

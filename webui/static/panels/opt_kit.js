@@ -9,7 +9,8 @@ window.OPT = {
   ymdh(d, mm) { const p = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}${mm ? ":" + p(d.getMinutes()) : ""}`; },
   /* 끝에서 (days-1)일 앞 00시 — 옛 ⚙ '빠른 설정'(_기간채우기)과 같다 */
   daysStart(days, mm) { const d = OPT.base(); d.setDate(d.getDate() - Math.max(1, +days) + 1); d.setHours(0, 0, 0, 0); return OPT.ymdh(d, mm); },
-  card: (t, sub, body) => `<section class="card2"><h3>${esc(t)}${sub ? ` <small>${esc(sub)}</small>` : ""}</h3>${body}</section>`,
+  /* 설명(.hint · 항목 밑 작은 글)은 감추고 제목 줄 ⓘ 로 펼친다 */
+  card: (t, sub, body) => `<section class="card2"><h3>${esc(t)}${sub ? ` <small>${esc(sub)}</small>` : ""}${/class="hint"|<small>/.test(body) ? `<button type="button" class="oi" aria-expanded="false" title="설명" aria-label="${esc(t)} 설명">i</button>` : ""}</h3>${body}</section>`,
   hint: t => `<div class="hint">${esc(t)}</div>`,
   /* 판 읽기가 준 경고(d.warn — 지금은 Rust 판만: 아직 따르지 않는 스방 선택). 없으면 빈 글 */
   warn: t => t ? `<div class="msg bad" role="note">⚠ ${esc(t)}</div>` : "",
@@ -54,7 +55,7 @@ window.OPT = {
   const s = document.createElement("style");
   s.textContent = `.set-in .row2.rad{cursor:pointer;align-items:flex-start}.set-in .row2.rad input{margin-top:3px}
 .set-in .row2.oline{flex-wrap:wrap;gap:6px 8px}.set-in .otxt{font-size:12.5px;color:var(--ink2)}
-.set-in .row2.off{opacity:.45}.set-in .card2 .tg span{cursor:pointer}
+.set-in .card2:not(.showi) .hint,.set-in .card2:not(.showi) .lab small{display:none}.set-in .card2>h3{display:flex;align-items:center;gap:6px}.set-in .card2 .oi{margin-left:auto;width:20px;height:20px;border-radius:50%;border:1px solid var(--line2);background:none;color:var(--ink3);font:italic 600 12px/1 serif;cursor:pointer;padding:0}.set-in .card2.showi .oi{color:var(--acc,#2f8cff);border-color:currentColor}.set-in .rads{display:flex;flex-wrap:wrap;gap:0 14px}.set-in .rads .row2.rad{padding:2px 0}.set-in .row2.off{opacity:.45}.set-in .card2 .tg span{cursor:pointer}
 .ocrop{position:fixed;inset:0;z-index:50;background:rgba(5,8,12,.6);display:grid;place-items:center}
 .ocrop .box{background:var(--panel);border:1px solid var(--line2);border-radius:14px;padding:14px 16px;display:grid;gap:10px;box-shadow:0 30px 80px rgba(0,0,0,.5)}
 .ocrop .wrap{display:flex;gap:12px;align-items:flex-start}
@@ -65,4 +66,8 @@ window.OPT = {
 .ocrop .pv{width:300px;display:grid;gap:6px}.ocrop .pv .msg{white-space:pre-line}.ocrop .pv img{max-width:300px;max-height:300px;border:1px solid var(--line2);background:var(--panel2)}
 .ocrop .foot{display:flex;gap:8px;justify-content:flex-end}`;
   document.head.appendChild(s);
+  document.addEventListener("click", e => {
+    const b = e.target.closest(".card2 .oi"); if (!b) return;
+    const on = b.closest(".card2").classList.toggle("showi"); b.setAttribute("aria-expanded", String(on));
+  });
 })();
