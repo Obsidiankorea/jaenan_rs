@@ -729,18 +729,39 @@ async function dailyDlg(force, peek) {
       st.textContent = `${r.when || ""} 받음${r.age > 1800 ? " · 30분 넘음" : ""}${warn.length ? ` · 알림 ${warn.length}` : ""}`;
       st.title = (r.log || []).join("\n"); st.style.color = r.age > 1800 || warn.length ? "var(--warn)" : "";
     };
+    const draw = r => {
+      urls.forEach(u => URL.revokeObjectURL(u));
+      urls = (r.pages || []).map(s => URL.createObjectURL(new Blob([s], { type: "image/svg+xml" })));
+      pv.innerHTML = urls.map((u, i) => `<img src="${u}" alt="${i + 1}쪽 미리보기">`).join("");
+    };
+    let tick = 0, busy = false, again = false, wxReady = !LIVEP;
+    /* 처음 — 견본 날씨로 서식부터 바로(기상 자료를 기다리며 빈 칸으로 두지 않는다 · 사용자 2026-12-13) */
+    const quick = () => P("미리보기", values(), t).then(q => { if (!gotWx) { draw(q); if (!busy) pst.textContent = `미리보기 — ${urls.length}쪽 · 날씨 칸은 견본`; } }).catch(() => { });
     const preview = () => {
       clearTimeout(tmr);
       tmr = setTimeout(async () => {
+        // 실시간은 한 번에 하나만 — 받는 중에 바뀐 것은 끝난 뒤 한 번 더(요청이 줄줄이 쌓여 마지막 것을 한참 기다리던 것), 기상 옵션 판이 그려진 뒤부터
+        if (LIVEP && (busy || !wxReady)) { again = true; if (!gotWx) quick(); return; }
         const my = ++seq, fresh = wantFresh; wantFresh = false;
-        pst.textContent = LIVEP && (!gotWx || fresh) ? "기상청 · 스방 자료 받는 중… (처음 한 번 — 수십 초 걸릴 수 있습니다)" : "미리보기 그리는 중…";
-        let r; try { r = LIVEP ? await P("실시간", { ...wxOpts(), ...values() }, baseT(), fresh) : await P("미리보기", values(), t); } catch (e) { if (my === seq) pst.textContent = "⚠ 미리보기 못 그림 — " + (e?.message || e); return; }
-        if (my !== seq) return;
-        if (LIVEP) { gotWx = true; showBasis(r); }
-        urls.forEach(u => URL.revokeObjectURL(u));
-        urls = (r.pages || []).map(s => URL.createObjectURL(new Blob([s], { type: "image/svg+xml" })));
-        pv.innerHTML = urls.map((u, i) => `<img src="${u}" alt="${i + 1}쪽 미리보기">`).join("");
-        pst.textContent = `미리보기 — ${urls.length}쪽${LIVEP ? ` · ${r.ms ?? "?"}ms` : ""} (조판은 한글에서 다듬기)`;
+        clearInterval(tick);
+        busy = LIVEP;
+        if (LIVEP && (!gotWx || fresh)) {
+          if (!gotWx) quick();
+          const t0 = Date.now(), msg = () => `기상청 · 스방 자료 받는 중… ${Math.round((Date.now() - t0) / 1000)}초${gotWx ? "" : " — 그동안 날씨 칸은 견본"}`;
+          pst.textContent = msg(); tick = setInterval(() => { if (busy) pst.textContent = msg(); }, 1000);
+        } else pst.textContent = "미리보기 그리는 중…";
+        let r, err = null;
+        try { r = LIVEP ? await P("실시간", { ...wxOpts(), ...values() }, baseT(), fresh) : await P("미리보기", values(), t); } catch (e) { err = e; }
+        busy = false; clearInterval(tick);
+        if (my === seq) {
+          if (err) pst.textContent = "⚠ 미리보기 못 그림 — " + (err?.message || err);
+          else {
+            if (LIVEP) { gotWx = true; showBasis(r); }
+            draw(r);
+            pst.textContent = `미리보기 — ${urls.length}쪽${LIVEP ? ` · ${r.ms ?? "?"}ms` : ""} (조판은 한글에서 다듬기)`;
+          }
+        }
+        if (again) { again = false; preview(); }
       }, 300);
     };
     /* 🤖 답 보이기 — set 이면 체크도 그대로 맞춘다 */
@@ -843,7 +864,7 @@ async function dailyDlg(force, peek) {
     }).then(u => un = u).catch(() => { });
     let un2 = null; window.__TAURI__?.event?.listen?.("tauri://drag-enter", () => box.classList.add("drop")).then(u => un2 = u).catch(() => { });
     let un3 = null; window.__TAURI__?.event?.listen?.("tauri://drag-leave", () => box.classList.remove("drop")).then(u => un3 = u).catch(() => { });
-    const close = r => { clearTimeout(tmr); seq++; urls.forEach(u => URL.revokeObjectURL(u)); un?.(); un2?.(); un3?.(); ov.remove(); document.removeEventListener("keydown", esck, true); done(r); };
+    const close = r => { clearTimeout(tmr); clearInterval(tick); seq++; urls.forEach(u => URL.revokeObjectURL(u)); un?.(); un2?.(); un3?.(); ov.remove(); document.removeEventListener("keydown", esck, true); done(r); };
     const esck = e => { if (e.key === "Escape") { e.stopPropagation(); close(false); } };
     document.addEventListener("keydown", esck, true);
     ov.addEventListener("change", e => {
@@ -876,7 +897,7 @@ async function dailyDlg(force, peek) {
     if (LIVEP) drawerPanel("daily", ov.querySelector(".dwxbox")).then(() => {
       wxEl = ov.querySelector(".dwxbox .set-in");
       wxEl?.querySelectorAll("[data-dpick]").forEach(b => b.closest(".card2")?.remove());
-    });
+    }).finally(() => { wxReady = true; preview(); });   // 기상 옵션 값이 갖춰진 뒤 실시간 첫 받기(그 전 값으로 한 번 받고 또 받지 않게)
     (async () => {
       if (!S2.fire.path) try { S2.fire.path = await P("소방찾기", ymd) || ""; } catch { }
       if (p2on && !S2.mois.path) try { S2.mois.path = await P("행안부찾기", ymd) || ""; } catch { }
