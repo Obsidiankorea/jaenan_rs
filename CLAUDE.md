@@ -22,6 +22,14 @@
   app 은 리눅스에서도 GTK · WebKit 개발 꾸러미가 있어야 빌드된다(CI 가 깐다). 시험에서 앱 폴더를 바꿀 때는 `JAENAN_HOME` 말고 `home::set_test_root`(같이 도는 시험이 보지 않게).
 - 키 · 토큰은 커밋하지 않고 로그 · 출력에 찍지 않는다. 키 파일(`api_keys.txt` · `server_token.txt` · 봇 토큰 …)을 읽지 않는다.
   **시험은 바깥 서비스를 부르지 않는다**(녹화 응답 · loopback · 가짜 값). 실제로 부르는 시험은 `#[ignore]` 로 두고 손으로만.
+- **두 곳에서 고친다 — 역할 나누기(2026-12-14).** 저장소는 둘: GitHub `origin`(배포 · 빌드 기준)과 Forgejo `nas`(https://git.gisang.day/horizon49/jaenan_rs, 행망이 받는 곳).
+  - **`main` 에는 NAS(언레이드 claude-dev) 쪽에서만 push 한다** — `main` push 가 곧 서버 배포라서. 합치면 `origin` · `nas` 둘 다에 같은 `main` 을 올린다. 앱 정식판 · 테스트판 빌드도 NAS 쪽에서만.
+  - **행망 PC 는 가지에서만** — 시작할 때 `git pull`(nas `main`), `hm/무엇` 가지에 커밋, `git push nas hm/무엇`. `main` 에 직접 push 하지 않는다.
+    행망이 맡는 것: 스방 · 내부망이 있어야 하는 것(`app/src/bangjae.rs`, `app/src/daily.rs` 의 스방 몫, 진짜 스방 자료로 확인 · 샘플 녹화).
+    NAS 가 맡는 것: 보고서 서버 · 지도 서버 · 화면(webui) · 빌드 · 배포.
+  - **겹치지 않게 미리 말한다** — 행망에서 고칠 파일 · 기능을 시작 전에 한 줄로(예: "행망: `bangjae.rs` 스방 다우지점"). 그동안 NAS 쪽은 그 파일을 건드리지 않는다.
+    다 되면 NAS 쪽이 `git fetch nas` → `hm/…` 를 `main` 에 합치고 → 검사(fmt · clippy · test) → `origin` · `nas` 에 push(= 배포) → 필요하면 앱 빌드.
+    오래 걸리는 가지는 중간에 `main` 을 한 번씩 받아 둔다(마지막 충돌을 줄인다).
 - 배포(언레이드 Tower): `main` 에 push 하면 1분 갱신(`deploy/unraid/updater.sh`)이 이미지를 다시 만들어 `jaenan-weather-rs` 를 갈아 끼운다
   (만들던 보고서를 기다리고, `/health` 가 안 뜨면 앞 이미지로 되돌린다). 지금은 파이썬 판(:8765) 옆 :8766 — 갈아타기 · 되돌리기는 [docs/DEPLOY.md](docs/DEPLOY.md).
   `Dockerfile` 은 뿌리(빌드 문맥 = 저장소 뿌리), 서버만 만든다(`-p gn-report-server`).
