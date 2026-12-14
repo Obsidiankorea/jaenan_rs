@@ -253,9 +253,9 @@ pub enum AlertEnd {
     },
 }
 impl AlertEnd {
-    /// 옵션 값 'plain' · 'sup' · 'ruby' (+ 아래)
+    /// 옵션 값 'plain' · 'sup' · 'ruby'(+ 아래) — 안 고르면 덧말 위(사용자 2026-12-15)
     pub fn from_opt(style: Option<&str>, below: bool) -> Self {
-        match style.unwrap_or("plain") {
+        match style.unwrap_or("ruby") {
             "sup" => Self::Sup,
             "ruby" => Self::Ruby { below },
             "ruby_below" => Self::Ruby { below: true },

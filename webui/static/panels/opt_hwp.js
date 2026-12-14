@@ -11,7 +11,7 @@
       const pk = `alert_pre_${task}`;
       // 간단히(사용자 2026-12-14) — 체크박스 한 줄씩. 일일상황보고 날씨 칸은 늘 아이콘으로 시작(글자는 그때그때 고른다)
       const 글자 = task === "daily" ? false : v[wk] === "text";
-      const endSel = v.alert_end === "ruby" ? (String(v.alert_end_below) === "1" || v.alert_end_below === true ? "ruby_below" : "ruby") : (v.alert_end || "plain");
+      const endSel = v.alert_end === "ruby" ? (String(v.alert_end_below) === "1" || v.alert_end_below === true ? "ruby_below" : "ruby") : (v.alert_end || "ruby");
       let h = `<section class="card2 otop ochks">`
         + OPT.chk(pk, v[pk] !== false, "예비특보 포함", { title: "특보 줄 아래에 같은 꼴로 — 예) <호우예비특보2개시군> 김해, 양산 예상 8/16 오후" })
         + OPT.chk(wk, 글자, "날씨 칸 글자로", { onv: "text", offv: "icon", title: "기본은 아이콘 — 켜면 시군 집계 글자(예: 맑음10,구름많음8)", tail: `<span class="otxt">아이콘</span>${OPT.inp("wicon_mm", v.wicon_mm ?? 8, { type: "number", w: 52, min: 3, max: 30, label: "아이콘 높이(mm)" })}<span class="otxt">mm</span>` })
