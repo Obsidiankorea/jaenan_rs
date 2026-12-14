@@ -24,10 +24,31 @@ pub fn defaults(
     let t = end.unwrap_or_else(|| climate::base_time(ctx));
     let mut d = Defaults::default();
     match job {
-        "cold" => d.title = Some(climate::title_cold(&climate::alert_status(ctx, t), t)),
-        "snow" => d.title = Some(climate::title_snow(&climate::alert_status(ctx, t), t)),
-        "winter" => d.title = Some(climate::title_winter(t)),
-        "winter5" => d.title = Some(climate::title_winter5(&climate::forecast_temps(ctx).0, t)),
+        // 기후재난 — 제목의 기간을 옵션 창 달력(기간 시작 · 끝)으로 고친다. 고른 날이 없으면 보고서 기본 기간(사용자 2026-12-14)
+        "cold" | "snow" | "winter" | "winter5" => {
+            let t = climate::base_time(ctx);
+            let (a, b) = match (start, end) {
+                (Some(s), Some(e)) => (s.date(), e.date()),
+                _ => {
+                    let (a, b) = match job {
+                        "cold" | "snow" => {
+                            let st = climate::alert_status(ctx, t);
+                            let k = if job == "cold" { "한파" } else { "대설" };
+                            (climate::first_of(&st, k, t).date(), t.date())
+                        }
+                        "winter" => (t.date() - Duration::days(2), t.date()),
+                        _ => climate::winter5_range(&climate::forecast_temps(ctx).0, t),
+                    };
+                    (
+                        start.map(|s| s.date()).unwrap_or(a),
+                        end.map(|e| e.date()).unwrap_or(b),
+                    )
+                }
+            };
+            let (a, b) = (a.min(b), a.max(b));
+            d.title = climate::range_title(job, a, b);
+            (d.start, d.end) = (a.and_hms_opt(0, 0, 0), b.and_hms_opt(0, 0, 0));
+        }
         "outlook" => d.title = Some(climate::title_outlook(t)),
         "rainfc" => {
             (d.start, d.end) = (start.or(t.date().and_hms_opt(0, 0, 0)), Some(t));

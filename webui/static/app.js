@@ -30,8 +30,8 @@ const FAKE = {
       { key: "typhoon_brief", name: "태풍 4기관 브리핑", group: "풍수해", ext: "html", server: true, desc: "휴대폰으로 보는 예상진로 · 반경 · 경남 강풍권 시간(HTML 한 파일). 태풍이 있을 때만 — 없으면 [샘플 보기]", opts: [{ k: "typ", label: "태풍 번호", type: "int", hint: "비우면 진행 중인 태풍" }] },
       { key: "winter", name: "기상 전망 보고", group: "기후재난", ext: "hwp", server: true, desc: "통보문 종합 · 특보 · 그림 셋 · 이틀 최저/최고", opts: [{ k: "title", label: "제목", type: "text" }] },
       { key: "winter5", name: "상세 기상 전망 보고", group: "기후재난", ext: "hwp", server: true, desc: "통보문 · 특보 · 기온 분포도 · 닷새 최저/최고", opts: [{ k: "at", label: "기준 시각", type: "dt", hint: "비우면 오늘 11:00 (위 기준 일시를 손으로 바꿨으면 그 시각)" }, { k: "title", label: "제목", type: "text" }, { k: "dist", label: "기온 분포도", type: "choice", values: [["auto", "자동"], ["cmt", "날씨해설 그림"], ["six", "6칸 합성"]], default: "auto", hint: "자동 = 날씨해설 그림(예전 글까지 찾음) → 없으면 단기예보 최저 · 최고 6칸 합성" }] },
-      { key: "cold", name: "한파 대처상황 보고", group: "기후재난", ext: "hwp", server: true, desc: "한파특보 표 · 예보 기온 범위 · 그림 셋", opts: [{ k: "title", label: "제목", type: "text" }, { k: "stage", label: "위기경보 칸", type: "text" }] },
-      { key: "snow", name: "대설 대처 상황 보고", group: "기후재난", ext: "hwp", server: true, desc: "특보 · 24시간 신적설 · 강수형태 분포도", opts: [{ k: "title", label: "제목", type: "text" }] }] }),
+      { key: "cold", name: "한파 대처상황 보고", group: "기후재난", ext: "hwp", server: true, desc: "한파특보 표 · 예보 기온 범위 · 그림 셋", opts: [{ k: "start", label: "기간 시작", type: "date", hint: "제목의 기간 — 고르면 제목이 바뀝니다" }, { k: "end", label: "기간 끝", type: "date" }, { k: "title", label: "제목", type: "text" }, { k: "stage", label: "위기경보 칸", type: "text" }] },
+      { key: "snow", name: "대설 대처 상황 보고", group: "기후재난", ext: "hwp", server: true, desc: "특보 · 24시간 신적설 · 강수형태 분포도", opts: [{ k: "start", label: "기간 시작", type: "date", hint: "제목의 기간 — 고르면 제목이 바뀝니다" }, { k: "end", label: "기간 끝", type: "date" }, { k: "title", label: "제목", type: "text" }] }] }),
   alerts: () => ({ ok: true, items: [{ name: "호우경보", regions: ["거제", "통영"], warn: true }, { name: "호우주의보", regions: ["창원", "고성", "남해"], warn: false }, { name: "강풍주의보", regions: ["남해", "거제", "통영"], warn: false }, { name: "폭염중대경보", regions: ["밀양", "창녕"], warn: true }, { name: "폭염경보", regions: ["함안", "의령", "합천"], warn: true }, { name: "폭염주의보", regions: ["진주", "산청"], warn: false }] }),
   job_logs: () => [
     { file: "20261126_091200_snow.json", key: "snow", name: "대설대처상황보고", start: "2026-11-26 09:12:00", state: "done", took: 57, files: ["대설대처상황보고.hwp"], base: "202611260900",
@@ -309,7 +309,8 @@ function openDr(k) {
 async function fillDefaults(r, only) {
   if (!(r.opts || []).some(o => ["title", "start", "end"].includes(o.k))) return;
   const kinds = [...document.querySelectorAll("#o-kinds .on")].map(x => x.dataset.v), typ = $("o-typ")?.value;
-  let se = only ? { start: fromLocal($("o-start")?.value || ""), end: fromLocal($("o-end")?.value || "") } : {};   // 제목만 다시 — 고른 기간으로
+  const d12 = v => { const x = fromLocal(v || ""); return x.length >= 8 ? x.padEnd(12, "0").slice(0, 12) : ""; };   // 날짜 칸(YYYY-MM-DD)은 00:00 으로
+  let se = only ? { start: d12($("o-start")?.value), end: d12($("o-end")?.value) } : {};   // 제목만 다시 — 고른 기간으로
   if (r.key === "nature") {                       // 호우 대처상황 보고 — 기간 · 재난 이름 · 꼬리는 옵션 판 칸(opt_nature.js)
     const pv = k => document.querySelector(`#db [data-k="nature_${k}"]`)?.value?.trim() || "";
     const d12 = v => { const x = v.replace(/\D/g, ""); return x.length >= 8 ? x.padEnd(12, "0").slice(0, 12) : ""; };
@@ -320,7 +321,7 @@ async function fillDefaults(r, only) {
   for (const k of only || ["start", "end", "title"]) {
     const e = $(`o-${k}`), v = d[k];
     if (!e || !v || (e.value && !e.dataset.auto)) continue;
-    e.value = e.type === "datetime-local" ? toLocal(v) : v; e.dataset.auto = "1";
+    e.value = e.type === "datetime-local" ? toLocal(v) : e.type === "date" ? toLocal(v).slice(0, 10) : v; e.dataset.auto = "1";
   }
 }
 document.addEventListener("input", e => { if (/^o-(title|start|end)$/.test(e.target.id)) delete e.target.dataset.auto; });
@@ -392,7 +393,7 @@ function fld(o) {
       ? `<span data-v="${esc(v)}" class="off" aria-disabled="true" title="행망(스방 서버)에 닿지 않습니다">${esc(t)}</span>`
       : `<span data-v="${esc(v)}" class="${v === def ? "on" : ""}" role="radio" aria-checked="${v === def}" tabindex="0">${esc(t)}</span>`).join("")}${/^pic\d$/.test(o.k) ? `<button class="btn" type="button" data-crop="${esc(o.k)}" title="고른 그림의 어느 부분을 넣을지 — 같은 종류 그림이면 어느 보고서 · 어느 칸이든 같이 쓴다">범위</button>` : ""}</div>${hint}</div>`;
   }
-  const t = o.type === "int" ? "number" : o.type === "dt" ? "datetime-local" : "text";
+  const t = o.type === "int" ? "number" : o.type === "dt" ? "datetime-local" : o.type === "date" ? "date" : "text";
   return `<div class="fld"><label for="${id}">${esc(o.label)}</label><input type="${t}" id="${id}" ${o.type === "int" ? 'min="1" max="60"' : 'maxlength="60"'}>${hint}</div>`;
 }
 /* 상황판단회의 Ⅱ장 — 중점 유의사항 · 조치계획 문구 고르기(대시보드 작성 창과 같은 문구 파일 · 같은 자동 고르기).

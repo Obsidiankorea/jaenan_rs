@@ -123,12 +123,12 @@ pub fn forecast_temps(ctx: &mut Ctx) -> (Forecast, Option<NaiveDateTime>) {
         .max()
         .and_then(|s| NaiveDateTime::parse_from_str(&s, "%Y%m%d%H%M").ok());
     // ⚠️ tmfc1 · tmfc2 없이 부르면 머리줄만 온다(2026-11-27) — 발표 여럿은 아래에서 늦은 것만 쓴다
-    let url = format!(
-        "{}/typ01/url/fct_afs_wc.php?reg=&disp=0&help=0{}&authKey=",
-        natural::API,
-        jaenan_core::mid::tmfc_range(base_time(ctx).date())
+    // 18시 전에는 '오늘 18시까지' 범위에 기상청이 표 없이 한 줄만 준다 — mid_text 가 지금 정시로 다시 묻는다
+    let pre = format!(
+        "{}/typ01/url/fct_afs_wc.php?reg=&disp=0&help=0",
+        natural::API
     );
-    if let Some(t) = kma::get_text(ctx.fetch, &url) {
+    if let Some(t) = jaenan_core::mid::mid_text(ctx, base_time(ctx).date(), &pre) {
         let mut mid: HashMap<(NaiveDate, &'static str, &'static str), (String, f64)> =
             HashMap::new();
         for line in t.lines() {
@@ -518,7 +518,7 @@ pub fn fill_with(
 
 /// 'YYYYMMDDHHMM' → 시각
 // ── 제목 기본값 — 보고서와 옵션 창 미리 채우기(`crate::defaults`)가 같이 쓴다 ─────────────
-fn first_of(st: &Option<Status>, kind: &str, t: NaiveDateTime) -> NaiveDateTime {
+pub fn first_of(st: &Option<Status>, kind: &str, t: NaiveDateTime) -> NaiveDateTime {
     st.iter()
         .flatten()
         .filter(|x| x.0.0 == kind)
@@ -527,34 +527,42 @@ fn first_of(st: &Option<Status>, kind: &str, t: NaiveDateTime) -> NaiveDateTime 
         .unwrap_or(t)
 }
 pub fn title_cold(st: &Option<Status>, t: NaiveDateTime) -> String {
-    format!(
-        "{} 한파 대처상황 보고",
-        title_days(first_of(st, "한파", t).date(), t.date())
-    )
+    range_title("cold", first_of(st, "한파", t).date(), t.date()).unwrap_or_default()
 }
 pub fn title_snow(st: &Option<Status>, t: NaiveDateTime) -> String {
-    format!(
-        "{}일 대설 대처 상황 보고",
-        title_days(first_of(st, "대설", t).date(), t.date()).trim_end_matches('.')
-    )
-    .replace(". ", ".")
+    range_title("snow", first_of(st, "대설", t).date(), t.date()).unwrap_or_default()
 }
 /// 그제부터 오늘까지(2026-11-27 사용자 — 서버판 파이썬은 오늘~모레)
 pub fn title_winter(t: NaiveDateTime) -> String {
-    format!(
-        "{} 기상 전망 보고",
-        title_days(t.date() - Duration::days(2), t.date())
-    )
+    range_title("winter", t.date() - Duration::days(2), t.date()).unwrap_or_default()
 }
 /// 내일부터 닷새 가운데 단기예보가 있는 마지막 날까지(없으면 사흘)
 pub fn title_winter5(fc: &Forecast, t: NaiveDateTime) -> String {
+    let (a, b) = winter5_range(fc, t);
+    range_title("winter5", a, b).unwrap_or_default()
+}
+/// 상세기상전망 제목 기간 — 내일 ~ 단기예보가 있는 마지막 날(없으면 사흘째)
+pub fn winter5_range(fc: &Forecast, t: NaiveDateTime) -> (NaiveDate, NaiveDate) {
     let dates: Vec<NaiveDate> = (1..=5).map(|i| t.date() + Duration::days(i)).collect();
     let have = |d: &NaiveDate| {
         fc.get(&(*d, "min")).is_some_and(|m| !m.is_empty())
             || fc.get(&(*d, "max")).is_some_and(|m| !m.is_empty())
     };
     let last = dates.iter().copied().rfind(have).unwrap_or(dates[2]);
-    format!("{} 기상 전망 보고", title_days(dates[0], last))
+    (dates[0], last)
+}
+/// 기후재난 보고서 제목 — 기간(a ~ b) 꼴. 옵션 창 달력으로 고른 기간도 이것으로(사용자 2026-12-14)
+pub fn range_title(job: &str, a: NaiveDate, b: NaiveDate) -> Option<String> {
+    Some(match job {
+        "cold" => format!("{} 한파 대처상황 보고", title_days(a, b)),
+        "snow" => format!(
+            "{}일 대설 대처 상황 보고",
+            title_days(a, b).trim_end_matches('.')
+        )
+        .replace(". ", "."),
+        "winter" | "winter5" => format!("{} 기상 전망 보고", title_days(a, b)),
+        _ => return None,
+    })
 }
 pub fn title_outlook(t: NaiveDateTime) -> String {
     format!("{}.{}.({}) 기상 전망보고", t.month(), t.day(), wd(t.date()))

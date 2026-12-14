@@ -79,6 +79,33 @@ fn get_mid(ctx: &mut Ctx, base: NaiveDate, pre: &str) -> Option<(Vec<String>, Ve
     kma::get_text(ctx.fetch, &url).and_then(|t| table(&t))
 }
 
+/// 중기 원문 그대로(표 줄이 있는 것) — get_mid 처럼 18시 전이면 끝을 지금 정시로 줄여 다시 묻는다.
+/// 상세기상전망보고 · 기상전망 표의 나흘째부터 기온(climate::forecast_temps)이 오후에 비던 것(사용자 2026-12-14)
+pub fn mid_text(ctx: &mut Ctx, base: NaiveDate, pre: &str) -> Option<String> {
+    let has_rows = |t: &str| {
+        t.lines().any(|l| {
+            !l.trim().is_empty() && !l.starts_with('#') && l.split_whitespace().count() >= 8
+        })
+    };
+    let url = format!("{pre}{}&authKey=", tmfc_range(base));
+    if let Some(t) = kma::get_text(ctx.fetch, &url)
+        && has_rows(&t)
+    {
+        return Some(t);
+    }
+    let end = base.and_hms_opt(18, 0, 0)?.min(ctx.now);
+    let start = (base - chrono::Duration::days(1)).and_hms_opt(6, 0, 0)?;
+    if end >= base.and_hms_opt(18, 0, 0)? || end < start {
+        return None;
+    }
+    let url = format!(
+        "{pre}&tmfc1={}&tmfc2={}&authKey=",
+        start.format("%Y%m%d%H"),
+        end.format("%Y%m%d%H")
+    );
+    kma::get_text(ctx.fetch, &url).filter(|t| has_rows(t))
+}
+
 /// 범위로 부르면 발표 여럿이 온다 — 가장 늦은 발표(TM_FC) 줄만
 fn latest_only(h: &[String], rows: Vec<Vec<String>>) -> Vec<Vec<String>> {
     let Some(i) = h.iter().position(|x| x == "TM_FC") else {
@@ -377,6 +404,29 @@ mod tests {
                 .iter()
                 .any(|n| n.contains("전날 18시 발표"))
         );
+    }
+
+    #[test]
+    fn 원문도_열여덟시_전에는_지금까지로() {
+        let mut f = Kma(vec![]);
+        let mut ctx = Ctx {
+            tm: "202612111300".into(),
+            now: NaiveDate::from_ymd_opt(2026, 12, 11)
+                .unwrap()
+                .and_hms_opt(14, 11, 0)
+                .unwrap(),
+            kind: crate::Kind::Weather,
+            fetch: &mut f,
+        };
+        let base = NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+        let t = mid_text(
+            &mut ctx,
+            base,
+            "https://x/api/typ01/url/fct_afs_wc.php?reg=",
+        )
+        .unwrap();
+        assert!(t.contains("11H20301 202612101800 202612150000"));
+        assert_eq!(f.0.len(), 2);
     }
 
     #[test]
