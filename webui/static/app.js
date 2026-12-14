@@ -684,7 +684,7 @@ async function dailyDlg(force, peek) {
   };
   if (v.p1_fire && v.p1_fire !== skipKey && (mine || forDay.fire(v.p1_fire))) Object.assign(S2.fire, { path: v.p1_fire, keep: true });
   if (v.p2_mois && (mine || forDay.mois(v.p2_mois))) Object.assign(S2.mois, { path: v.p2_mois, keep: true });
-  let ai = mine && Array.isArray(v.p1_ai) ? v.p1_ai : [];
+  let ai = (mine && Array.isArray(v.p1_ai) ? v.p1_ai : []).filter(x => !(x.flags || []).includes("실명_가림") && !/○○(고속도로|터널|지점|IC)|○○[^\s]*k?지점/.test((x.body || []).join(" ")));   // 예전에 이름을 가려 둔 답은 버린다(원문으로 — 2026-12-14)
   let ai2 = mine && v.p2_ai && typeof v.p2_ai === "object" && !Array.isArray(v.p2_ai) ? v.p2_ai : null;   // 🤖 2쪽 다듬은 글 {blocks, accidents}   // 🤖 AI 고르기 답 [{key, body, reason, flags}]
   const LIVEP = !!window.__TAURI__ && !!window.PANELS?.opt_daily;   // PC — 오른쪽을 실시간(기상 자료까지)으로, 서랍을 거치지 않는다(사용자 2026-12-13 "한 번에")
   return new Promise(done => {

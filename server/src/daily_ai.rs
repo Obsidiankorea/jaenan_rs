@@ -188,6 +188,11 @@ fn check_row(it: &Item, public: &[String], internal: &[String]) -> Option<String
     {
         return Some(format!("원문에 없는 숫자 '{n}'"));
     }
+    // 이름을 ○ 로 가리지 않는다(사용자 2026-12-14 "익명화 마스킹 하지마 전부") — 원문보다 ○ 가 많으면 원문 글로
+    let rings = |s: &str| s.chars().filter(|c| matches!(c, '○' | '◯')).count();
+    if rings(&internal.join(" ")) > rings(&src) {
+        return Some("이름을 ○ 로 가림 — 원문 글로".into());
+    }
     if public.iter().zip(internal).any(|(p, i)| !masked_of(p, i)) {
         return Some("공개본이 내부용과 다름(이름 가림 말고)".into());
     }
@@ -512,6 +517,9 @@ mod tests {
             "이름은 가리지 않는다(내용 칸은 원문 이름 그대로)"
         );
         assert!(!p[1].flags.iter().any(|f| f == "실명_가림"));
+        // AI 가 내부용까지 가려 오면 원문 글로
+        let pub_ = vec!["○○고속도로 ○○터널 전 차량화재".to_string()];
+        assert!(check_row(c[1], &pub_, &pub_).unwrap().contains("가림"));
         let rs = rows(&v, &p);
         assert_eq!(
             rs.last().unwrap().body,
