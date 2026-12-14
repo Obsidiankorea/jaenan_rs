@@ -40,7 +40,7 @@
         h += OPT.card("2쪽 만들기", "[예방활동] 칸", OPT.sw("p2_on", v.p2_on !== false, "2쪽 만들기", "끄면 2쪽을 지웁니다. 글꼴은 전부 휴먼명조 13pt"));
         h += OPT.card("① 재난대응 훈련 · 점검", "",
           OPT.line(OPT.txt("NDMS 훈련"), OPT.inp("p2_ndms_kind", v.p2_ndms_kind || "한파", { w: 90, label: "훈련 종류" }),
-            OPT.inp("p2_ndms_time", v.p2_ndms_time || "11:00", { w: 64, label: "훈련 시각" }),
+            OPT.inp("p2_ndms_time", v.p2_ndms_time || "11:00", { type: "time", w: 110, label: "훈련 시각" }),
             OPT.inp("p2_ndms_sigun", v.p2_ndms_sigun || "", { w: 170, ph: "비우면 요일 차례", label: "훈련 시군" }))
           + OPT.hint("날짜는 보고일 전날 · 시군은 요일 차례(월 창원·진주·통영 … 금 남해·하동·산청, 주말은 훈련 줄 없음) · PS-LTE 점검 줄은 고정"));
         h += OPT.card("② 기타 조치사항", "", OPT.inp("p2_etc", v.p2_etc || "", { w: 430, ph: "예) 도로 결빙 관련 교통안전 모니터링 철저 …", label: "기타 조치사항" }));

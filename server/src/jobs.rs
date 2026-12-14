@@ -213,7 +213,7 @@ pub fn specs(job: &str) -> Vec<(&'static str, Spec)> {
             ("dist_days", Int(1, 3)),
         ],
         "temp" => vec![("tm", Dt), ("extra_n", Int(0, 20))],
-        "kakao" => vec![("tm", Dt), ("do_precip", Bool), ("precip_start", Text(16))],
+        "kakao" => vec![("tm", Dt), ("do_precip", Bool), ("precip_start", Dt)], // 강수 기간 시작도 달력 칸(지도 · 모바일 보고서 창, 2026-12-14)
         "meeting" => vec![
             ("tm", Dt),
             ("title", Text(60)),
