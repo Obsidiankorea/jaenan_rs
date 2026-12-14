@@ -451,6 +451,47 @@ pub async fn polish_mois_file(app: &App, path: &std::path::Path) -> Result<Value
     Ok(out)
 }
 
+/// 기상상황 다듬기 기본 프롬프트 — 창의 ⚙ 에서 고친 것이 오면 그것(사용자 2026-12-14)
+pub const PROMPT_WX: &str =
+    "경상남도 재난안전 일일상황 보고서의 [기상현황] · [기상전망] 글을 다듬는다.
+- 부산 · 울산만 해당하는 내용은 뺀다. (예: \"부산, 울산 가끔 비\")
+- \"경남서부내륙\"은 \"서부내륙\"으로 쓴다.
+- \"경상남도\"는 \"도내\"로 쓴다.
+- 특보 이름은 끝까지 쓴다: 풍랑주의 → 풍랑주의보
+- 뜻 · 숫자 · 시각 · 날짜는 바꾸지 않고, 빠진 곳 때문에 어색해진 문장만 고친다.
+- ○ · * 머리표와 줄바꿈은 그대로 둔다.";
+
+/// ✨ 기상상황 다듬기 — `{now, fc, usage}`. 빈 글은 빈 글로
+pub async fn polish_wx(app: &App, now: &str, fc: &str, prompt: &str) -> Result<Value, String> {
+    if crate::wiki_ai::api_key(app).is_empty() {
+        return Err("서버에 AI 열쇠(ANTHROPIC_API_KEY)가 없음".into());
+    }
+    if now.trim().is_empty() && fc.trim().is_empty() {
+        return Ok(json!({"now": now, "fc": fc, "usage": {}}));
+    }
+    let p = if prompt.trim().is_empty() {
+        PROMPT_WX
+    } else {
+        prompt
+    };
+    let system = json!([{"type": "text", "text": format!("{p}\n\n답은 JSON {{\"now\": 기상현황 글, \"fc\": 기상전망 글}} 하나만.")}]);
+    let schema = json!({"type": "object", "additionalProperties": false, "required": ["now", "fc"],
+        "properties": {"now": {"type": "string"}, "fc": {"type": "string"}}});
+    let (text, usage) = crate::wiki_ai::call_with(
+        app,
+        system,
+        &json!({"now": now, "fc": fc}).to_string(),
+        json!({"effort": "low", "format": {"type": "json_schema", "schema": schema}}),
+        &model(),
+        8000,
+    )
+    .await?;
+    let v: Value =
+        serde_json::from_str(text.trim()).map_err(|e| format!("AI 답을 못 읽음 — {e}"))?;
+    tracing::info!("[일일상황보고] AI 기상상황 다듬기 · {usage}");
+    Ok(json!({"now": v["now"], "fc": v["fc"], "prompt": p, "usage": usage}))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

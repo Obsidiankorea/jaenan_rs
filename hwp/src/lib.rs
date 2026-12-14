@@ -328,6 +328,62 @@ impl Doc {
         Ok(missing)
     }
 
+    /// 칸 글 속 표시 글자(`mark`)를 덧말로 — 본말 · 덧말 · 아래에. 한 칸 안에서 뒤에서부터 바꾼다(앞 자리가 밀리지 않게).
+    /// 바꾼 수를 돌려준다. 못 찾은 표시는 그대로 남으니 부르는 쪽이 글로 바꾼다
+    pub fn ruby_marks(
+        &mut self,
+        name: &str,
+        items: &[(char, String, String, bool)],
+    ) -> Result<usize> {
+        let mut done = 0;
+        let mut k = 0;
+        while let Some(f) = self.fields().into_iter().filter(|f| f.name == name).nth(k) {
+            k += 1;
+            let l = &f.location;
+            let (s, p) = (l.section_index, l.para_index);
+            let path = l.cell_path();
+            let (a, len) = (
+                f.start_char_idx,
+                f.end_char_idx.saturating_sub(f.start_char_idx),
+            );
+            let text = if path.is_empty() {
+                self.core.get_text_range_native(s, p, a, len)
+            } else {
+                self.core.get_text_in_cell_by_path(s, p, &path, a, len)
+            }
+            .map_err(e)?;
+            // (자리, 덧말 차례) — 뒤에서부터
+            let mut at: Vec<(usize, usize)> = text
+                .chars()
+                .enumerate()
+                .filter_map(|(i, c)| items.iter().position(|it| it.0 == c).map(|n| (a + i, n)))
+                .collect();
+            at.sort_by_key(|x| std::cmp::Reverse(x.0));
+            for (off, n) in at {
+                let (_, main, ruby, below) = &items[n];
+                let host = if path.is_empty() {
+                    self.core.delete_text_native(s, p, off, 1).map_err(e)?;
+                    rhwp::document_core::ComposeHost::Body { sec: s, para: p }
+                } else {
+                    self.core
+                        .delete_text_in_cell_by_path(s, p, &path, off, 1)
+                        .map_err(e)?;
+                    rhwp::document_core::ComposeHost::Cell {
+                        sec: s,
+                        parent_para: p,
+                        path: &path,
+                    }
+                };
+                let j =
+                    json!({"mainText": main, "rubyText": ruby, "below": below, "styleId": null})
+                        .to_string();
+                self.core.insert_ruby_at(host, off, &j).map_err(e)?;
+                done += 1;
+            }
+        }
+        Ok(done)
+    }
+
     /// 같은 이름 칸 모두에 조각 글자 + 서식(rhwp_pictures.mjs `rich`).
     /// 칸 번호는 겹칠 수 있어 위치로 지우고 쓰며, 한 칸을 고치면 위치가 밀리므로 칸마다 목록을 다시 읽는다.
     pub fn rich(&mut self, name: &str, runs: &[Run]) -> Result<usize> {
@@ -1333,6 +1389,33 @@ impl Doc {
 
     /// 본문 최상위 문단 글 — 문단 하나에 한 줄(구역 차례대로). 표 · 글상자 안 글은 넣지 않는다(행안부 일일상황 읽기 — reports::mois)
     /// 모든 문단 글 — 본문 차례대로, 표 칸 · 글상자 안까지(문단 글 다음에 그 문단의 표 · 글상자)
+    /// 문서의 덧말 — (본말, 덧말, 아래인가). 표 · 글상자 안까지
+    pub fn rubies(&self) -> Vec<(String, String, bool)> {
+        fn walk(ps: &[rhwp::model::paragraph::Paragraph], out: &mut Vec<(String, String, bool)>) {
+            for p in ps {
+                for c in &p.controls {
+                    match c {
+                        Control::Ruby(r) => {
+                            out.push((r.main_text.clone(), r.ruby_text.clone(), r.pos_type == 1))
+                        }
+                        Control::Table(t) => t.cells.iter().for_each(|c| walk(&c.paragraphs, out)),
+                        Control::Shape(s) => {
+                            if let Some(tb) = s.drawing().and_then(|d| d.text_box.as_ref()) {
+                                walk(&tb.paragraphs, out)
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        let mut out = vec![];
+        for s in &self.core.document().sections {
+            walk(&s.paragraphs, &mut out);
+        }
+        out
+    }
+
     pub fn all_lines(&self) -> Vec<String> {
         fn walk(ps: &[rhwp::model::paragraph::Paragraph], out: &mut Vec<String>) {
             for p in ps {

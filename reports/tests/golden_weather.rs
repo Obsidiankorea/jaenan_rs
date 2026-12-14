@@ -66,6 +66,7 @@ fn check(kind: Kind, golden: &str, template: &str) {
         maps: vec![],
         daw: vec![],
         daw_off: false,
+        alert_end: Default::default(),
         page2: None,
         page1: None,
     };
@@ -257,6 +258,7 @@ fn daily_daw_field_text() {
             (4.5, "산청군".into(), "지리산".into()),
         ],
         daw_off: false,
+        alert_end: Default::default(),
         page2: Some(jaenan_reports::mois::Page2 {
             ndms_kind: "한파".into(),
             ndms_time: "11:00".into(),
@@ -345,4 +347,100 @@ fn daily_daw_field_text() {
     let runs = jaenan_reports::daw_runs(&o.daw);
     assert!(runs[1].superscript && runs[1].text == "함양" && !runs[2].superscript);
     assert!(jaenan_reports::daw_runs(&[]).is_empty()); // 비면 칸을 건드리지 않는다
+}
+
+/// 특보 해제 표시(사용자 2026-12-14) — 덧말이면 해역 글 위에 '해제 …' 덧말 하나, 위첨자면 해제 글 전체를 작게
+#[test]
+fn daily_alert_end_ruby() {
+    use jaenan_core::alerts::Run as AR;
+    use jaenan_reports::AlertEnd;
+    let mut s = String::new();
+    flate2::read::GzDecoder::new(
+        std::fs::File::open(root().join("fixtures/kma_rec_20261117.json.gz")).unwrap(),
+    )
+    .read_to_string(&mut s)
+    .unwrap();
+    let rec: Value = serde_json::from_str(&s).unwrap();
+    let mut f = Replay(
+        rec["http"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| (k.clone(), v.as_array().unwrap().clone()))
+            .collect(),
+    );
+    let mut ctx = Ctx {
+        tm: rec["tm"].as_str().unwrap().into(),
+        now: chrono_now(rec["now"].as_str().unwrap()),
+        kind: Kind::Daily,
+        fetch: &mut f,
+    };
+    let mut fl = full(&mut ctx, &Opts::default());
+    let b = |t: &str| AR {
+        text: t.into(),
+        bold: true,
+        ..Default::default()
+    };
+    fl.alert_lines = vec![vec![
+        b("<풍랑주의보"),
+        AR {
+            text: "2개소".into(),
+            sup: true,
+            bold: true,
+            ..Default::default()
+        },
+        b(">"),
+        AR::plain(" "),
+        AR::plain("남해동부바깥먼바다, 남해동부중간먼바다"),
+        AR {
+            end: true,
+            ..AR::plain(" 해제 15일 밤(21~24)")
+        },
+    ]];
+    for (how, n) in [
+        (AlertEnd::Ruby { below: false }, 1),
+        (AlertEnd::Ruby { below: true }, 1),
+        (AlertEnd::Sup, 0),
+    ] {
+        let out =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/daily_alert_end.rs.hwp");
+        let o = WeatherOpts {
+            icons: false,
+            icon_mm: 8.0,
+            icon_dir: root().join("template/icons/weather"),
+            logo: None,
+            maps: vec![],
+            daw: vec![],
+            daw_off: false,
+            alert_end: how,
+            page2: None,
+            page1: None,
+        };
+        let made = situation(
+            &ctx,
+            &fl,
+            &root().join("template/서버/재난상황과/02_일일상황보고.template"),
+            &out,
+            &o,
+        )
+        .unwrap();
+        assert!(!made.skipped.iter().any(|x| x.contains("덧말")), "{made:?}");
+        let d = Doc::open_path(&out).unwrap();
+        let rb = d.rubies();
+        assert_eq!(rb.len(), n, "{how:?} {rb:?}");
+        let all = d.all_lines().join("|");
+        assert!(!all.contains('\u{E100}'), "표시 글자는 남지 않는다: {all}");
+        if n == 1 {
+            assert_eq!(rb[0].0, "남해동부바깥먼바다, 남해동부중간먼바다");
+            assert_eq!(rb[0].1, "해제 15일 밤(21~24)");
+            assert_eq!(rb[0].2, matches!(how, AlertEnd::Ruby { below: true }));
+            assert!(!all.contains("해제 15일"), "해제 글은 덧말로만: {all}");
+            d.page_svg(0).unwrap();
+        } else {
+            assert!(
+                all.contains("남해동부중간먼바다 해제 15일 밤(21~24)"),
+                "{all}"
+            );
+        }
+    }
 }

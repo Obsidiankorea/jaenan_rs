@@ -204,6 +204,13 @@ pub fn render(kind: Kind, tm: &str, over: &Value, fresh: bool) -> Result<Value, 
         "basis": basis_rows(&cache.g),
         // 고르기 창 왼쪽 [현재기온 및 강수량] 표 — 보고서에 들어간 값 그대로(사용자 2026-12-14)
         "wx": wx_table(&cache.g, &p),
+        // [기상상황] — 원문 · 규칙 글(다듬기 칸의 원문 · 비교)
+        "wxtext": {
+            "now": cache.g.full.v.get("종합").filter(|s| s.as_str() != "none"),
+            "fc": cache.g.full.v.get("동네예보 통보문").filter(|s| s.as_str() != "none"),
+            "now_rule": cache.g.full.v.get("종합").filter(|s| s.as_str() != "none").map(|s| jaenan_core::notice::gn_rules(s)),
+            "fc_rule": cache.g.full.v.get("동네예보 통보문").filter(|s| s.as_str() != "none").map(|s| jaenan_core::notice::gn_rules(s)),
+        },
         // 미리보기 로고 누르기 — 고를 수 있는 로고 · 지금 로고
         "logos": crate::panels::logos(),
         "logo": p.get("logo").and_then(|v| v.as_str()).unwrap_or(""),

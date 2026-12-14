@@ -894,6 +894,23 @@ async fn daily_ai(
             );
         }
     };
+    if v["kind"].as_str() == Some("wx") {
+        // ✨ 기상상황 다듬기 — 글만(파일 없음)
+        return match crate::daily_ai::polish_wx(
+            &app,
+            v["now"].as_str().unwrap_or(""),
+            v["fc"].as_str().unwrap_or(""),
+            v["prompt"].as_str().unwrap_or(""),
+        )
+        .await
+        {
+            Ok(mut v) => {
+                v["ok"] = json!(true);
+                send(StatusCode::OK, v)
+            }
+            Err(e) => send(StatusCode::OK, json!({"ok": false, "error": app.mask(&e)})),
+        };
+    }
     let name = v["name"].as_str().unwrap_or("").to_lowercase();
     let Ok(b) =
         base64::engine::general_purpose::STANDARD.decode(v["b64"].as_str().unwrap_or("").trim())

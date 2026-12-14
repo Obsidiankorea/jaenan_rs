@@ -590,6 +590,11 @@ pub fn fill(
         logo: logo(p),
         maps: g.maps.clone(),
         daw: g.daw.clone(),
+        alert_end: jaenan_reports::AlertEnd::from_opt(
+            p.get("alert_end").and_then(|v| v.as_str()),
+            p.get("alert_end_below")
+                .is_some_and(|v| v.as_bool() == Some(true) || v.as_str() == Some("1")),
+        ),
         daw_off: kind == Kind::Daily && p.get("daw_show").and_then(|v| v.as_bool()) == Some(false),
         page2: (kind == Kind::Daily)
             .then(|| page2(p, &g.tm12, log, auto))
@@ -605,7 +610,44 @@ pub fn fill(
         kind,
         fetch: &mut nf,
     };
-    jaenan_reports::situation(&ctx, &g.full, &jaenan_reports::tpl(&root, tpl), out, &o)
+    let full = if kind == Kind::Daily {
+        wx_text(&g.full, p, &g.tm12)
+    } else {
+        g.full.clone()
+    };
+    jaenan_reports::situation(&ctx, &full, &jaenan_reports::tpl(&root, tpl), out, &o)
+}
+
+/// 일일상황보고 [기상현황](종합) · [기상전망](동네예보 통보문) — 고르기 창에서 그날 다듬은 글(wx_now · wx_fc, wx_day 가 그날)이 있으면 그것,
+/// 없으면 원문에 규칙([`jaenan_core::notice::gn_rules`]). 'wx_mode' 가 'raw' 면 원문 그대로(사용자 2026-12-14)
+pub fn wx_text(
+    full: &jaenan_core::Full,
+    p: &serde_json::Map<String, serde_json::Value>,
+    tm12: &str,
+) -> jaenan_core::Full {
+    let mut f = jaenan_core::Full::clone(full);
+    if p.get("wx_mode").and_then(|v| v.as_str()) == Some("raw") {
+        return f;
+    }
+    let today = p.get("wx_day").and_then(|v| v.as_str()) == tm12.get(..8);
+    for (k, key) in [("종합", "wx_now"), ("동네예보 통보문", "wx_fc")] {
+        let Some(raw) =
+            f.v.get(k)
+                .cloned()
+                .filter(|s| !s.trim().is_empty() && s != "none")
+        else {
+            continue;
+        };
+        let mine = p
+            .get(key)
+            .and_then(|v| v.as_str())
+            .filter(|s| today && !s.trim().is_empty());
+        let t = mine
+            .map(String::from)
+            .unwrap_or_else(|| jaenan_core::notice::gn_rules(&raw));
+        f.v.insert(k.into(), t);
+    }
+    f
 }
 
 /// 일일상황보고 스방 선택 → 출처(`crate::daily::plan`). 실행용 설정(`panels::run_prefs` — 스방에 못 닿으면 기상청 쪽으로 가린 값)을 쓴다.

@@ -42,6 +42,8 @@ pub const KEYS_WEATHER: &[&str] = &[
     "hwp_alert_compact_threshold",
     "alert_pre_weather",
     "wait_1700",
+    "alert_end",       // 특보 해제 표시 plain · sup · ruby
+    "alert_end_below", // 덧말을 아래에
 ];
 pub const KEYS_DAILY: &[&str] = &[
     "hwp_open_mode",
@@ -74,8 +76,15 @@ pub const KEYS_DAILY: &[&str] = &[
     "p1_ai",
     "pick_day",
     "pick_at",
-    "daw_show", // 고르기 창 다우지점 체크(끄면 [다우지점] 줄을 뺀다)
-    "logo",     // 미리보기에서 고른 로고 — 설정 › 일반 [로고]와 같은 칸
+    "daw_show",        // 고르기 창 다우지점 체크(끄면 [다우지점] 줄을 뺀다)
+    "logo",            // 미리보기에서 고른 로고 — 설정 › 일반 [로고]와 같은 칸
+    "alert_end",       // 특보 해제 표시 plain · sup · ruby
+    "alert_end_below", // 덧말을 아래에
+    "wx_mode",         // 기상상황 원문(raw) · 다듬은 글(ai)
+    "wx_now",          // 그날 다듬은 [기상현황]
+    "wx_fc",           // 그날 다듬은 [기상전망]
+    "wx_day",          // 그 글의 보고일(YYYYMMDD)
+    "wx_prompt",       // ✨ 다듬기 프롬프트(⚙)
 ];
 pub const KEYS_KAKAO: &[&str] = &["do_precip", "precip_start", "precip_src", "wait_0500"];
 pub const KEYS_ALERT: &[&str] = &[

@@ -100,6 +100,7 @@ pub struct Opts {
 }
 
 /// 칸 값 + 보고서를 꾸밀 거리(서버판 server/jobs._기상그림 이 쓰는 전역들)
+#[derive(Clone)]
 pub struct Full {
     pub v: Values,
     /// 쓴 자료의 기준 — (자료, 언제) 예) ("단기예보", "12.13. 05시 발표"). 고르기 창 왼쪽에 보인다

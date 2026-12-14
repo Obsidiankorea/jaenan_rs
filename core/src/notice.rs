@@ -596,3 +596,92 @@ mod tests {
         assert_eq!(first_day("(13일/14~15일)"), Some(13));
     }
 }
+
+/// 경남 일일상황보고 기상상황 다듬기 규칙(사용자 2026-12-14) — AI 없이 늘 같게.
+/// - 부산 · 울산만 말하는 문장은 뺀다('내일 아침까지 부산, 울산 가끔 비.'). 경남 쪽도 말하면 부산 · 울산 낱말만 뺀다
+/// - 경남서부내륙 → 서부내륙(경남동부내륙 · 경남남해안 …도) · 경상남도 → 도내
+pub fn gn_rules(t: &str) -> String {
+    use regex::Regex;
+    use std::sync::LazyLock;
+    static CITY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"부산|울산").unwrap());
+    static GN: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"경남|도내|경상남도|서부|동부|남부|북부|중부|내륙|해안|산지|남해|지리산|곳에 따라|대체로|전역")
+            .unwrap()
+    });
+    static AND: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\s*(과|와)\s*(부산|울산)").unwrap());
+    static LIST1: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(부산|울산)\s*[,·ㆍ]\s*").unwrap());
+    static LIST2: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\s*[,·ㆍ]\s*(부산|울산)").unwrap());
+    static PRE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"경남(서부내륙|동부내륙|남부내륙|북부내륙|중부내륙|서부|동부|남해안|내륙|해안)")
+            .unwrap()
+    });
+    let one = |s: &str| -> Option<String> {
+        if !CITY.is_match(s) {
+            return Some(s.to_string());
+        }
+        let left = CITY.replace_all(s, "");
+        if !GN.is_match(&left) {
+            return None; // 부산 · 울산만의 문장
+        }
+        let s = AND.replace_all(s, "");
+        let s = LIST1.replace_all(&s, "");
+        let s = LIST2.replace_all(&s, "");
+        Some(s.into_owned())
+    };
+    t.split('\n')
+        .map(|line| {
+            // 문장 — '.' 뒤가 빈칸 · 끝일 때만(0.1mm 는 그대로)
+            let cs: Vec<char> = line.chars().collect();
+            let (mut out, mut cur) = (String::new(), String::new());
+            for (i, c) in cs.iter().enumerate() {
+                cur.push(*c);
+                if *c == '.' && cs.get(i + 1).is_none_or(|n| n.is_whitespace()) {
+                    if let Some(x) = one(&cur) {
+                        out.push_str(&x);
+                    }
+                    cur.clear();
+                }
+            }
+            if !cur.trim().is_empty() {
+                if let Some(x) = one(&cur) {
+                    out.push_str(&x);
+                }
+            } else {
+                out.push_str(&cur);
+            }
+            let out = PRE.replace_all(&out, "$1").replace("경상남도", "도내");
+            // 문장을 빼서 생긴 겹 빈칸 · 머리 빈칸
+            let lead: String = line.chars().take_while(|c| c.is_whitespace()).collect();
+            let body = out.split_whitespace().collect::<Vec<_>>().join(" ");
+            format!("{lead}{body}")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[cfg(test)]
+mod gn_rules_tests {
+    use super::gn_rules;
+    #[test]
+    fn 부산_울산은_빼고_경남은_줄여_쓴다() {
+        assert_eq!(
+            gn_rules(
+                "내일 아침까지 부산, 울산 가끔 비. 오늘 오후 경남서부내륙 가끔 비, 해안 강풍과 풍랑 유의"
+            ),
+            "오늘 오후 서부내륙 가끔 비, 해안 강풍과 풍랑 유의"
+        );
+        assert_eq!(
+            gn_rules(
+                "○ (오늘~내일, 14~15일) 대체로 흐림. 내일 아침(06~09시)까지 부산·울산 가끔 비. 밤(18~24시)까지 경상남도 곳에 따라 0.1mm 미만 빗방울, 경남서부내륙과 울산의 높은 산지 비 또는 눈."
+            ),
+            "○ (오늘~내일, 14~15일) 대체로 흐림. 밤(18~24시)까지 도내 곳에 따라 0.1mm 미만 빗방울, 서부내륙의 높은 산지 비 또는 눈."
+        );
+        assert_eq!(
+            gn_rules("○ (모레~글피, 16~17일) 대체로 흐리다가\n맑아짐."),
+            "○ (모레~글피, 16~17일) 대체로 흐리다가\n맑아짐."
+        );
+    }
+}

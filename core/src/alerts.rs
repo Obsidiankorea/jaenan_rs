@@ -25,6 +25,8 @@ pub struct Run {
     pub sup: bool,
     pub color: Option<String>,
     pub bold: bool,
+    /// 특보 줄 끝 ' 해제 15일 밤(21~24)' — 보고서가 덧말 · 위첨자로 바꿀 수 있게 표시
+    pub end: bool,
 }
 impl Run {
     pub fn plain(t: &str) -> Self {
@@ -482,6 +484,7 @@ fn pre_lines(rows: &[Row], show_places: bool) -> Vec<Vec<Run>> {
         sup,
         color: None,
         bold: true,
+        end: false,
     };
     groups
         .into_iter()
@@ -686,6 +689,7 @@ pub fn report_lines(lines: &[String], base_tm: &str, o: TextOpts) -> Vec<Vec<Run
             sup,
             color: Some(PENDING_RGB.into()),
             bold: false,
+            end: false,
         };
         for (ef, rs) in by_ef {
             let mut branch: [(&str, Vec<Row>); 3] =
@@ -737,6 +741,7 @@ pub fn report_lines(lines: &[String], base_tm: &str, o: TextOpts) -> Vec<Vec<Run
         sup,
         color: None,
         bold: true,
+        end: false,
     };
     for ((_, lvlwrn, ed), rs) in gs {
         let n_places = rs.len();
@@ -762,10 +767,13 @@ pub fn report_lines(lines: &[String], base_tm: &str, o: TextOpts) -> Vec<Vec<Run
             .and_then(|n| compact_runs(&rg, n));
         line.extend(folded.unwrap_or_else(|| region_runs(&sg, &rg)));
         if !ed.is_empty() {
-            line.push(Run::plain(&format!(
-                " 해제 {}",
-                ed.replace("시~", "~").replace("시)", ")")
-            )));
+            line.push(Run {
+                end: true,
+                ..Run::plain(&format!(
+                    " 해제 {}",
+                    ed.replace("시~", "~").replace("시)", ")")
+                ))
+            });
         }
         if let Some(p) = pend_text.get(&lvlwrn).filter(|p| !p.is_empty())
             && !used.contains(&lvlwrn)

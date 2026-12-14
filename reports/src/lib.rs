@@ -234,10 +234,93 @@ pub struct WeatherOpts {
     pub daw: Vec<(f64, String, String)>,
     /// 일일상황보고 [다우지점] 줄을 뺀다(고르기 창의 다우지점 체크를 끔) — 그 문단을 지운다
     pub daw_off: bool,
+    /// 특보 줄 끝 ' 해제 …' — 지금처럼(Plain) · 해제 일시 전체 위첨자(Sup) · 덧말(Ruby, 아래면 true)
+    pub alert_end: AlertEnd,
     /// 일일상황보고 2쪽 「재난안전 예방활동 등」([예방활동] 칸) — None 이면 그 쪽(제목 상자 · 칸)을 지운다
     pub page2: Option<mois::Page2>,
     /// 일일상황보고 1쪽 「재난안전 상황관리 현황」 — 소방 일일상황에서 고른 사건 · 사고와 상황처리 합계. None 이면 서식 견본 그대로
     pub page1: Option<fire::Page1>,
+}
+
+/// 특보 해제 표시(사용자 2026-12-14) — 덧말은 같은 해제 시각의 해역 · 시군 글 전체 위(가운데)에 한 번
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum AlertEnd {
+    #[default]
+    Plain,
+    Sup,
+    Ruby {
+        below: bool,
+    },
+}
+impl AlertEnd {
+    /// 옵션 값 'plain' · 'sup' · 'ruby' (+ 아래)
+    pub fn from_opt(style: Option<&str>, below: bool) -> Self {
+        match style.unwrap_or("plain") {
+            "sup" => Self::Sup,
+            "ruby" => Self::Ruby { below },
+            _ => Self::Plain,
+        }
+    }
+}
+
+/// 덧말 표시 글자 — 개인 영역 글자(보고서 글에 나오지 않는다)
+const RUBY_MARK: u32 = 0xE100;
+
+/// 특보 한 줄을 해제 표시에 맞게 — 덧말이면 해역 · 시군 글을 표시 글자 하나로 바꾸고 (표시, 본말, 덧말)을 돌려준다
+fn alert_end_runs(
+    line: &[jaenan_core::alerts::Run],
+    how: AlertEnd,
+    k: usize,
+) -> (
+    Vec<jaenan_core::alerts::Run>,
+    Option<(char, String, String)>,
+) {
+    let Some(j) = line.iter().position(|r| r.end) else {
+        return (line.to_vec(), None);
+    };
+    let mut out = line.to_vec();
+    match how {
+        AlertEnd::Plain => {}
+        AlertEnd::Sup => {
+            let t = out[j].text.trim_start().to_string();
+            let lead = out[j].text.len() - t.len();
+            let sp = out[j].text[..lead].to_string();
+            out[j].text = t;
+            out[j].sup = true;
+            if !sp.is_empty() {
+                out.insert(j, jaenan_core::alerts::Run::plain(&sp));
+            }
+        }
+        AlertEnd::Ruby { .. } => {
+            // '<풍랑주의보> ' 뒤부터 해제 앞까지가 본말
+            let st = line
+                .iter()
+                .position(|r| r.text == ">")
+                .map(|i| i + 1)
+                .unwrap_or(0);
+            let st = if line.get(st).is_some_and(|r| r.text.trim().is_empty()) {
+                st + 1
+            } else {
+                st
+            };
+            let main: String = line[st..j]
+                .iter()
+                .map(|r| r.text.as_str())
+                .collect::<String>()
+                .trim()
+                .to_string();
+            let Some(mark) = char::from_u32(RUBY_MARK + k as u32).filter(|_| !main.is_empty())
+            else {
+                return (out, None);
+            };
+            let ruby = line[j].text.trim().to_string();
+            let mut v = line[..st].to_vec();
+            v.push(jaenan_core::alerts::Run::plain(&mark.to_string()));
+            v.extend(line[j + 1..].iter().cloned());
+            return (v, Some((mark, main, ruby)));
+        }
+    }
+    (out, None)
 }
 
 /// 일일상황보고 고르기 창 — 소방 파일의 상황처리 합계와 사건 · 사고 목록(PC · 웹 같은 꼴). 처음 고르기(점수)는 `first`
@@ -666,18 +749,26 @@ pub fn situation(
             rich.push((cell.clone(), vec![run(&head), day, run(")")]));
         }
     }
+    let mut rubies: Vec<(char, String, String)> = vec![];
     if !full.alert_lines.is_empty() {
         let mut runs = vec![];
         for (i, line) in full.alert_lines.iter().enumerate() {
             if i > 0 {
                 runs.push(run("\n"));
             }
-            for r in line {
-                let t = if !r.text.is_empty() && r.text.chars().all(|c| c == '\r' || c == '\n') {
+            let (line, rb) = alert_end_runs(line, o.alert_end, rubies.len());
+            rubies.extend(rb);
+            for r in &line {
+                let mut t = if !r.text.is_empty() && r.text.chars().all(|c| c == '\r' || c == '\n')
+                {
                     "\n".to_string()
                 } else {
                     r.text.clone()
                 };
+                // 일일상황보고 — 특보 이름은 끝까지('<풍랑주의' → '<풍랑주의보', 사용자 2026-12-14)
+                if ctx.kind == Kind::Daily && t.starts_with('<') && t.ends_with("주의") {
+                    t.push('보');
+                }
                 runs.push(Run {
                     text: t,
                     superscript: r.sup,
@@ -750,6 +841,19 @@ pub fn situation(
             }
             Ok(_) => {}
             Err(e) => made.skipped.push(format!("{cell}: {e}")),
+        }
+    }
+    if !rubies.is_empty() {
+        let below = matches!(o.alert_end, AlertEnd::Ruby { below: true });
+        let items: Vec<(char, String, String, bool)> = rubies
+            .iter()
+            .map(|(m, a, b)| (*m, a.clone(), b.clone(), below))
+            .collect();
+        if let Err(er) = doc.ruby_marks("특보", &items) {
+            made.skipped.push(format!("특보 덧말: {er}"));
+        }
+        for (m, a, b) in &rubies {
+            let _ = doc.replace_all(&m.to_string(), &format!("{a} {b}"));
         }
     }
     if names.contains("예방활동") {
