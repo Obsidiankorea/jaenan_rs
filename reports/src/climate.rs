@@ -1365,6 +1365,17 @@ pub fn commentary_map(
     t: NaiveDateTime,
     stn: u32,
 ) -> Option<(Vec<u8>, NaiveDateTime)> {
+    commentary_map_with(ctx, t, stn, false)
+}
+
+/// whole = 기온 마디를 못 가르면 가장 새 단기 전망 맨 위 그림을 통째로(옵션 '날씨해설 그림' — 사용자 2026-12-14:
+/// 한파가 아니면 기온 그림이 없는 날이 많다. 무엇이든 최신 그림을 넣는다)
+pub fn commentary_map_with(
+    ctx: &mut Ctx,
+    t: NaiveDateTime,
+    stn: u32,
+    whole: bool,
+) -> Option<(Vec<u8>, NaiveDateTime)> {
     let h = kma::get_text(
         ctx.fetch,
         &format!("https://www.weather.go.kr/w/special-report/list.do?stn={stn}&kind=cmt"),
@@ -1372,6 +1383,7 @@ pub fn commentary_map(
     let re = regex::Regex::new(r#"cmt:(\d{12}):(\d+)"[^>]*>[^<]*/ 단기 전망"#).unwrap();
     // 가장 새 글에서 기온 마디를 못 가르면 그 앞 글로(36시간 안, 넷까지) — 사용자 2026-12-14
     let mut tries = 0;
+    let mut first: Option<(Vec<u8>, NaiveDateTime)> = None;
     for c in re.captures_iter(&h) {
         let Ok(at) = NaiveDateTime::parse_from_str(&c[1], "%Y%m%d%H%M") else {
             continue;
@@ -1388,13 +1400,16 @@ pub fn commentary_map(
         let alt = regex::Regex::new(&format!(r#"{}"\s*alt="([^"]*)""#, regex::escape(&name)))
             .ok()
             .and_then(|r| r.captures(&h).map(|m| m[1].to_string()));
-        if let Some(b) = natural::fetch_image(ctx, &url, 3000)
-            && let Some(p) = commentary_temp(&b, alt.as_deref())
-        {
-            return Some((p, at));
+        if let Some(b) = natural::fetch_image(ctx, &url, 3000) {
+            if let Some(p) = commentary_temp(&b, alt.as_deref()) {
+                return Some((p, at));
+            }
+            if first.is_none() {
+                first = Some((b, at));
+            }
         }
     }
-    None
+    if whole { first } else { None }
 }
 
 /// 6칸 — 오늘 · 내일 · 모레의 (날, 요소, 효력 시각, 칸 제목). 최저 TMN 은 06시, 최고 TMX 는 15시 칸에 있다
@@ -1567,7 +1582,7 @@ pub fn winter5(ctx: &mut Ctx, env: &Env, a: &TitleArgs, out: &Path) -> Result<()
     let mode = a.dist.as_str();
     let mut got = None;
     if mode != "six" {
-        got = commentary_map(ctx, t, 159);
+        got = commentary_map_with(ctx, t, 159, mode == "cmt");
         if got.is_none() {
             eprintln!("상세기상전망: 날씨해설 기온 분포도를 못 받음");
         }
