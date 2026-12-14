@@ -747,14 +747,18 @@ async function dailyDlg(force, peek) {
       st.textContent = `${r.when || ""} 받음${r.age > 1800 ? " · 30분 넘음" : ""}${warn.length ? ` · 알림 ${warn.length}` : ""}`;
       st.title = (r.log || []).join("\n"); st.style.color = r.age > 1800 || warn.length ? "var(--warn)" : "";
     };
-    const draw = r => {
-      urls.forEach(u => URL.revokeObjectURL(u));
-      urls = (r.pages || []).map(s => URL.createObjectURL(new Blob([s], { type: "image/svg+xml" })));
-      pv.innerHTML = urls.map((u, i) => `<img src="${u}" alt="${i + 1}쪽 미리보기">`).join("");
+    let drawN = 0;
+    const draw = async r => {
+      const my = ++drawN, old = urls;
+      const nu = (r.pages || []).map(s => URL.createObjectURL(new Blob([s], { type: "image/svg+xml" })));
+      const imgs = nu.map((u, i) => { const m = new Image(); m.src = u; m.alt = `${i + 1}쪽 미리보기`; return m; });
+      await Promise.all(imgs.map(m => m.decode().catch(() => { })));
+      if (my !== drawN) { nu.forEach(u => URL.revokeObjectURL(u)); return; }   // 그새 더 새 것이 왔다
+      urls = nu; pv.replaceChildren(...imgs); old.forEach(u => URL.revokeObjectURL(u));
     };
     let tick = 0, busy = false, again = false, wxReady = !LIVEP;
     /* 처음 — 견본 날씨로 서식부터 바로(기상 자료를 기다리며 빈 칸으로 두지 않는다 · 사용자 2026-12-13) */
-    const quick = () => P("미리보기", values(), t).then(q => { if (!gotWx) { draw(q); if (!busy) pst.textContent = `미리보기 — ${urls.length}쪽 · 날씨 칸은 견본`; } }).catch(() => { });
+    const quick = () => P("미리보기", values(), t).then(q => { if (!gotWx) { draw(q); if (!busy) pst.textContent = `미리보기 — ${(q.pages || []).length}쪽 · 날씨 칸은 견본`; } }).catch(() => { });
     const preview = () => {
       clearTimeout(tmr);
       tmr = setTimeout(async () => {
@@ -767,7 +771,7 @@ async function dailyDlg(force, peek) {
           if (!gotWx) quick();
           const t0 = Date.now(), msg = () => `기상청 · 스방 자료 받는 중… ${Math.round((Date.now() - t0) / 1000)}초${gotWx ? "" : " — 그동안 날씨 칸은 견본"}`;
           pst.textContent = msg(); tick = setInterval(() => { if (busy) pst.textContent = msg(); }, 1000);
-        } else pst.textContent = "미리보기 그리는 중…";
+        } else pst.textContent = urls.length ? "미리보기 다시 그리는 중… (지금 그림은 그대로)" : "미리보기 그리는 중…";
         let r, err = null;
         try { r = LIVEP ? await P("실시간", { ...wxOpts(), ...values() }, baseT(), fresh) : await P("미리보기", values(), t); } catch (e) { err = e; }
         busy = false; clearInterval(tick);
@@ -776,7 +780,8 @@ async function dailyDlg(force, peek) {
           else {
             if (LIVEP) { gotWx = true; showBasis(r); }
             draw(r);
-            pst.textContent = `미리보기 — ${urls.length}쪽${LIVEP && r.ms != null ? ` · ${(r.ms / 1000).toFixed(1)}초` : ""}`;
+            const n = (r.pages || []).length, sec = r.ms != null ? `${(r.ms / 1000).toFixed(1)}초` : "";
+            pst.textContent = `미리보기 — ${n}쪽${LIVEP && sec ? (r.fresh ? ` · 자료 받고 그리기 ${sec}` : ` · 다시 그리기 ${sec}(자료는 ${r.when || "앞서"} 받아 둔 것 그대로)`) : ""}`;
           }
         }
         if (again) { again = false; preview(); }
