@@ -226,7 +226,7 @@ pub fn full(ctx: &mut Ctx, o: &Opts) -> Full {
         basis.push(("강수량".into(), format!("{st} ~ {}", tm_text(&tm))));
     }
     basis.push(("단기예보".into(), issued(&sh.issue)));
-    basis.push(("중기예보".into(), issued(&md.issue)));
+    basis.push(("디지털중기예보".into(), issued(&md.issue))); // 2026-12 부터 매일 18시 한 번
     basis.push(("기상특보".into(), format!("{} 기준", tm_text(&tm))));
     Full {
         v,

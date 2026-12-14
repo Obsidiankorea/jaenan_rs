@@ -675,3 +675,11 @@ html.web .wc, html.web #folder, html.web #logdir, html.web #wiki-nav, html.web #
 .mgin[hidden]{display:none}
 .mglv .mgp img{position:static;height:auto}
 .notice-box{grid-template-rows:auto minmax(0,1fr) auto;max-height:88vh}.notice-box .notice-l{overflow:auto;min-height:0;padding-right:6px}
+
+/* 일일상황보고 고르기 창 [기상 자료] — 표 한 장(app.js showBasis) */
+.wxg{display:grid;grid-template-columns:16px minmax(96px,auto) 1fr;gap:3px 8px;align-items:baseline;font-size:13px;margin:6px 0 8px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel2)}
+.wxg .wi{text-align:center;font-size:12px}
+.wxg .wi.ok{color:var(--ok)}.wxg .wi.sub{color:var(--acc)}.wxg .wi.warn,.wxg .wv.warn{color:var(--warn)}
+.wxg .wn{color:var(--ink2);white-space:nowrap}
+.wxg .wv{font-weight:500}
+.wxg .ws{font-size:12px}.wxg .wn.ws{padding-left:12px;color:var(--ink3)}.wxg .wv.ws{font-weight:400}

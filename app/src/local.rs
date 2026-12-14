@@ -119,9 +119,6 @@ pub(crate) fn page2(
     auto: bool,
 ) -> Option<jaenan_reports::mois::Page2> {
     use jaenan_reports::mois;
-    if p.get("p2_on").and_then(|v| v.as_bool()) == Some(false) {
-        return None;
-    }
     let s = |k: &str, d: &str| {
         p.get(k)
             .and_then(|v| v.as_str())
@@ -631,9 +628,9 @@ pub fn src_rows(
         && tm12.get(..8) == Some(now.format("%Y%m%d").to_string().as_str())
         && now.format("%H%M").to_string().as_str() < "0620";
     let bang = match off {
-        BangOff::Sample => "샘플 재생 — 쓰지 않음(기상청 AWS)".to_string(),
-        BangOff::Unreachable => "스방에 닿지 않음 — 기상청 AWS 로 대신".to_string(),
-        BangOff::No if !o.uses_bangjae() => "쓰지 않음(옵션에서 기상청 AWS)".to_string(),
+        BangOff::Sample => "샘플 재생 — 기상청 AWS 로 대신".to_string(),
+        BangOff::Unreachable => "못 씀(스방에 닿지 않음) — 기상청 AWS 로 대신".to_string(),
+        BangOff::No if !o.uses_bangjae() => "옵션에서 끔 — 기상청 AWS".to_string(),
         BangOff::No => {
             let got = matches!(plan.rain, Some(Given::Avg(_))) || matches!(plan.daw, Daw::Picks(_));
             let mut s = if got {
@@ -687,9 +684,10 @@ fn daily_plan(
         }
         o = o.kma_only();
     } else {
+        let want = crate::daily::Opts::from_prefs(p).uses_bangjae();
         let (rp, masked) = crate::panels::run_prefs_from(p.clone());
         o = crate::daily::Opts::from_prefs(&rp);
-        let names: Vec<&str> = masked
+        let mut names: Vec<&str> = masked
             .iter()
             .filter_map(|k| match *k {
                 "rain_report_basis" => Some("스방 강우/강풍"),
@@ -698,6 +696,9 @@ fn daily_plan(
                 _ => None,
             })
             .collect();
+        if want && !o.uses_bangjae() && !names.contains(&"스방 강우/강풍") {
+            names.insert(0, "스방 강우/강풍");
+        }
         if !names.is_empty() {
             off = BangOff::Unreachable;
             // 로그만 — 스방 강우/강풍이 기본이라(2026-12-13) 행망 밖에서는 늘 기상청 AWS 로 간다(사용자: 안 닿으면 자동 기상청)

@@ -128,7 +128,9 @@ pub fn forecast_temps(ctx: &mut Ctx) -> (Forecast, Option<NaiveDateTime>) {
         "{}/typ01/url/fct_afs_wc.php?reg=&disp=0&help=0",
         natural::API
     );
-    if let Some(t) = jaenan_core::mid::mid_text(ctx, base_time(ctx).date(), &pre) {
+    let mid_t = jaenan_core::mid::mid_text(ctx, base_time(ctx).date(), &pre);
+    MID_ISSUE.with(|m| m.set(mid_t.as_deref().and_then(jaenan_core::mid::text_issue)));
+    if let Some(t) = mid_t {
         let mut mid: HashMap<(NaiveDate, &'static str, &'static str), (String, f64)> =
             HashMap::new();
         for line in t.lines() {
@@ -700,7 +702,7 @@ pub fn cold(
         vec![],
         out,
     )?;
-    Ok(vec![temp_basis(&used), fc_basis(issue)])
+    Ok(vec![temp_basis(&used), fc_basis(issue), mid_basis()])
 }
 
 /// 현재기온 기준 — '현재기온(기상청 AWS)' · '11.26. 09시 정시'(바꿔 넣은 값이면 스방 · 기상서버)
@@ -716,6 +718,22 @@ fn temp_basis(used: &Option<String>) -> crate::Basis {
             Some(u) => format!("{}.{}. {}시 정시", &u[4..6], &u[6..8], &u[8..10]),
             None => "못 받음".into(),
         },
+    )
+}
+
+thread_local! {
+    /// 마지막 [`forecast_temps`] 가 쓴 디지털중기예보 발표 — 자료 기준 줄
+    static MID_ISSUE: std::cell::Cell<Option<NaiveDateTime>> = const { std::cell::Cell::new(None) };
+}
+
+/// 디지털중기예보(2026-12 부터 매일 18시 한 번) 발표 — 나흘째부터 기온
+fn mid_basis() -> crate::Basis {
+    crate::Basis::new(
+        "디지털중기예보",
+        MID_ISSUE.with(|m| m.get()).map_or_else(
+            || "못 받음".into(),
+            |t| t.format("%m.%d. %H시 발표").to_string(),
+        ),
     )
 }
 
@@ -1302,6 +1320,7 @@ pub fn winter(
     Ok(vec![
         temp_basis(&used),
         fc_basis(fc_issue),
+        mid_basis(),
         crate::Basis::new(
             "동네예보 통보문",
             notice_at.map_or_else(

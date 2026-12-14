@@ -35,8 +35,7 @@
         const pick = id => `<div class="row2 oline"><button type="button" class="btn sm" data-dpick>고르기 · 미리보기</button><span class="otxt" id="${id}"></span></div>`;
         h += OPT.fold("1쪽 소방", "p1", pick("p1-name"));
         h += OPT.fold("2쪽", "p2",
-          OPT.sw("p2_on", v.p2_on !== false, "2쪽 만들기")
-          + OPT.line(OPT.txt("① NDMS 훈련"), OPT.inp("p2_ndms_kind", v.p2_ndms_kind || "한파", { w: 90, label: "훈련 종류" }),
+          OPT.line(OPT.txt("① NDMS 훈련"), OPT.inp("p2_ndms_kind", v.p2_ndms_kind || "한파", { w: 90, label: "훈련 종류" }),
             OPT.inp("p2_ndms_time", v.p2_ndms_time || "11:00", { type: "time", w: 110, label: "훈련 시각" }),
             OPT.inp("p2_ndms_sigun", v.p2_ndms_sigun || "", { w: 150, ph: "비우면 요일 차례", label: "훈련 시군" }))
           + OPT.line(OPT.txt("② 기타"), OPT.inp("p2_etc", v.p2_etc || "", { w: 340, ph: "예) 도로 결빙 관련 교통안전 모니터링 철저 …", label: "기타 조치사항" }))
@@ -65,7 +64,7 @@
         put("daw", bang ? "스방 화면 3곳" : `${o.daw_src === "bangjae" ? "스방 데이터" : "기상청 AWS"} · 시군당 ${o.daw_per_sigun} · 전체 ${o.daw_total}곳`);
         put("cmp", o.hwp_alert_compact ? `켬 · ${o.hwp_alert_compact_threshold}개 이하` : "끔");
         put("p1", el.querySelector("#p1-name")?.textContent || "");
-        put("p2", o.p2_on === false ? "안 만듦" : `만듦 · NDMS ${o.p2_ndms_kind || ""} ${o.p2_ndms_time || ""}`);
+        put("p2", `NDMS ${o.p2_ndms_kind || ""} ${o.p2_ndms_time || ""}`);
         put("w17", o.wait_1700 ? "켬" : "끔");
       };
       const sync = () => {                                // 강우/강풍 보고서 기준이면 출처 · 다우지점 고르기를 흐리게(옛 _보고서따라)

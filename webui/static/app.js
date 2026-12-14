@@ -606,7 +606,7 @@ const srcOfName = n => /소방/.test(n) ? "fire" : "mois";
 async function dailyWait() {
   const P = (fn, ...a) => API.p("opt_daily", fn, a).then(r => { if (!r?.ok) throw new Error(r?.err || "실패"); return r.v; });
   let v = {}; try { v = (await P("읽기"))?.v || {}; } catch { }
-  const t = dailyT(), ymd = t.slice(0, 8), M = +t.slice(4, 6), D = +t.slice(6, 8), 날 = `${M}. ${D}.`, p2on = v.p2_on !== false;
+  const t = dailyT(), ymd = t.slice(0, 8), M = +t.slice(4, 6), D = +t.slice(6, 8), 날 = `${M}. ${D}.`, p2on = true;   // 2쪽은 늘(옵션 없앰 2026-12-14)
   const need = p2on ? ["fire", "mois"] : ["fire"], 이름 = { fire: "소방 — 소방활동 일일상황보고", mois: "행안부 — 국민 안전관리 일일상황" };
   return new Promise(done => {
     const ov = document.createElement("div"); ov.className = "crop-ov";
@@ -689,7 +689,7 @@ async function dailyDlg(force, peek) {
     fire: p => { const n = base(p); return !!n && (n.includes(`(${M}. ${D}.`) || n.includes(`(${String(M).padStart(2, "0")}. ${String(D).padStart(2, "0")}.`)); },
     mois: p => base(p).startsWith(yy),
   };
-  const p2on = v.p2_on !== false, skipKey = `skip:${ymd}`;
+  const p2on = true, skipKey = `skip:${ymd}`;
   const mine = v.pick_day === ymd;   // 이 보고일로 고른 것 — 다른 날 파일이어도 그대로(2026-12-13)
   if (!force && (mine || ((v.p1_fire === skipKey || forDay.fire(v.p1_fire)) && (!p2on || forDay.mois(v.p2_mois))))) return true;   // 그날 이미 골랐다
   if (peek) return false;                                                     // 웹 [만들기] — 골랐나만 묻는다
@@ -740,7 +740,9 @@ async function dailyDlg(force, peek) {
     const wxOpts = () => wxEl && window.OPT ? OPT.read(wxEl) : {};
     const showBasis = r => {                                 // 쓴 자료가 언제 기준인지 — 왼쪽 [기상 자료]
       const b = ov.querySelector(".dbasis"), st = ov.querySelector(".dwxst"); if (!b) return;
-      b.innerHTML = (r.basis || []).map(x => `<div class="row" style="gap:8px;font-size:13px"><span style="width:118px;flex:none${x.src ? ";padding-left:12px" : ""}" class="hint">${x.src ? "└ " : ""}${esc(x.name)}</span><b style="font-weight:500${/못 받음|닿지 않음|비움|그대로 둠/.test(x.at) ? ";color:var(--warn)" : ""}">${esc(x.at)}</b></div>`).join("");
+      /* 표 한 장 — ✓ 받음 · ↪ 대신 씀 · ⚠ 못 받음/비움. 강수량 출처 줄은 작게 들여서 */
+      const ico = t => /못 받음|비움|그대로 둠/.test(t) ? ["⚠", "warn", "못 받음"] : /못 씀|닿지 않음|대신|끔/.test(t) ? ["↪", "sub", "다른 자료로 대신"] : ["✓", "ok", "받음"];
+      b.innerHTML = (r.basis || []).length ? `<div class="wxg">${r.basis.map(x => { const [i, c, t] = ico(x.at || ""); return `<span class="wi ${c}" title="${t}">${i}</span><span class="wn${x.src ? " ws" : ""}">${esc(x.name)}</span><span class="wv ${c}${x.src ? " ws" : ""}">${esc(x.at)}</span>`; }).join("")}</div>` : "";
       const warn = (r.log || []).filter(l => /^(⚠|📢)/.test(l));
       st.textContent = `${r.when || ""} 받음${r.age > 1800 ? " · 30분 넘음" : ""}${warn.length ? ` · 알림 ${warn.length}` : ""}`;
       st.title = (r.log || []).join("\n"); st.style.color = r.age > 1800 || warn.length ? "var(--warn)" : "";

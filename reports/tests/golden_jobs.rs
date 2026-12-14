@@ -182,10 +182,14 @@ fn cold() {
     let names: Vec<&str> = basis.iter().map(|b| b.name.as_str()).collect();
     assert_eq!(
         names,
-        ["현재기온(기상청 AWS)", "단기예보 기온"],
+        ["현재기온(기상청 AWS)", "단기예보 기온", "디지털중기예보"],
         "{basis:?}"
     );
     assert!(basis[0].at.ends_with("시 정시"), "{basis:?}");
+    assert!(
+        basis[2].at.ends_with("시 발표"),
+        "나흘째부터 기온의 중기 발표: {basis:?}"
+    );
 }
 
 #[test]

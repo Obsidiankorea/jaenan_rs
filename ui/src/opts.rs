@@ -61,7 +61,6 @@ pub const KEYS_DAILY: &[&str] = &[
     "hwp_alert_compact",
     "hwp_alert_compact_threshold",
     "alert_pre_daily",
-    "p2_on",
     "p2_ndms_kind",
     "p2_ndms_time",
     "p2_ndms_sigun",

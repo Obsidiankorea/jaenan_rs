@@ -165,7 +165,7 @@ fn preview(conf: &crate::conf::Conf, p: &Map<String, Value>, tm: &str) -> Result
         crate::jobs::daily_page1(&f1, p.get("p1_ai"), p.get("p1_pick"), &mut o)
     };
     let f2 = st("p2_mois");
-    let p2 = if p.get("p2_on").and_then(Value::as_bool) == Some(false) || f2.is_empty() {
+    let p2 = if f2.is_empty() {
         None
     } else {
         let mut lp = crate::store::launcher(conf);
@@ -293,7 +293,7 @@ pub fn args(config: &Path, p: &Map<String, Value>, dt: &str, a: &mut Map<String,
         said.push("소방 없음(1쪽 견본)".into());
     }
     // 2쪽 행안부
-    if p.get("p2_on").and_then(Value::as_bool) != Some(false) {
+    {
         let f2 = st("p2_mois");
         if (for_day(Src::Mois, &f2, day) || picked) && inside(config, Path::new(&f2)) {
             a.insert("mois_file".into(), json!(f2));
@@ -446,10 +446,11 @@ mod tests {
         assert_eq!(a["p1_ai"][0]["key"], json!("a"));
         let mut a = Map::new();
         let skip: Map<String, Value> =
-            serde_json::from_value(json!({"p1_fire": "skip:20261213", "p2_on": false})).unwrap();
+            serde_json::from_value(json!({"p1_fire": "skip:20261213"})).unwrap();
         args(&c, &skip, "202612130700", &mut a);
         assert_eq!(a["fire_file"], json!("skip:20261213"));
-        assert!(!a.contains_key("mois_file"));
+        // 2쪽은 늘(옵션 없앰 2026-12-14) — 소방을 건너뛰어도 행안부는 받아 둔 것으로
+        assert_eq!(a["mois_file"], json!(path_s(&m)));
         let _ = std::fs::remove_dir_all(&c);
     }
 }

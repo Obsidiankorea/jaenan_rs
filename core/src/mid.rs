@@ -6,7 +6,7 @@
 //! - 날씨 글자: 오후(w2)에는 꼬리 `1`(글자 모드의 오래된 약속) — 단기예보로 채운 그글피는 집계라 꼬리 없음
 
 use crate::{Ctx, Values, kma, short};
-use chrono::NaiveDate;
+use chrono::{Duration, NaiveDate, NaiveDateTime, Timelike};
 use regex::Regex;
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
@@ -56,30 +56,63 @@ pub fn tmfc_range(base: NaiveDate) -> String {
     )
 }
 
-/// 중기 표 받기 — 기준일 18시까지로 부른다(녹화 주소와 같게). 18시 전이면 기상청이 표 없이
-/// '현재시간 이후의 자료는 제공되지 않으니 tmfc2 의 입력값을 확인해 주시기 바랍니다' 한 줄만 주므로(2026-12-11 확인),
-/// 표가 없으면 끝을 지금 정시로 줄여 다시 부른다. `pre` 는 주소의 앞부분(범위 앞까지)
-fn get_mid(ctx: &mut Ctx, base: NaiveDate, pre: &str) -> Option<(Vec<String>, Vec<Vec<String>>)> {
-    let url = format!("{pre}{}&authKey=", tmfc_range(base));
-    if let Some(t) = kma::get_text(ctx.fetch, &url).and_then(|t| table(&t))
-        && !t.1.is_empty()
-    {
-        return Some(t);
-    }
-    let end = base.and_hms_opt(18, 0, 0)?.min(ctx.now);
-    let start = (base - chrono::Duration::days(1)).and_hms_opt(6, 0, 0)?;
-    if end >= base.and_hms_opt(18, 0, 0)? || end < start {
-        return None;
-    }
-    let url = format!(
-        "{pre}&tmfc1={}&tmfc2={}&authKey=",
-        start.format("%Y%m%d%H"),
-        end.format("%Y%m%d%H")
-    );
-    kma::get_text(ctx.fetch, &url).and_then(|t| table(&t))
+/// 2026-12 부터 중기예보(디지털중기예보)는 매일 18시 한 번 — 06시 발표가 없다.
+/// 기준일 18시와 지금 중 이른 때까지 나온 마지막 18시 발표(18시 정각이 아직이면 전날 18시)
+pub fn last18(base: NaiveDate, now: NaiveDateTime) -> Option<NaiveDateTime> {
+    let end = base.and_hms_opt(18, 0, 0)?.min(now);
+    let d = if end.hour() >= 18 {
+        end.date()
+    } else {
+        end.date() - Duration::days(1)
+    };
+    d.and_hms_opt(18, 0, 0)
 }
 
-/// 중기 원문 그대로(표 줄이 있는 것) — get_mid 처럼 18시 전이면 끝을 지금 정시로 줄여 다시 묻는다.
+/// 물어볼 주소 차례 — ① 기준 전날 06시 ~ 기준일 18시(녹화 주소와 같게) ② 18시 전이면 끝을 지금 정시로
+/// (기상청이 표 없이 '현재시간 이후의 자료는 제공되지 않으니…' 한 줄만 준다, 2026-12-11)
+/// ③ 마지막 18시 발표만 · ④ 그 전날 18시 발표만 — 범위로 물어 빈 표가 와도 18시 판을 바로 짚는다(사용자 2026-12-14 '중기예보 못 받음')
+fn mid_urls(ctx: &Ctx, base: NaiveDate, pre: &str) -> Vec<String> {
+    let mut v = vec![format!("{pre}{}&authKey=", tmfc_range(base))];
+    let one = |s: NaiveDateTime, e: NaiveDateTime| {
+        format!(
+            "{pre}&tmfc1={}&tmfc2={}&authKey=",
+            s.format("%Y%m%d%H"),
+            e.format("%Y%m%d%H")
+        )
+    };
+    if let (Some(b18), Some(start)) = (
+        base.and_hms_opt(18, 0, 0),
+        (base - Duration::days(1)).and_hms_opt(6, 0, 0),
+    ) {
+        let end = b18.min(ctx.now);
+        if end < b18 && end >= start {
+            v.push(one(start, end));
+        }
+    }
+    if let Some(l) = last18(base, ctx.now) {
+        for t in [l, l - Duration::days(1)] {
+            let u = one(t, t);
+            if !v.contains(&u) {
+                v.push(u);
+            }
+        }
+    }
+    v
+}
+
+/// 중기 표 받기 — [`mid_urls`] 차례로, 표 줄이 있는 첫 답. `pre` 는 주소의 앞부분(범위 앞까지)
+fn get_mid(ctx: &mut Ctx, base: NaiveDate, pre: &str) -> Option<(Vec<String>, Vec<Vec<String>>)> {
+    for url in mid_urls(ctx, base, pre) {
+        if let Some(t) = kma::get_text(ctx.fetch, &url).and_then(|t| table(&t))
+            && !t.1.is_empty()
+        {
+            return Some(t);
+        }
+    }
+    None
+}
+
+/// 중기 원문 그대로(표 줄이 있는 것) — get_mid 와 같은 차례로 묻는다.
 /// 상세기상전망보고 · 기상전망 표의 나흘째부터 기온(climate::forecast_temps)이 오후에 비던 것(사용자 2026-12-14)
 pub fn mid_text(ctx: &mut Ctx, base: NaiveDate, pre: &str) -> Option<String> {
     let has_rows = |t: &str| {
@@ -87,23 +120,22 @@ pub fn mid_text(ctx: &mut Ctx, base: NaiveDate, pre: &str) -> Option<String> {
             !l.trim().is_empty() && !l.starts_with('#') && l.split_whitespace().count() >= 8
         })
     };
-    let url = format!("{pre}{}&authKey=", tmfc_range(base));
-    if let Some(t) = kma::get_text(ctx.fetch, &url)
-        && has_rows(&t)
-    {
-        return Some(t);
+    for url in mid_urls(ctx, base, pre) {
+        if let Some(t) = kma::get_text(ctx.fetch, &url).filter(|t| has_rows(t)) {
+            return Some(t);
+        }
     }
-    let end = base.and_hms_opt(18, 0, 0)?.min(ctx.now);
-    let start = (base - chrono::Duration::days(1)).and_hms_opt(6, 0, 0)?;
-    if end >= base.and_hms_opt(18, 0, 0)? || end < start {
-        return None;
-    }
-    let url = format!(
-        "{pre}&tmfc1={}&tmfc2={}&authKey=",
-        start.format("%Y%m%d%H"),
-        end.format("%Y%m%d%H")
-    );
-    kma::get_text(ctx.fetch, &url).filter(|t| has_rows(t))
+    None
+}
+
+/// 중기 원문에서 가장 늦은 발표(TM_FC, 둘째 열) — [기상 자료] 의 '디지털중기예보 … 발표'
+pub fn text_issue(t: &str) -> Option<NaiveDateTime> {
+    t.lines()
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| l.split_whitespace().nth(1))
+        .filter(|s| s.len() == 12 && s.bytes().all(|b| b.is_ascii_digit()))
+        .max()
+        .and_then(|s| NaiveDateTime::parse_from_str(s, "%Y%m%d%H%M").ok())
 }
 
 /// 범위로 부르면 발표 여럿이 온다 — 가장 늦은 발표(TM_FC) 줄만
@@ -351,6 +383,18 @@ pub fn fill(m: &Mid, v: &mut Values) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 디지털중기예보는 18시 하루 한 번 — 06시 보고는 전날 18시, 18시가 지나면 그날 18시(기준일 18시 넘지 않게)
+    #[test]
+    fn 마지막_18시_발표() {
+        let d = |s: &str| NaiveDateTime::parse_from_str(s, "%Y%m%d%H%M").unwrap();
+        let base = NaiveDate::from_ymd_opt(2026, 12, 14).unwrap();
+        assert_eq!(last18(base, d("202612140630")), Some(d("202612131800")));
+        assert_eq!(last18(base, d("202612141809")), Some(d("202612141800")));
+        assert_eq!(last18(base, d("202612160900")), Some(d("202612141800")));
+        let t = "#START7777\n# REG_ID TM_FC TM_EF\n11H20000 202612131800 202612180000 A02\n11H20000 202612121800 202612170000 A02\n";
+        assert_eq!(text_issue(t), Some(d("202612131800")));
+    }
 
     /// 18시 전 — 기준일 18시까지로 부르면 거절 한 줄, 지금 정시까지로 다시 부르면 전날 18시 발표(2026-12-11 14시 응답 모양)
     struct Kma(Vec<String>);
