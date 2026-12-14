@@ -795,7 +795,7 @@ async function dailyDlg(force, peek) {
       };
       const ref = lastR.wxtext.ref ? `<details class="wref"><summary>기상전망 원문 <i>참고 — 보고서에 넣지 않음</i></summary><div>${sup(esc(lastR.wxtext.ref)).replace(/\n/g, "<br>")}</div></details>` : "";
       const ch = ["now", "d1", "d2"].filter(k => wxRaw(k) && wxRaw(k) !== wxMine(k)).length;
-      b.innerHTML = row("now", "현황") + row("d1", `오늘 ${M}.${D}.`) + row("d2", (() => { const x = new Date(+t.slice(0, 4), M - 1, D + 1); return `내일 ${x.getMonth() + 1}.${x.getDate()}.`; })()) + ref + (WX.view === "ai" ? `<p class="dwn">${WX.now || WX.d1 || WX.d2 ? "✨ AI가 다듬은 글" : "규칙으로 다듬은 글"}${ch ? "" : " · 바뀐 곳 없음"} · 글을 눌러 바로 고칠 수 있습니다<a href="#" class="dlnk" data-q="wxai">✨ 다시 다듬기</a></p>` : WX.view === "raw" ? `<p class="dwn">원문 그대로 넣습니다</p>` : "");
+      b.innerHTML = row("now", "현황") + row("d1", `오늘 ${M}.${D}.`) + row("d2", (() => { const x = new Date(+t.slice(0, 4), M - 1, D + 1); return `내일 ${x.getMonth() + 1}.${x.getDate()}.`; })()) + (lastR.wxtext.same ? `<div class="wl"><em>내일</em><div class="tx" style="color:var(--ink3);font-size:12.5px">오늘과 같은 글(이틀 묶음) — 내일 칸은 비웁니다 · 칸 합치기는 나중에 조판 후처리에서</div></div>` : "") + ref + (WX.view === "ai" ? `<p class="dwn">${WX.now || WX.d1 || WX.d2 ? "✨ AI가 다듬은 글" : "규칙으로 다듬은 글"}${ch ? "" : " · 바뀐 곳 없음"} · 글을 눌러 바로 고칠 수 있습니다<a href="#" class="dlnk" data-q="wxai">✨ 다시 다듬기</a></p>` : WX.view === "raw" ? `<p class="dwn">원문 그대로 넣습니다</p>` : "");
       b.querySelectorAll("[contenteditable]").forEach(d => d.onblur = () => {
         const t = d.innerText.replace(/ /g, " ").trim(); if (t === wxMine(d.dataset.k)) return;
         WX[d.dataset.k] = t; P("저장", { wx_day: ymd, wx_now: WX.now, wx_d1: WX.d1, wx_d2: WX.d2, wx_mode: WX.mode }).catch(() => { });

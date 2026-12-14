@@ -621,6 +621,11 @@ pub fn fill(
 /// 일일상황보고 [기상현황](종합) · 오늘 · 내일(일자별 통보문 1 · 2) — 고르기 창에서 그날 다듬은 글(wx_now · wx_d1 · wx_d2,
 /// wx_day 가 그날)이 있으면 그것, 없으면 원문에 규칙([`jaenan_core::notice::gn_rules`]). 'wx_mode' 가 'raw' 면 원문 그대로.
 /// [기상전망](동네예보 통보문) 칸은 넣지 않는다 — 서식의 그 글은 참고용, 보고서는 오늘 · 내일만(사용자 2026-12-14)
+/// 오늘 · 내일 통보문이 같은 글인가(빈 글은 아님)
+pub fn same_days(days: &[String]) -> bool {
+    matches!(days, [a, b, ..] if !a.trim().is_empty() && a != "none" && a.trim() == b.trim())
+}
+
 pub fn wx_text(
     full: &jaenan_core::Full,
     p: &serde_json::Map<String, serde_json::Value>,
@@ -628,6 +633,12 @@ pub fn wx_text(
 ) -> jaenan_core::Full {
     let mut f = jaenan_core::Full::clone(full);
     f.v.insert("동네예보 통보문".into(), String::new());
+    // 이틀 묶음 항목('○ (오늘~내일, 14~15일) …')이면 두 날 글이 같다 — 내일 칸은 비운다
+    let same = same_days(&f.notice.days);
+    if same {
+        f.notice.days[1] = "none".into();
+        f.v.insert("동네예보 통보문2".into(), String::new());
+    }
     if p.get("wx_mode").and_then(|v| v.as_str()) == Some("raw") {
         return f;
     }
@@ -1616,5 +1627,17 @@ mod samples {
             }
         }
         assert!(bad.is_empty(), "샘플로 못 만든 보고서: {bad:?}");
+    }
+}
+
+#[cfg(test)]
+mod same_day_tests {
+    #[test]
+    fn 이틀_묶음이면_내일_칸은_비운다() {
+        let s = |a: &str, b: &str| super::same_days(&[a.to_string(), b.to_string()]);
+        assert!(s("대체로 흐림. 내일 아침 비", "대체로 흐림. 내일 아침 비 "));
+        assert!(!s("맑음", "흐림"));
+        assert!(!s("none", "none"));
+        assert!(!s("", ""));
     }
 }

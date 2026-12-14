@@ -218,12 +218,14 @@ fn wx_texts(g: &crate::local::Gathered) -> Value {
     let now = g.full.v.get("종합").filter(ok).cloned();
     let d = |i: usize| g.full.notice.days.get(i).filter(ok).cloned();
     let rule = |x: &Option<String>| x.as_deref().map(jaenan_core::notice::gn_rules);
-    let (d1, d2) = (d(0), d(1));
+    let same = crate::local::same_days(&g.full.notice.days);
+    let (d1, d2) = (d(0), if same { None } else { d(1) });
     json!({
         "now": now, "now_rule": rule(&now),
         "d1": d1, "d1_rule": rule(&d1),
         "d2": d2, "d2_rule": rule(&d2),
         "ref": g.full.v.get("동네예보 통보문").filter(ok),
+        "same": same,
     })
 }
 
