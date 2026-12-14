@@ -15,6 +15,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY core/ core/
 COPY reports/ reports/
 COPY hwp/ hwp/
+COPY hwpauto/ hwpauto/
 COPY ui/ ui/
 COPY server/ server/
 COPY app/ app/
