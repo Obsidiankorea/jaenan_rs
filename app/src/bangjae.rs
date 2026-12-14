@@ -8,8 +8,8 @@
 //! - [보고서 › 강우/강풍]: GET /dt090/list3?frDate=YYYYMMDD&toDate=YYYYMMDD&toTime=HH(시작은 날짜만) → 시군마다 한 줄
 //!   (org_name · totalsum 기간누적 · rtu_name/rtu_rain_val 그 시군 다우지점). 일일상황보고 '강우/강풍 보고서 기준' · 스방 평균강수량.
 //!   요청 모양은 경남기상지도 `app/bangjae.py sigun_rain`(옆 프로그램 bangjae 에서 실측으로 배운 것), 뽑는 규칙은 `bangjae_bridge.강우강풍보고` 그대로
-//! - ⚠️ 265개소 다우지점(`bangjae.방재시스템.다우지점` — dt096 하루씩 · 00시 칸 메우기 `시간값들`)과 기상청 지점 대조(`지점찾기`)는
-//!   스방 프로그램(bangjae) 안 코드라 옮기지 않았다 — 원본이나 녹화가 있어야 같게 만든다(docs/개발 기록.md 2026-12-04)
+//! - [보고서 › 시간강우량]: GET /dt096/list?orgCode=&rtuMbdy=total&toDate=YYYYMMDD&toTime=23 — 하루씩, 265개소(기상청 53 · 경남 212).
+//!   일일상황보고 다우지점 '스방 데이터'와 기상청 지점 대조(장치코드 3자리 = 기상청). 계산은 [`crate::rain265`](스방 프로그램 `bangjae.py` 그대로)
 
 use crate::home;
 use chrono::{Duration, NaiveDateTime, Timelike};
@@ -507,8 +507,112 @@ async fn sigun_avg_with(
     }
 }
 
+/// dt096 하루치(toTime=23 — times00=00시 … times23=23시). 로그인 없이도 열려 있다(2026-12-14 행망 실측)
+async fn dt096_with(
+    c: &mut Client,
+    day: chrono::NaiveDate,
+) -> Result<Vec<serde_json::Value>, String> {
+    c.get(
+        "/dt096/list",
+        &[
+            ("orgCode", String::new()),
+            ("rtuMbdy", "total".into()),
+            ("toDate", day.format("%Y%m%d").to_string()),
+            ("toTime", "23".into()),
+        ],
+    )
+    .await
+}
+
+async fn rain_points_with(
+    c: &mut Client,
+    st: NaiveDateTime,
+    en: NaiveDateTime,
+) -> Result<Vec<crate::rain265::Point>, String> {
+    let mut raw = vec![];
+    for d in crate::rain265::days(st, en) {
+        let rows = dt096_with(c, d).await?;
+        if rows.is_empty() {
+            return Err(format!(
+                "스방 시간강우량(dt096)이 {} 치를 비워 보냈다",
+                d.format("%m.%d.")
+            ));
+        }
+        raw.push((d, rows));
+    }
+    Ok(crate::rain265::points(&raw, st, en))
+}
+
+/// 스방 265개소 지점별 기간 강우 — 많이 온 차례(`bangjae.방재시스템.시간강우`). 못 받으면 Err
+pub fn rain_points(
+    st: NaiveDateTime,
+    en: NaiveDateTime,
+) -> Result<Vec<crate::rain265::Point>, String> {
+    if !reachable() {
+        return Err(not_reachable());
+    }
+    tauri::async_runtime::block_on(async {
+        let mut c = Client::new()?;
+        rain_points_with(&mut c, st, en).await
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    /// 가짜 스방 — dt096 을 기간의 날마다 한 번(toTime=23) · 녹화 응답으로 지점 합
+    #[test]
+    fn dt096_days_request() {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+        let seen2 = seen.clone();
+        std::thread::spawn(move || {
+            for s in l.incoming() {
+                let mut s = s.unwrap();
+                let mut b = [0u8; 4096];
+                let n = s.read(&mut b).unwrap_or(0);
+                if n == 0 {
+                    continue;
+                }
+                seen2.lock().unwrap().push(
+                    String::from_utf8_lossy(&b[..n])
+                        .lines()
+                        .next()
+                        .unwrap_or("")
+                        .to_string(),
+                );
+                let body = r#"[{"gubun":"시간","lnk_id":"906","org_name":"하동군","rtu_name":"화개","times00":"1.0","times05":"2.0","times23":"4.0"}]"#;
+                let _ = write!(
+                    s,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        let at = |s: &str| chrono::NaiveDateTime::parse_from_str(s, "%Y%m%d%H%M").unwrap();
+        let p = tauri::async_runtime::block_on(async {
+            let mut c = super::Client::with_base(&format!("http://127.0.0.1:{port}")).unwrap();
+            c.logged = true;
+            super::rain_points_with(&mut c, at("202612130000"), at("202612140600"))
+                .await
+                .unwrap()
+        });
+        // 13일 00 · 05 · 23 + 14일 00 · 05 = 10.0
+        assert_eq!(
+            (p[0].name.as_str(), p[0].sum, p[0].kma),
+            ("화개", 10.0, true)
+        );
+        let seen = seen.lock().unwrap();
+        assert_eq!(
+            *seen,
+            [
+                "GET /dt096/list?orgCode=&rtuMbdy=total&toDate=20261213&toTime=23 HTTP/1.1",
+                "GET /dt096/list?orgCode=&rtuMbdy=total&toDate=20261214&toTime=23 HTTP/1.1"
+            ]
+        );
+    }
+
     /// 시스템 프록시가 잡혀 있어도(행망) 스방은 직접 붙는다 · JSON 이 아니면 상태와 본문 앞부분을 알려 준다
     #[test]
     fn direct_and_detail() {

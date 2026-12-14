@@ -16,6 +16,7 @@ mod local;
 mod notice;
 mod panels;
 mod panels2;
+mod rain265;
 mod relsrc;
 mod sample;
 mod server;

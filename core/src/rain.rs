@@ -97,6 +97,11 @@ pub fn find(m: &HashMap<String, f64>, sigun: &str) -> Option<f64> {
 
 /// awsh(전 요소) 한 시각 → {지점: RN_DAY}(6번째 열, 음수 결측 빼고)
 fn rn_day(ctx: &mut Ctx, tm: &str) -> HashMap<u32, f64> {
+    rn_day_of(ctx, tm, &REP_STN)
+}
+
+/// awsh 한 시각 → {지점: RN_DAY} — stns 지점만
+fn rn_day_of(ctx: &mut Ctx, tm: &str, stns: &[u32]) -> HashMap<u32, f64> {
     let url = format!(
         "{}/api/typ01/url/awsh.php?tm={tm}&help=0&authKey=",
         kma::HOST
@@ -116,7 +121,7 @@ fn rn_day(ctx: &mut Ctx, tm: &str) -> HashMap<u32, f64> {
         let Ok(stn) = p[1].parse::<u32>() else {
             continue;
         };
-        if !REP_STN.contains(&stn) {
+        if !stns.contains(&stn) {
             continue;
         }
         if let Ok(rn) = p[5].parse::<f64>()
@@ -128,6 +133,29 @@ fn rn_day(ctx: &mut Ctx, tm: &str) -> HashMap<u32, f64> {
     out
 }
 
+/// 기상청 AWS 지점들의 기간(st ~ en) 강수량 {지점: mm} — RN_DAY 조각([`pieces`])을 더한다. 조각 하나라도 빠진 지점은 없다.
+/// 일일상황보고 기상청 지점 대조(스방 값이 기상청과 다른 곳 — 앱 `daily`)가 쓴다
+pub fn station_sums(
+    ctx: &mut Ctx,
+    st: NaiveDateTime,
+    en: NaiveDateTime,
+    stns: &[u32],
+) -> HashMap<u32, f64> {
+    if stns.is_empty() {
+        return HashMap::new();
+    }
+    let ps = pieces(st, en);
+    let got: Vec<HashMap<u32, f64>> = ps.iter().map(|(tm, _)| rn_day_of(ctx, tm, stns)).collect();
+    stns.iter()
+        .filter_map(|stn| {
+            let mut sum = 0.0;
+            for ((_, sign), g) in ps.iter().zip(&got) {
+                sum += sign * g.get(stn)?;
+            }
+            Some((*stn, (sum.max(0.0) * 10.0).round() / 10.0))
+        })
+        .collect()
+}
 /// 일일상황보고 강수량 줄(사용자 2026-12-13) — rain1 · rain2 = 'N'(N일간) · '0'(없음). 둘 다 안 주면 None(옛 한 줄 그대로)
 pub fn rows_opt(r1: Option<&str>, r2: Option<&str>) -> Option<Vec<u32>> {
     if r1.is_none() && r2.is_none() {
@@ -350,5 +378,33 @@ mod tests {
         fill_with(&mut ctx, &mut v, None, Some(&Given::Blank));
         assert!((1..=18).all(|n| v[&format!("{n}강")] == "none"));
         assert_eq!(v["기준강수량"], "none");
+    }
+
+    /// 기상청 지점 대조용 — 아무 지점이나 기간 합(전날 총량 + 오늘 06시), 한 조각이라도 없으면 뺀다
+    #[test]
+    fn station_sums_any_station() {
+        struct Awsh;
+        impl crate::Fetch for Awsh {
+            fn get(&mut self, url: &str) -> Result<Vec<u8>, String> {
+                // 열: 시각 지점 … 6번째 = RN_DAY
+                Ok(if url.contains("tm=202612140600") {
+                    "# h\n202612140600 906 0 0 0 3.5\n202612140600 295 0 0 0 2.3\n".into()
+                } else {
+                    "202612140000 906 0 0 0 5.5\n202612140000 155 0 0 0 -99\n".into()
+                })
+            }
+        }
+        let mut f = Awsh;
+        let mut ctx = Ctx {
+            tm: "202612140600".into(),
+            now: NaiveDateTime::default(),
+            kind: crate::Kind::Daily,
+            fetch: &mut f,
+        };
+        let (st, en) = period("202612140600", None).unwrap();
+        let m = station_sums(&mut ctx, st, en, &[906, 295, 155]);
+        assert_eq!(m.len(), 1);
+        assert_eq!(m[&906], 9.0);
+        assert!(station_sums(&mut ctx, st, en, &[]).is_empty());
     }
 }
