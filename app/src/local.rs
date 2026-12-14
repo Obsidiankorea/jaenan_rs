@@ -862,6 +862,7 @@ pub fn climate(
             title: title.clone(),
             pics: pics.clone(),
             boxes: boxes.clone(),
+            dist: s("dist").unwrap_or_default(),
         };
         let pv = |k: &str, d: &str| {
             p.get(k)

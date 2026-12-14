@@ -29,7 +29,7 @@ const FAKE = {
       { key: "typhoon", name: "태풍 예상경로보고", group: "풍수해", ext: "hwp", server: true, desc: "태풍 표 · 진로도 · 이름 뜻 · 예상진로 비교", opts: [{ k: "title", label: "제목", type: "text" }, { k: "typ", label: "태풍 번호", type: "int", hint: "비우면 진행 중인 태풍" }] },
       { key: "typhoon_brief", name: "태풍 4기관 브리핑", group: "풍수해", ext: "html", server: true, desc: "휴대폰으로 보는 예상진로 · 반경 · 경남 강풍권 시간(HTML 한 파일). 태풍이 있을 때만 — 없으면 [샘플 보기]", opts: [{ k: "typ", label: "태풍 번호", type: "int", hint: "비우면 진행 중인 태풍" }] },
       { key: "winter", name: "기상 전망 보고", group: "기후재난", ext: "hwp", server: true, desc: "통보문 종합 · 특보 · 그림 셋 · 이틀 최저/최고", opts: [{ k: "title", label: "제목", type: "text" }] },
-      { key: "winter5", name: "상세 기상 전망 보고", group: "기후재난", ext: "hwp", server: true, desc: "통보문 · 특보 · 기온 분포도 · 닷새 최저/최고", opts: [{ k: "title", label: "제목", type: "text" }] },
+      { key: "winter5", name: "상세 기상 전망 보고", group: "기후재난", ext: "hwp", server: true, desc: "통보문 · 특보 · 기온 분포도 · 닷새 최저/최고", opts: [{ k: "at", label: "기준 시각", type: "dt", hint: "비우면 오늘 11:00 (위 기준 일시를 손으로 바꿨으면 그 시각)" }, { k: "title", label: "제목", type: "text" }, { k: "dist", label: "기온 분포도", type: "choice", values: [["auto", "자동"], ["cmt", "날씨해설 그림"], ["six", "6칸 합성"]], default: "auto", hint: "자동 = 날씨해설 그림(예전 글까지 찾음) → 없으면 단기예보 최저 · 최고 6칸 합성" }] },
       { key: "cold", name: "한파 대처상황 보고", group: "기후재난", ext: "hwp", server: true, desc: "한파특보 표 · 예보 기온 범위 · 그림 셋", opts: [{ k: "title", label: "제목", type: "text" }, { k: "stage", label: "위기경보 칸", type: "text" }] },
       { key: "snow", name: "대설 대처 상황 보고", group: "기후재난", ext: "hwp", server: true, desc: "특보 · 24시간 신적설 · 강수형태 분포도", opts: [{ k: "title", label: "제목", type: "text" }] }] }),
   alerts: () => ({ ok: true, items: [{ name: "호우경보", regions: ["거제", "통영"], warn: true }, { name: "호우주의보", regions: ["창원", "고성", "남해"], warn: false }, { name: "강풍주의보", regions: ["남해", "거제", "통영"], warn: false }, { name: "폭염중대경보", regions: ["밀양", "창녕"], warn: true }, { name: "폭염경보", regions: ["함안", "의령", "합천"], warn: true }, { name: "폭염주의보", regions: ["진주", "산청"], warn: false }] }),
@@ -936,7 +936,14 @@ async function make(k, task, opts) {
   }
   if (r?.gui && window.PANELS?.["opt_" + k]) { openDr(k); return; }   // 판이 있는 창 기능은 서랍(실행 단추는 판 안)
   if (r?.gui) { openDr(k); return; }
-  await API.run(k, task || "", baseT(), opts || {});
+  await API.run(k, task || "", runT(k, opts), opts || {});
+}
+/* 상세기상전망보고 — 보통 11시 기준(사용자 2026-12-14). 옵션 기준 시각 → 손으로 바꾼 위 기준 일시 → 그날 11:00 */
+function runT(k, opts) {
+  if (k !== "winter5") return baseT();
+  const at = opts?.at; if (opts) delete opts.at;
+  if (at) return at;
+  return S.pinned ? baseT() : baseT().slice(0, 8) + "1100";
 }
 const ui = window.ui = {
   ev(d) {

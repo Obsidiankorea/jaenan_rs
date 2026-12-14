@@ -225,7 +225,12 @@ pub fn specs(job: &str) -> Vec<(&'static str, Spec)> {
             ),
             ("rain_src", Choice(&["kma", "bangjae"])),
         ],
-        "outlook" | "winter5" => vec![("tm", Dt), ("title", Text(60))],
+        "outlook" => vec![("tm", Dt), ("title", Text(60))],
+        "winter5" => vec![
+            ("tm", Dt),
+            ("title", Text(60)),
+            ("dist", Choice(&["auto", "cmt", "six"])),
+        ],
         "rainfc" => vec![("tm", Dt), ("title", Text(60)), ("start", Dt), ("end", Dt)],
         "cold" => vec![
             ("tm", Dt),
@@ -1076,6 +1081,7 @@ fn hangul(
         title: title.clone(),
         pics: vec![String::new(); 3],
         boxes: Default::default(),
+        dist: s("dist").unwrap_or_default(),
     };
     let made = match job {
         "cold" => c::cold(

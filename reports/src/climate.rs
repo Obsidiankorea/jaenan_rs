@@ -1098,6 +1098,8 @@ pub struct TitleArgs {
     /// 그림 칸 셋(한파 · 대설 · 기상전망) — ColdArgs.pics 와 같다
     pub pics: Vec<String>,
     pub boxes: Boxes,
+    /// 상세기상전망 기온 분포도 — ""·"auto": 날씨해설 그림(예전 글까지) → 없으면 6칸 합성, "cmt": 해설 그림만, "six": 6칸 합성만
+    pub dist: String,
 }
 
 /// 대설 — 특보 한 줄 · 기상상황 · 현재기온 + 24시간 신적설 · 그림 셋(특보 · 신적설 분포 · 위성) · 붙임 강수형태 분포도(이틀 16칸)
@@ -1360,6 +1362,8 @@ pub fn commentary_map(
         &format!("https://www.weather.go.kr/w/special-report/list.do?stn={stn}&kind=cmt"),
     )?;
     let re = regex::Regex::new(r#"cmt:(\d{12}):(\d+)"[^>]*>[^<]*/ 단기 전망"#).unwrap();
+    // 가장 새 글에서 기온 마디를 못 가르면 그 앞 글로(36시간 안, 넷까지) — 사용자 2026-12-14
+    let mut tries = 0;
     for c in re.captures_iter(&h) {
         let Ok(at) = NaiveDateTime::parse_from_str(&c[1], "%Y%m%d%H%M") else {
             continue;
@@ -1367,16 +1371,141 @@ pub fn commentary_map(
         if at > t {
             continue;
         }
+        if at < t - Duration::hours(36) || tries >= 4 {
+            break;
+        }
+        tries += 1;
         let name = format!("fax_wcmt_{}_{stn}_{}_1.png", &c[1], &c[2]);
         let url = format!("https://www.weather.go.kr/w/repositary/image/wrn_img/{name}");
         let alt = regex::Regex::new(&format!(r#"{}"\s*alt="([^"]*)""#, regex::escape(&name)))
             .ok()
             .and_then(|r| r.captures(&h).map(|m| m[1].to_string()));
-        if let Some(b) = natural::fetch_image(ctx, &url, 3000) {
-            return commentary_temp(&b, alt.as_deref()).map(|p| (p, at));
+        if let Some(b) = natural::fetch_image(ctx, &url, 3000)
+            && let Some(p) = commentary_temp(&b, alt.as_deref())
+        {
+            return Some((p, at));
         }
     }
     None
+}
+
+/// 6칸 — 오늘 · 내일 · 모레의 (날, 요소, 효력 시각, 칸 제목). 최저 TMN 은 06시, 최고 TMX 는 15시 칸에 있다
+pub fn temp6_cells(d0: NaiveDate) -> Vec<(NaiveDate, &'static str, NaiveDateTime, String)> {
+    let mut v = vec![];
+    for i in 0..3 {
+        let d = d0 + Duration::days(i);
+        for (code, hh, name) in [("TMN", 6, "최저기온"), ("TMX", 15, "최고기온")] {
+            v.push((
+                d,
+                code,
+                d.and_hms_opt(hh, 0, 0).unwrap(),
+                format!("{}일 {name}", d.day()),
+            ));
+        }
+    }
+    v
+}
+
+/// 칸 하나에 물어볼 단기예보 발표들 — 가장 새 것, 그다음 그날 02시 · 전날 23시(지난 최저 · 최고는 새 발표에 없다)
+pub fn temp6_issues(latest: NaiveDateTime, d: NaiveDate) -> Vec<NaiveDateTime> {
+    let mut v = vec![latest];
+    for x in [
+        d.and_hms_opt(2, 0, 0).unwrap(),
+        (d - Duration::days(1)).and_hms_opt(23, 0, 0).unwrap(),
+    ] {
+        if x < latest && !v.contains(&x) {
+            v.push(x);
+        }
+    }
+    v
+}
+
+/// 오늘 ~ 모레 예상 기온 분포도 6칸(단기예보 분포도 최저 · 최고) + 위 머리띠 + 아래 범례 한 장. (그림, 가장 새 발표)
+/// 한 칸도 못 받으면 None
+pub fn temp6(ctx: &mut Ctx, t: NaiveDateTime) -> Option<(Vec<u8>, NaiveDateTime)> {
+    let now = now_min(ctx, t);
+    let latest = natural::latest_short_issue(now);
+    let mut cells: Vec<(String, Option<Vec<u8>>)> = vec![];
+    for (d, code, ef, title) in temp6_cells(now.date()) {
+        let mut got = None;
+        for issue in temp6_issues(latest, d) {
+            if ef <= issue {
+                continue; // 발표 뒤 효력만 있다
+            }
+            let fc = (issue - Duration::hours(9)).format("%Y%m%d%H%M");
+            let url = format!(
+                "{}/typ03/cgi/dfs/nph-dfs_shrt_ana_5d?data0=GEMD&data1={code}&tm_fc={fc}&tm_ef={}00&dtm=H0&map=G1&mask=M&color=E&size=600&effect=NTL&overlay=S&zoom_rate=2&zoom_level=2&zoom_x=6600000&zoom_y=1700000&move=1&auto_man=m&mode=I&interval=1&rand=1412&authKey=",
+                natural::API,
+                ef.format("%Y%m%d%H")
+            );
+            if let Some(b) = natural::fetch_image(ctx, &url, 3000) {
+                got = Some(b);
+                break;
+            }
+        }
+        if got.is_none() {
+            eprintln!("상세기상전망 6칸: {title} 분포도를 못 받음");
+        }
+        cells.push((title, got));
+    }
+    if cells.iter().all(|c| c.1.is_none()) {
+        return None;
+    }
+    let head = format!(
+        "오늘({}일) ~ 모레({}일) 예상 기온 분포도 ({}시 발표)",
+        now.day(),
+        (now.date() + Duration::days(2)).day(),
+        latest.format("%H")
+    );
+    temp6_image(&cells, &head).ok().map(|p| (p, latest))
+}
+
+/// 6칸 그림을 한 장으로 — 남색 머리띠(글) · 칸 6개(grid_image) · 범례(분포도 아래 띠)
+pub fn temp6_image(cells: &[(String, Option<Vec<u8>>)], head: &str) -> Result<Vec<u8>, String> {
+    // 범례 — 표준 분포도(600×1034) 맨 아래 띠(경남 자르기 990 밑)
+    let legend = cells
+        .iter()
+        .find_map(|(_, p)| p.as_ref().and_then(|b| image::load_from_memory(b).ok()))
+        .filter(|im| (im.width(), im.height()) == (600, 1034))
+        .map(|im| {
+            let mut out = vec![];
+            let _ = im
+                .crop_imm(0, 992, 600, 42)
+                .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png);
+            out
+        });
+    let grid = grid_image(cells, 6, 160, legend.as_deref())?;
+    let g = image::load_from_memory(&grid)
+        .map_err(|e| e.to_string())?
+        .to_rgb8();
+    let bar = 26u32;
+    let mut img =
+        image::RgbImage::from_pixel(g.width(), g.height() + bar, image::Rgb([255, 255, 255]));
+    rect(
+        &mut img,
+        0,
+        0,
+        g.width() - 1,
+        bar - 1,
+        Some([0x1F, 0x2A, 0x5C]),
+        None,
+    );
+    if let Some(f) = hangul_font() {
+        draw_text(
+            &mut img,
+            &f,
+            14.0,
+            g.width() as f32 / 2.0,
+            bar as f32 / 2.0,
+            head,
+            [255, 255, 255],
+        );
+    }
+    image::imageops::replace(&mut img, &g, 0, bar as i64);
+    let mut out = vec![];
+    img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+        .map_err(|e| e.to_string())?;
+    Ok(out)
 }
 
 /// 상세 기상 전망 보고 — 통보문 종합 · 특보 · 기온 분포도 · 내일부터 닷새 최저/최고(단기예보에 없는 날은 '-')
@@ -1419,7 +1548,22 @@ pub fn winter5(ctx: &mut Ctx, env: &Env, a: &TitleArgs, out: &Path) -> Result<()
         },
     );
     day_table(&mut g, &fc, &dates, &["가", "나", "다", "라", "마"]);
-    let png = match commentary_map(ctx, t, 159) {
+    // 기온 분포도 — 자동: 날씨해설 그림(예전 글까지) → 6칸 합성 → 현재기온 분포도. 옵션으로 하나만 고를 수 있다(사용자 2026-12-14)
+    let mode = a.dist.as_str();
+    let mut got = None;
+    if mode != "six" {
+        got = commentary_map(ctx, t, 159);
+        if got.is_none() {
+            eprintln!("상세기상전망: 날씨해설 기온 분포도를 못 받음");
+        }
+    }
+    if got.is_none() && mode != "cmt" {
+        got = temp6(ctx, t);
+        if got.is_none() {
+            eprintln!("상세기상전망: 단기예보 기온 분포도 6칸을 못 받음");
+        }
+    }
+    let png = match got {
         Some((b, at)) => {
             g.insert(
                 "분포기준".into(),
@@ -1429,7 +1573,7 @@ pub fn winter5(ctx: &mut Ctx, env: &Env, a: &TitleArgs, out: &Path) -> Result<()
         }
         None => {
             // 현재기온 분포도(기온이다 — 강수 그림은 대신 넣지 않는다)
-            eprintln!("상세기상전망: 해설 기온 분포도를 못 받아 현재기온 분포도로 넣는다");
+            eprintln!("상세기상전망: 기온 분포도를 못 받아 현재기온 분포도로 넣는다");
             obs_map(ctx, t, "ta")
         }
     };
