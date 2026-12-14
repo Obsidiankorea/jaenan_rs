@@ -9,11 +9,15 @@
       // 제목 · 날짜는 기준 일시로 자동(옵션 없음). 옛 '문서 — 새로/열린 문서 수정'(hwp_open_mode)은 Rust 판이 쓰지 않아 뺐다
       // 짧게(사용자 2026-12-14) — 예비특보는 맨 위 한 줄, 나머지는 한 줄 요약(접힘) · 눌러 펼쳐 고친다
       const pk = `alert_pre_${task}`;
-      let h = `<section class="card2 otop">${OPT.sw(pk, v[pk] !== false, "예비특보 포함", "특보 줄 아래에 같은 꼴로 — 예) <호우예비특보2개시군> 김해, 양산 예상 8/16 오후. 끄면 넣지 않습니다.")}</section>`;
-      h += OPT.fold("날씨 칸", "wx",
-        OPT.line(`<div class="rads">${OPT.radio(wk, v[wk] || "icon", [["icon", "아이콘"], ["text", "글자"]])}</div>`,
-          OPT.txt("높이"), OPT.inp("wicon_mm", v.wicon_mm ?? 8, { type: "number", w: 56, min: 3, max: 30, label: "아이콘 높이(mm)" }), OPT.txt("mm"))
-        + OPT.hint("아이콘 = 시군이 가장 많은 날씨(같으면 더 흐리거나 비 오는 쪽) · 글자 = 예: 맑음10,구름많음8"));
+      // 간단히(사용자 2026-12-14) — 체크박스 한 줄씩. 일일상황보고 날씨 칸은 늘 아이콘으로 시작(글자는 그때그때 고른다)
+      const 글자 = task === "daily" ? false : v[wk] === "text";
+      const endSel = v.alert_end === "ruby" ? (String(v.alert_end_below) === "1" || v.alert_end_below === true ? "ruby_below" : "ruby") : (v.alert_end || "plain");
+      let h = `<section class="card2 otop ochks">`
+        + OPT.chk(pk, v[pk] !== false, "예비특보 포함", { title: "특보 줄 아래에 같은 꼴로 — 예) <호우예비특보2개시군> 김해, 양산 예상 8/16 오후" })
+        + OPT.chk(wk, 글자, "날씨 칸 글자로", { onv: "text", offv: "icon", title: "기본은 아이콘 — 켜면 시군 집계 글자(예: 맑음10,구름많음8)", tail: `<span class="otxt">아이콘</span>${OPT.inp("wicon_mm", v.wicon_mm ?? 8, { type: "number", w: 52, min: 3, max: 30, label: "아이콘 높이(mm)" })}<span class="otxt">mm</span>` })
+        + OPT.chk("hwp_alert_compact", !!v.hwp_alert_compact, "특보 지역 축약", { title: "제외가 그 수 이하면 '전 시군(제외:…)'", tail: `${OPT.inp("hwp_alert_compact_threshold", v.hwp_alert_compact_threshold ?? 5, { type: "number", w: 52, min: 0, label: "제외 개수" })}<span class="otxt">개 이하 제외</span>` })
+        + `<label class="ochk"><span>특보 해제 표시</span>${OPT.sel("alert_end", endSel, [["plain", "지금처럼(시각만 작게)"], ["sup", "해제 일시 전체 위첨자"], ["ruby", "덧말 — 위"], ["ruby_below", "덧말 — 아래"]], 190, "특보 해제 표시")}</label>`
+        + `</section>`;
       if (강수) {
         const 기본시작 = OPT.daysStart(2);
         h += OPT.fold("강수량", "rain",
@@ -28,12 +32,6 @@
         `<div class="ogrp-daw">${OPT.radio("daw_src", v.daw_src || "kma", [["kma", "기상청 AWS 만", "경남 53개소"], ["bangjae", "스방 데이터", "265개소"]]) + (BJ ? OPT.warn(W.daw) : "")}`
         + OPT.line(OPT.txt("시군당"), OPT.inp("daw_per_sigun", v.daw_per_sigun ?? 2, { type: "number", w: 64, min: 1, label: "시군당 다우지점 수" }), OPT.txt("개, 전체"), OPT.inp("daw_total", v.daw_total ?? 10, { type: "number", w: 64, min: 1, label: "전체 다우지점 수" }), OPT.txt("개소까지")) + `</div>`
         + `<div class="msg ok" id="o-rrb" hidden>↑ 강수량 자료가 스방이라 스방 화면의 다우지점 3곳이 들어갑니다</div>`);
-      h += OPT.fold("특보 해제 표시", "end",
-        `<div class="rads">${OPT.radio("alert_end", v.alert_end || "plain", [["plain", "지금처럼", "해제 15일 밤(21~24) — 시각만 작게"], ["sup", "해제 일시 전체 위첨자", "해제 15일 밤(21~24) 전체를 작게 위로"], ["ruby", "덧말", "해역 · 시군 글 위(아래)에 — 해제 시각이 같으면 한 번, 다르면 줄마다"]])}</div>`
-        + OPT.line(OPT.txt("덧말 자리"), `<div class="rads">${OPT.radio("alert_end_below", String(v.alert_end_below) === "1" || v.alert_end_below === true ? "1" : "0", [["0", "위"], ["1", "아래"]])}</div>`));
-      h += OPT.fold("특보 지역 축약", "cmp",
-        OPT.line(`<button type="button" class="sw2" role="switch" data-k="hwp_alert_compact" aria-checked="${!!v.hwp_alert_compact}" aria-label="특보 지역 축약"></button>`,
-          OPT.txt("제외"), OPT.inp("hwp_alert_compact_threshold", v.hwp_alert_compact_threshold ?? 5, { type: "number", w: 60, min: 0, label: "제외 개수" }), OPT.txt("개 이하면 '전 시군(제외:…)'")));
       if (강수) {                                        // 웹(서버판)도 — 고르기 창은 서버에 받아 둔 · 올린 파일로(server/src/dailyweb.rs)
         const pick = id => `<div class="row2 oline"><button type="button" class="btn sm" data-dpick>고르기 · 미리보기</button><span class="otxt" id="${id}"></span></div>`;
         h += OPT.fold("1쪽 소방", "p1", pick("p1-name"));
@@ -61,12 +59,9 @@
       const md = x => { const m = String(x || "").match(/^\d{4}-(\d{2})-(\d{2})[ T](\d{2})/); return m ? `${+m[1]}.${+m[2]} ${m[3]}시` : ""; };
       const sum = () => {                                 // 접힌 줄에 지금 고른 것
         const o = OPT.read(el), put = (id, t) => { const e = el.querySelector(`[data-sum="${id}"]`); if (e) e.textContent = t; };
-        put("wx", o[wk] === "text" ? "글자" : `아이콘 · ${o.wicon_mm || 8}mm`);
         const bang = 강수 && o.daily_rain_src === "bangjae";
         if (강수) put("rain", o.do_precip === false ? "넣지 않음" : `${bang ? "스방" : "기상청 AWS"} · ${md(el.querySelector('[data-k="precip_start"]')?.value)} ~ ${md(OPT.ymdh(OPT.base6()))}`);
         put("daw", bang ? "스방 화면 3곳" : `${o.daw_src === "bangjae" ? "스방 데이터" : "기상청 AWS"} · 시군당 ${o.daw_per_sigun} · 전체 ${o.daw_total}곳`);
-        put("end", o.alert_end === "sup" ? "해제 일시 위첨자" : o.alert_end === "ruby" ? `덧말 · ${o.alert_end_below === "1" || o.alert_end_below === true ? "아래" : "위"}` : "지금처럼");
-        put("cmp", o.hwp_alert_compact ? `켬 · ${o.hwp_alert_compact_threshold}개 이하` : "끔");
         put("p1", el.querySelector("#p1-name")?.textContent || "");
         put("p2", `NDMS ${o.p2_ndms_kind || ""} ${o.p2_ndms_time || ""}`);
         put("w17", o.wait_1700 ? "켬" : "끔");

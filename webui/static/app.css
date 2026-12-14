@@ -831,3 +831,22 @@ html.web .wc, html.web #folder, html.web #logdir, html.web #wiki-nav, html.web #
 .dv3 .dwz span{display:flex;align-items:center;gap:6px;font:600 12px var(--sans);color:var(--violet);background:var(--panel);border-radius:12px;padding:4px 12px;box-shadow:0 2px 10px rgba(0,0,0,.14)}
 .dv3 .dpe{margin:8px 2px 4px;padding:10px;border-radius:10px;background:var(--panel2)}
 .dv3 .dpe textarea{width:100%;min-height:140px;resize:vertical;border:1px solid var(--line2);border-radius:8px;padding:8px 10px;background:var(--panel);color:var(--ink);font:12.5px/1.6 var(--mono)}
+/* 미리보기 칸이 그림 원래 폭으로 늘어나 오른쪽이 잘리던 것 — 폭을 칸에 맞춘다 */
+.crop-box.dv3{grid-template-columns:minmax(440px,600px) minmax(0,1fr)}
+.dv3 .dr,.dv3 .dp{min-width:0}
+.dv3 .dr{overflow:hidden}
+/* 상태 배지 — 아래 가운데 작게, 끝나면 3초 뒤 사라짐 */
+.dv3 .dpst{top:auto;bottom:26px;font-size:11px;padding:2px 9px;opacity:.9;transition:opacity .6s}
+.dv3 .dpst.gone{opacity:0}
+/* 옵션 체크박스 */
+.ochks{display:grid;gap:8px}
+.ochk{display:flex;align-items:center;gap:8px;font-size:13.5px;cursor:pointer}
+.ochk input[type=checkbox]{width:16px;height:16px;margin:0;accent-color:var(--acc)}
+.ochk>span:first-of-type{font-weight:600}
+.ochk .otxt{color:var(--ink3);font-size:12.5px}
+.ochk .in2{height:26px}
+.dv3 .dwxt .win{flex:none;align-self:flex-start;margin-top:3px;font-style:normal;font-size:10.5px;font-weight:600;color:var(--ok);background:color-mix(in srgb,var(--ok) 13%,transparent);border-radius:6px;padding:1px 6px}
+.dv3 .wref{margin:4px 4px 2px;font-size:12.5px;color:var(--ink3)}
+.dv3 .wref summary{cursor:pointer}
+.dv3 .wref summary i{font-style:normal;font-size:11px;margin-left:6px;color:var(--ink3);border:1px dashed var(--line2);border-radius:6px;padding:0 6px}
+.dv3 .wref div{margin-top:6px;padding:8px 10px;border-radius:8px;background:var(--panel2);line-height:1.6;opacity:.8}

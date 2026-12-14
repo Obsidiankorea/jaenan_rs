@@ -29,6 +29,8 @@ window.OPT = {
   },
   sel: (k, cur, items, w = 160, label = "") => `<select class="in2" data-k="${k}" style="width:${w}px" aria-label="${esc(label || k)}">${items.map(([v, t]) => `<option value="${esc(v)}" ${String(cur) === String(v) ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`,
   tags: (k, cur, items) => `<div class="tg" data-k="${k}" data-multi="1">${items.map(([v, t]) => { const on = cur.includes(v); return `<span data-v="${esc(v)}" class="${on ? "on" : ""}" role="checkbox" aria-checked="${on}" tabindex="0">${esc(t)}</span>`; }).join("")}</div>`,
+  /* 체크박스 한 줄 — 켜면 on(기본 true) · 끄면 off(기본 false) */
+  chk: (k, on, t, { onv, offv, tail = "", title = "" } = {}) => `<label class="ochk"${title ? ` title="${esc(title)}"` : ""}><input type="checkbox" data-k="${k}"${onv != null ? ` data-on="${esc(onv)}"` : ""}${offv != null ? ` data-off="${esc(offv)}"` : ""}${on ? " checked" : ""}><span>${esc(t)}</span>${tail}</label>`,
   line: (...parts) => `<div class="row2 oline">${parts.join("")}</div>`,
   txt: t => `<span class="otxt">${esc(t)}</span>`,
   read(el) {
@@ -37,6 +39,7 @@ window.OPT = {
       const k = e.dataset.k;
       if (e.classList.contains("sw2")) o[k] = e.getAttribute("aria-checked") === "true";
       else if (e.type === "radio") { if (e.checked) o[k] = e.value; }
+      else if (e.type === "checkbox") o[k] = e.checked ? (e.dataset.on ?? true) : (e.dataset.off ?? false);
       else if (e.dataset.multi) o[k] = [...e.querySelectorAll("span.on")].map(x => x.dataset.v);
       else if (e.dataset.dt) o[k] = !e.value || (!e.dataset.touched && e.value === e.dataset.def) ? "" : e.value.replace("T", " ").slice(0, e.dataset.dt === "hh" ? 13 : 16);
       else o[k] = e.value;

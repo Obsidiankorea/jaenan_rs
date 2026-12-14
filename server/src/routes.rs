@@ -898,8 +898,7 @@ async fn daily_ai(
         // ✨ 기상상황 다듬기 — 글만(파일 없음)
         return match crate::daily_ai::polish_wx(
             &app,
-            v["now"].as_str().unwrap_or(""),
-            v["fc"].as_str().unwrap_or(""),
+            &v["texts"],
             v["prompt"].as_str().unwrap_or(""),
         )
         .await

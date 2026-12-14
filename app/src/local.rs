@@ -618,34 +618,42 @@ pub fn fill(
     jaenan_reports::situation(&ctx, &full, &jaenan_reports::tpl(&root, tpl), out, &o)
 }
 
-/// 일일상황보고 [기상현황](종합) · [기상전망](동네예보 통보문) — 고르기 창에서 그날 다듬은 글(wx_now · wx_fc, wx_day 가 그날)이 있으면 그것,
-/// 없으면 원문에 규칙([`jaenan_core::notice::gn_rules`]). 'wx_mode' 가 'raw' 면 원문 그대로(사용자 2026-12-14)
+/// 일일상황보고 [기상현황](종합) · 오늘 · 내일(일자별 통보문 1 · 2) — 고르기 창에서 그날 다듬은 글(wx_now · wx_d1 · wx_d2,
+/// wx_day 가 그날)이 있으면 그것, 없으면 원문에 규칙([`jaenan_core::notice::gn_rules`]). 'wx_mode' 가 'raw' 면 원문 그대로.
+/// [기상전망](동네예보 통보문) 칸은 넣지 않는다 — 서식의 그 글은 참고용, 보고서는 오늘 · 내일만(사용자 2026-12-14)
 pub fn wx_text(
     full: &jaenan_core::Full,
     p: &serde_json::Map<String, serde_json::Value>,
     tm12: &str,
 ) -> jaenan_core::Full {
     let mut f = jaenan_core::Full::clone(full);
+    f.v.insert("동네예보 통보문".into(), String::new());
     if p.get("wx_mode").and_then(|v| v.as_str()) == Some("raw") {
         return f;
     }
     let today = p.get("wx_day").and_then(|v| v.as_str()) == tm12.get(..8);
-    for (k, key) in [("종합", "wx_now"), ("동네예보 통보문", "wx_fc")] {
-        let Some(raw) =
-            f.v.get(k)
-                .cloned()
-                .filter(|s| !s.trim().is_empty() && s != "none")
-        else {
+    let mine = |key: &str| {
+        p.get(key)
+            .and_then(|v| v.as_str())
+            .filter(|s| today && !s.trim().is_empty())
+            .map(String::from)
+    };
+    let ok = |s: &str| !s.trim().is_empty() && s != "none";
+    if let Some(raw) = f.v.get("종합").cloned().filter(|s| ok(s)) {
+        let t = mine("wx_now").unwrap_or_else(|| jaenan_core::notice::gn_rules(&raw));
+        f.v.insert("종합".into(), t);
+    }
+    for i in 0..2 {
+        let Some(raw) = f.notice.days.get(i).cloned().filter(|s| ok(s)) else {
             continue;
         };
-        let mine = p
-            .get(key)
-            .and_then(|v| v.as_str())
-            .filter(|s| today && !s.trim().is_empty());
-        let t = mine
-            .map(String::from)
-            .unwrap_or_else(|| jaenan_core::notice::gn_rules(&raw));
-        f.v.insert(k.into(), t);
+        let t =
+            mine(&format!("wx_d{}", i + 1)).unwrap_or_else(|| jaenan_core::notice::gn_rules(&raw));
+        let k = format!("동네예보 통보문{}", i + 1);
+        if f.v.get(&k).is_some_and(|s| ok(s)) {
+            f.v.insert(k, t.clone());
+        }
+        f.notice.days[i] = t;
     }
     f
 }

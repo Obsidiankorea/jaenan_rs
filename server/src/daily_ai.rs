@@ -453,7 +453,7 @@ pub async fn polish_mois_file(app: &App, path: &std::path::Path) -> Result<Value
 
 /// 기상상황 다듬기 기본 프롬프트 — 창의 ⚙ 에서 고친 것이 오면 그것(사용자 2026-12-14)
 pub const PROMPT_WX: &str =
-    "경상남도 재난안전 일일상황 보고서의 [기상현황] · [기상전망] 글을 다듬는다.
+    "경상남도 재난안전 일일상황 보고서의 [기상현황] · 오늘 · 내일 날씨 글을 다듬는다.
 - 부산 · 울산만 해당하는 내용은 뺀다. (예: \"부산, 울산 가끔 비\")
 - \"경남서부내륙\"은 \"서부내륙\"으로 쓴다.
 - \"경상남도\"는 \"도내\"로 쓴다.
@@ -461,26 +461,34 @@ pub const PROMPT_WX: &str =
 - 뜻 · 숫자 · 시각 · 날짜는 바꾸지 않고, 빠진 곳 때문에 어색해진 문장만 고친다.
 - ○ · * 머리표와 줄바꿈은 그대로 둔다.";
 
-/// ✨ 기상상황 다듬기 — `{now, fc, usage}`. 빈 글은 빈 글로
-pub async fn polish_wx(app: &App, now: &str, fc: &str, prompt: &str) -> Result<Value, String> {
+/// ✨ 기상상황 다듬기 — `texts` {키: 글}(현황 · 오늘 · 내일) → `{texts, usage}`. 빈 글은 그대로
+pub async fn polish_wx(app: &App, texts: &Value, prompt: &str) -> Result<Value, String> {
+    let src: serde_json::Map<String, Value> = texts
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, v)| v.as_str().is_some_and(|s| !s.trim().is_empty()))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    if src.is_empty() {
+        return Ok(json!({"texts": texts, "usage": {}}));
+    }
     if crate::wiki_ai::api_key(app).is_empty() {
         return Err("서버에 AI 열쇠(ANTHROPIC_API_KEY)가 없음".into());
-    }
-    if now.trim().is_empty() && fc.trim().is_empty() {
-        return Ok(json!({"now": now, "fc": fc, "usage": {}}));
     }
     let p = if prompt.trim().is_empty() {
         PROMPT_WX
     } else {
         prompt
     };
-    let system = json!([{"type": "text", "text": format!("{p}\n\n답은 JSON {{\"now\": 기상현황 글, \"fc\": 기상전망 글}} 하나만.")}]);
-    let schema = json!({"type": "object", "additionalProperties": false, "required": ["now", "fc"],
-        "properties": {"now": {"type": "string"}, "fc": {"type": "string"}}});
+    let keys: Vec<&String> = src.keys().collect();
+    let system = json!([{"type": "text", "text": format!("{p}\n\n받은 JSON 의 키마다 다듬은 글을 같은 키로 — JSON 하나만 답한다.")}]);
+    let schema = json!({"type": "object", "additionalProperties": false, "required": keys,
+        "properties": keys.iter().map(|k| ((*k).clone(), json!({"type": "string"}))).collect::<serde_json::Map<_, _>>()});
     let (text, usage) = crate::wiki_ai::call_with(
         app,
         system,
-        &json!({"now": now, "fc": fc}).to_string(),
+        &Value::Object(src.clone()).to_string(),
         json!({"effort": "low", "format": {"type": "json_schema", "schema": schema}}),
         &model(),
         8000,
@@ -489,7 +497,7 @@ pub async fn polish_wx(app: &App, now: &str, fc: &str, prompt: &str) -> Result<V
     let v: Value =
         serde_json::from_str(text.trim()).map_err(|e| format!("AI 답을 못 읽음 — {e}"))?;
     tracing::info!("[일일상황보고] AI 기상상황 다듬기 · {usage}");
-    Ok(json!({"now": v["now"], "fc": v["fc"], "prompt": p, "usage": usage}))
+    Ok(json!({"texts": v, "usage": usage}))
 }
 
 #[cfg(test)]

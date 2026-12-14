@@ -735,14 +735,14 @@ async function dailyDlg(force, peek) {
     document.body.append(ov);
     const box = ov.querySelector(".ddlg"), pv = ov.querySelector(".dpp"), pst = ov.querySelector(".dpst"), cnt = document.createElement("i");
     let R = [v.rain1 ?? "1", v.rain2 ?? "0"].map(x => +x || 0).filter(x => x > 0);   // 강수량 줄 — N일간(N일 앞 00시부터)
-    const PROMPT0 = `경상남도 재난안전 일일상황 보고서의 [기상현황] · [기상전망] 글을 다듬는다.
+    const PROMPT0 = `경상남도 재난안전 일일상황 보고서의 [기상현황] · 오늘 · 내일 날씨 글을 다듬는다.
 - 부산 · 울산만 해당하는 내용은 뺀다. (예: "부산, 울산 가끔 비")
 - "경남서부내륙"은 "서부내륙"으로 쓴다.
 - "경상남도"는 "도내"로 쓴다.
 - 특보 이름은 끝까지 쓴다: 풍랑주의 → 풍랑주의보
 - 뜻 · 숫자 · 시각 · 날짜는 바꾸지 않고, 빠진 곳 때문에 어색해진 문장만 고친다.
 - ○ · * 머리표와 줄바꿈은 그대로 둔다.`;
-    const WX = { mode: v.wx_mode === "raw" ? "raw" : "ai", view: v.wx_mode === "raw" ? "raw" : "ai", now: v.wx_day === ymd ? v.wx_now || "" : "", fc: v.wx_day === ymd ? v.wx_fc || "" : "", prompt: v.wx_prompt || PROMPT0, ran: false, busy: false };
+    const WX = { mode: v.wx_mode === "raw" ? "raw" : "ai", view: v.wx_mode === "raw" ? "raw" : "ai", now: v.wx_day === ymd ? v.wx_now || "" : "", d1: v.wx_day === ymd ? v.wx_d1 || "" : "", d2: v.wx_day === ymd ? v.wx_d2 || "" : "", prompt: v.wx_prompt || PROMPT0, ran: false, busy: false };
     let dawOn = v.daw_show !== false, dawEd = false, logoSel = "", PG = 1, lastR = null, wxAll = false;
     const el = k => ov.querySelector(`section[data-src="${k}"]`);
     const picks = (k, g) => [...(el(k)?.querySelectorAll(`${g ? `.p2g[data-k="${g}"] ` : ""}input[type=checkbox]:not(.dskip):checked`) || [])].map(i => i.value);
@@ -751,7 +751,7 @@ async function dailyDlg(force, peek) {
       pick_day: ymd, pick_at: Date.now(), p1_ai: sameAI() ? ai.map(x => ({ key: x.key, body: x.body })) : [],
       p1_fire: S2.fire.skip ? skipKey : S2.fire.path, p1_pick: picks("fire"),
       rain1: String(R[0] || 0), rain2: String(R[1] || 0), daw_show: dawOn,
-      wx_mode: WX.mode, wx_day: ymd, wx_now: WX.now, wx_fc: WX.fc, ...(logoSel ? { logo: logoSel } : {}),
+      wx_mode: WX.mode, wx_day: ymd, wx_now: WX.now, wx_d1: WX.d1, wx_d2: WX.d2, ...(logoSel ? { logo: logoSel } : {}),
       ...(p2on ? { p2_mois: S2.mois.path, p2_pick_b: picks("mois", "p2_pick_b"), p2_pick_a: picks("mois", "p2_pick_a"), p2_ai: ai2 || {} } : {}),
     });
     /* 오른쪽 — 고른 대로 서식을 채워 쪽마다(늦게 온 옛 답은 버린다) */
@@ -771,7 +771,7 @@ async function dailyDlg(force, peek) {
       st.classList.toggle("warn", r.age > 1800 || !!warn.length);
       const q = ov.querySelector(".dqt"); if (q) { q.textContent = r.when ? `${r.when} 조회` : ""; q.title = r.age > 1800 ? "받은 지 30분이 넘었습니다" : ""; q.classList.toggle("old", r.age > 1800); }
       drawWx(); drawWxText();
-      if (!WX.ran && !WX.now && !WX.fc && WX.mode === "ai" && (r.wxtext?.now || r.wxtext?.fc)) wxAI(true);   // 그날 다듬은 글이 없으면 한 번 저절로
+      if (!WX.ran && !WX.now && !WX.d1 && !WX.d2 && WX.mode === "ai" && (r.wxtext?.now || r.wxtext?.d1)) wxAI(true);   // 그날 다듬은 글이 없으면 한 번 저절로
     };
     /* 기상상황 — 원문 · ✨ 다듬은 글(손으로 고침) · 비교(빠진 곳 빨강 · 더한 곳 초록) */
     const sup = h => h.replace(/\((\d{1,2}~\d{1,2}시?)\)/g, "<sup>($1)</sup>");
@@ -791,25 +791,27 @@ async function dailyDlg(force, peek) {
       const row = (k, 이름) => {
         const raw = wxRaw(k); if (!raw) return "";
         const body = WX.view === "raw" ? esc(raw) : WX.view === "diff" ? diffH(raw, wxMine(k)) : esc(wxMine(k));
-        return `<div class="wl"><em>${이름}</em><div class="tx" data-k="${k}"${WX.view === "ai" ? ' contenteditable="true" spellcheck="false"' : ""}>${sup(body).replace(/\n/g, "<br>")}</div></div>`;
+        return `<div class="wl"><em>${이름}</em><div class="tx" data-k="${k}"${WX.view === "ai" ? ' contenteditable="true" spellcheck="false"' : ""}>${sup(body).replace(/\n/g, "<br>")}</div><i class="win" title="보고서에 들어갑니다">보고서</i></div>`;
       };
-      const ch = ["now", "fc"].filter(k => wxRaw(k) && wxRaw(k) !== wxMine(k)).length;
-      b.innerHTML = row("now", "현황") + row("fc", "전망") + (WX.view === "ai" ? `<p class="dwn">${WX.now || WX.fc ? "✨ AI가 다듬은 글" : "규칙으로 다듬은 글"}${ch ? "" : " · 바뀐 곳 없음"} · 글을 눌러 바로 고칠 수 있습니다<a href="#" class="dlnk" data-q="wxai">✨ 다시 다듬기</a></p>` : WX.view === "raw" ? `<p class="dwn">원문 그대로 넣습니다</p>` : "");
+      const ref = lastR.wxtext.ref ? `<details class="wref"><summary>기상전망 원문 <i>참고 — 보고서에 넣지 않음</i></summary><div>${sup(esc(lastR.wxtext.ref)).replace(/\n/g, "<br>")}</div></details>` : "";
+      const ch = ["now", "d1", "d2"].filter(k => wxRaw(k) && wxRaw(k) !== wxMine(k)).length;
+      b.innerHTML = row("now", "현황") + row("d1", `오늘 ${M}.${D}.`) + row("d2", (() => { const x = new Date(+t.slice(0, 4), M - 1, D + 1); return `내일 ${x.getMonth() + 1}.${x.getDate()}.`; })()) + ref + (WX.view === "ai" ? `<p class="dwn">${WX.now || WX.d1 || WX.d2 ? "✨ AI가 다듬은 글" : "규칙으로 다듬은 글"}${ch ? "" : " · 바뀐 곳 없음"} · 글을 눌러 바로 고칠 수 있습니다<a href="#" class="dlnk" data-q="wxai">✨ 다시 다듬기</a></p>` : WX.view === "raw" ? `<p class="dwn">원문 그대로 넣습니다</p>` : "");
       b.querySelectorAll("[contenteditable]").forEach(d => d.onblur = () => {
         const t = d.innerText.replace(/ /g, " ").trim(); if (t === wxMine(d.dataset.k)) return;
-        WX[d.dataset.k] = t; P("저장", { wx_day: ymd, wx_now: WX.now, wx_fc: WX.fc, wx_mode: WX.mode }).catch(() => { });
+        WX[d.dataset.k] = t; P("저장", { wx_day: ymd, wx_now: WX.now, wx_d1: WX.d1, wx_d2: WX.d2, wx_mode: WX.mode }).catch(() => { });
         zone("wx"); preview();
       });
     };
     const wxAI = async auto => {
       if (WX.busy || !lastR?.wxtext) return;
-      const now = wxRaw("now"), fc = wxRaw("fc"); if (!now && !fc) return;
+      const texts = { now: wxRaw("now"), d1: wxRaw("d1"), d2: wxRaw("d2") }; if (!texts.now && !texts.d1 && !texts.d2) return;
       WX.busy = true; WX.ran = true; ov.querySelector(".dwxs")?.classList.add("busy");
       try {
-        const r = await P("기상다듬기", { now, fc, prompt: WX.prompt });
+        const r = await P("기상다듬기", { texts, prompt: WX.prompt });
         if (r?.ok === false) throw new Error(r.error || "서버 AI 실패");
-        WX.now = String(r.now || "").trim(); WX.fc = String(r.fc || "").trim(); WX.mode = "ai"; WX.view = "ai";
-        P("저장", { wx_day: ymd, wx_now: WX.now, wx_fc: WX.fc, wx_mode: "ai" }).catch(() => { });
+        for (const k of ["now", "d1", "d2"]) WX[k] = String(r.texts?.[k] || "").trim();
+        WX.mode = "ai"; WX.view = "ai";
+        P("저장", { wx_day: ymd, wx_now: WX.now, wx_d1: WX.d1, wx_d2: WX.d2, wx_mode: "ai" }).catch(() => { });
         zone("wx"); preview();
       } catch (er) { if (!auto) toast(`<b style="color:var(--bad)">AI 다듬기 못 함</b> ${esc(er?.message || er)} — 규칙으로 다듬은 글을 넣습니다`, 7000); }
       finally { WX.busy = false; ov.querySelector(".dwxs")?.classList.remove("busy"); drawWxText(); }
@@ -963,9 +965,10 @@ async function dailyDlg(force, peek) {
         busy = LIVEP;
         if (LIVEP && (!gotWx || fresh)) {
           if (!gotWx) quick();
-          const t0 = Date.now(), msg = () => `기상청 · 스방 자료 받는 중… ${Math.round((Date.now() - t0) / 1000)}초${gotWx ? "" : " — 그동안 날씨 칸은 견본"}`;
+          const t0 = Date.now(), msg = () => `자료 받는 중 ${Math.round((Date.now() - t0) / 1000)}초`;
           pst.textContent = msg(); tick = setInterval(() => { if (busy) pst.textContent = msg(); }, 1000);
         } else pst.textContent = svgs.length ? "다시 그리는 중…" : "미리보기 그리는 중…";
+        clearTimeout(pst._t); pst.classList.remove("gone");
         let r, err = null;
         try { r = LIVEP ? await P("실시간", { ...wxOpts(), ...values() }, baseT(), fresh) : await P("미리보기", values(), t); } catch (e) { err = e; }
         busy = false; clearInterval(tick);
@@ -975,7 +978,9 @@ async function dailyDlg(force, peek) {
             if (LIVEP) { gotWx = true; showBasis(r); }
             draw(r);
             const n = (r.pages || []).length, sec = r.ms != null ? `${(r.ms / 1000).toFixed(1)}초` : "";
-            pst.textContent = LIVEP && sec ? (r.fresh ? `자료 받고 그리기 ${sec}` : `${sec} · 자료는 ${r.when || "앞서"} 받은 것`) : `${n}쪽`;
+            pst.textContent = LIVEP && sec ? (r.fresh ? `자료 받음 · ${sec}` : `${sec}`) : `${n}쪽`;
+            pst.title = LIVEP ? (r.fresh ? "기상청 · 스방 자료를 새로 받아 그린 시간" : `다시 그린 시간 — 자료는 ${r.when || "앞서"} 받은 것 그대로`) : "";
+            clearTimeout(pst._t); pst.classList.remove("gone"); pst._t = setTimeout(() => pst.classList.add("gone"), 3000);
           }
         }
         if (again) { again = false; preview(); }
@@ -1171,6 +1176,7 @@ async function dailyDlg(force, peek) {
     if (LIVEP) drawerPanel("daily", ov.querySelector(".dwxbox")).then(() => {
       wxEl = ov.querySelector(".dwxbox .set-in");
       wxEl?.querySelectorAll("[data-dpick]").forEach(b => b.closest(".card2")?.remove());
+      const dw = wxEl?.querySelector('[data-sum="daw"]')?.closest("details"); if (dw) dw.hidden = true;   // 표의 다우지점 [수정]이 같은 칸을 고친다
     }).finally(() => { wxReady = true; preview(); });   // 기상 옵션 값이 갖춰진 뒤 실시간 첫 받기(그 전 값으로 한 번 받고 또 받지 않게)
     (async () => {
       if (!S2.fire.path) try { S2.fire.path = await P("소방찾기", ymd) || ""; } catch { }

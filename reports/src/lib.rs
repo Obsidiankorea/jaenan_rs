@@ -258,6 +258,7 @@ impl AlertEnd {
         match style.unwrap_or("plain") {
             "sup" => Self::Sup,
             "ruby" => Self::Ruby { below },
+            "ruby_below" => Self::Ruby { below: true },
             _ => Self::Plain,
         }
     }

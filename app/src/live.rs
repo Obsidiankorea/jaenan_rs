@@ -205,16 +205,26 @@ pub fn render(kind: Kind, tm: &str, over: &Value, fresh: bool) -> Result<Value, 
         // 고르기 창 왼쪽 [현재기온 및 강수량] 표 — 보고서에 들어간 값 그대로(사용자 2026-12-14)
         "wx": wx_table(&cache.g, &p),
         // [기상상황] — 원문 · 규칙 글(다듬기 칸의 원문 · 비교)
-        "wxtext": {
-            "now": cache.g.full.v.get("종합").filter(|s| s.as_str() != "none"),
-            "fc": cache.g.full.v.get("동네예보 통보문").filter(|s| s.as_str() != "none"),
-            "now_rule": cache.g.full.v.get("종합").filter(|s| s.as_str() != "none").map(|s| jaenan_core::notice::gn_rules(s)),
-            "fc_rule": cache.g.full.v.get("동네예보 통보문").filter(|s| s.as_str() != "none").map(|s| jaenan_core::notice::gn_rules(s)),
-        },
+        "wxtext": wx_texts(&cache.g),
         // 미리보기 로고 누르기 — 고를 수 있는 로고 · 지금 로고
         "logos": crate::panels::logos(),
         "logo": p.get("logo").and_then(|v| v.as_str()).unwrap_or(""),
     }))
+}
+
+/// [기상상황] 글 — 보고서에 들어가는 현황(now) · 오늘(d1) · 내일(d2)의 원문과 규칙 글, 기상전망(ref)은 참고로만
+fn wx_texts(g: &crate::local::Gathered) -> Value {
+    let ok = |s: &&String| !s.trim().is_empty() && s.as_str() != "none";
+    let now = g.full.v.get("종합").filter(ok).cloned();
+    let d = |i: usize| g.full.notice.days.get(i).filter(ok).cloned();
+    let rule = |x: &Option<String>| x.as_deref().map(jaenan_core::notice::gn_rules);
+    let (d1, d2) = (d(0), d(1));
+    json!({
+        "now": now, "now_rule": rule(&now),
+        "d1": d1, "d1_rule": rule(&d1),
+        "d2": d2, "d2_rule": rule(&d2),
+        "ref": g.full.v.get("동네예보 통보문").filter(ok),
+    })
 }
 
 /// [현재기온 및 강수량] 표 — 시군 · 기온 · 강수량 줄(N일간) · 다우지점. 값은 채운 칸(`full.v`) 그대로, 없으면 null

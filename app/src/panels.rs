@@ -172,7 +172,7 @@ pub async fn call(app: &tauri::AppHandle, ns: &str, f: &str, a: &[Value]) -> Res
         // ✨ 기상상황 다듬기 — 원문 · 프롬프트를 서버 AI 로(열쇠는 서버에만)
         ("opt_daily", "기상다듬기") => {
             let a = arg(0);
-            let body = json!({"kind": "wx", "now": a["now"], "fc": a["fc"], "prompt": a["prompt"]});
+            let body = json!({"kind": "wx", "texts": a["texts"], "prompt": a["prompt"]});
             crate::server::post_json("/api/daily-ai", &body, 180).await
         }
         ("opt_daily", "행안부") => jaenan_reports::daily_mois_json(&PathBuf::from(s(&arg(0)))),
