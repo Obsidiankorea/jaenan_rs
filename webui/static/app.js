@@ -708,18 +708,18 @@ async function dailyDlg(force, peek) {
     const HH = (dailyT().slice(8, 10) || "06");
     const 요일 = "일월화수목금토"[new Date(+t.slice(0, 4), M - 1, D).getDay()];
     /* 원자료 칸 — 제목 옆 작은 회색 파일 이름(누르면 열기) · [파일] [홈페이지] 🔗 · AI */
-    const sec = (k, 제목, pg) => `<section data-src="${k}" data-pg="${pg}"><h3 class="dh">${제목}<a class="dnm" href="#" title="받은 파일 열기"></a></h3>
+    const sec = (k, 제목, pg) => `<section data-src="${k}" data-pg="${pg}" data-hl="${k}"><h3 class="dh">${제목}<a class="dnm" href="#" title="받은 파일 열기"></a></h3>
       <div class="row dsb"><button class="btn sm" data-q="pick" data-s="${k}">${window.__TAURI__ ? "파일" : "파일 올리기"}</button><button class="btn sm" data-q="get" data-s="${k}" title="홈페이지 게시판에서 그날 파일을 받습니다">홈페이지</button><a class="dgo" href="#" data-url="${BOARD[k]}" title="홈페이지 게시판을 직접 열어 보기">🔗</a><span style="flex:1"></span>${k === "fire" ? `<label class="dskl" title="1쪽 「상황관리 현황」을 서식 견본 그대로 둡니다"><input type="checkbox" class="dskip"${S2.fire.skip ? " checked" : ""}> 견본 그대로</label><button class="btn sm dai" data-q="ai" title="보고서 서버의 AI 가 4~5개를 고르고 내용 칸 글을 다듬습니다(10초쯤)">✨ AI로 고르기</button>` : ""}</div>
       <div class="dsum"></div><div class="dls"></div></section>`;
     ov.innerHTML = `<div class="crop-box ddlg dv3" role="dialog" aria-label="일일상황보고 ${esc(날)}">
       <div class="dl"><div class="dls2">
         <div class="dtb"><h2 class="dtt">일일상황보고<span>${esc(날)}(${요일})</span></h2>${LIVEP ? `<div class="dbw"><span class="dbs">기상청 발표 시각</span><div class="dbx"></div></div>` : ""}</div>
         ${LIVEP ? `<section data-src="wx" data-pg="1"><h3 class="dh">☁️ 기상<span class="dhb"><span class="dwxst"></span><button class="dib" data-q="wxopt" title="기상 옵션(날씨 칸 · 강수량 · 다우지점 · 특보)">⚙</button></span></h3>
-          <div class="dcard dwxs"><div class="dch"><b>기상상황</b><span style="flex:1"></span><span class="dseg dwv"><b data-wv="raw">원문</b><b data-wv="ai" class="on">✨ 다듬은 글</b><b data-wv="diff">비교</b></span><button class="dib sm" data-q="wxp" title="다듬기 프롬프트">⚙</button></div>
+          <div class="dcard dwxs" data-hl="wx"><div class="dch"><b>기상상황</b><span style="flex:1"></span><span class="dseg dwv"><b data-wv="raw">원문</b><b data-wv="ai" class="on">✨ 다듬은 글</b><b data-wv="diff">비교</b></span><button class="dib sm" data-q="wxp" title="다듬기 프롬프트">⚙</button></div>
             <div class="dpe" hidden><div class="hint" style="margin-bottom:6px">기상상황 글을 AI가 다듬을 때 따르는 말 — 설정에 저장됩니다</div><textarea class="dpt2" spellcheck="false"></textarea>
               <div class="row" style="margin-top:8px"><a href="#" class="dlnk" data-q="wxp0">기본값으로</a><span style="flex:1"></span><button class="btn sm" data-q="wxpx">닫기</button><button class="btn sm pri" data-q="wxps">저장하고 다시 다듬기</button></div></div>
             <div class="dwxt"><div class="hint" style="padding:6px 4px">자료 받는 중…</div></div><div class="dwz"><span><i class="spin"></i>AI가 다듬는 중</span></div></div>
-          <div class="dcard" style="margin-top:12px"><div class="dch"><b>현재기온 및 강수량</b><span class="dqt"></span><button class="dupd" data-q="wxnew" title="스방 강우/강풍(평균강수량 · 다우지점)과 ${HH}시 관측 기온 · 특보를 새로 받습니다. 스방 ${HH}시 자료는 ${HH}:20쯤 나옵니다"><i>↻</i>${HH}시 갱신</button><span style="flex:1"></span><button class="dsrt" data-q="src" title="강수량 자료 — 누르면 바꿉니다"><i></i><span>스방</span><em>⇄</em></button></div>
+          <div class="dcard" data-hl="rain" style="margin-top:12px"><div class="dch"><b>현재기온 및 강수량</b><span class="dqt"></span><button class="dupd" data-q="wxnew" title="스방 강우/강풍(평균강수량 · 다우지점)과 ${HH}시 관측 기온 · 특보를 새로 받습니다. 스방 ${HH}시 자료는 ${HH}:20쯤 나옵니다"><i>↻</i>${HH}시 갱신</button><span style="flex:1"></span><button class="dsrt" data-q="src" title="강수량 자료 — 누르면 바꿉니다"><i></i><span>스방</span><em>⇄</em></button></div>
             <div class="dwt"><div class="hint" style="padding:8px 4px">자료 받는 중…</div></div></div>
           <div class="dwxo" hidden><div class="dwxbox"></div></div></section>` : ""}
         ${sec("fire", "🚒 상황처리현황", 1)}
@@ -883,7 +883,7 @@ async function dailyDlg(force, peek) {
       pgEls().slice(pages.length).forEach(e => { URL.revokeObjectURL(e.querySelector("img")?.src || ""); e.remove(); });
       svgs.length = pages.length; urls.length = pages.length;
       pv.querySelectorAll(".dz").forEach(z => { z.classList.remove("on"); z.classList.add("done"); setTimeout(() => z.remove(), 900); });
-      showPage();
+      showPage(); if (hlK) hl(hlK, false);
     };
     /* 쪽 안 자리 — SVG 글자 줄에서 찾는다(기상 상황 · 현재기온 · 재난안전 · 상황처리현황). 못 찾으면 쪽 전체 */
     const anchors = [];
@@ -904,14 +904,18 @@ async function dailyDlg(force, peek) {
       fire: a => [yOf(a, /상황처리현황/), a.H],
       page: a => [0, a.H],
     };
-    const zone = (k, pg = k === "mois" ? 2 : 1, label) => {      // 다시 그리는 동안 그 자리만 흐리게
-      const el = pgEls()[pg - 1]; if (!el) return;
+    const rect = (k, pg) => {                                   // 그 자리 — 쪽 높이에 대한 % [위, 높이]
       const a = lines(pg - 1);
       let [y0, y1] = (ZONES[k] || ZONES.page)(a);
       if (y0 == null) [y0, y1] = [0, a.H]; if (y1 == null || y1 <= y0) y1 = Math.min(a.H, y0 + a.H * .2);
+      return [y0 / a.H * 100 - .6, (y1 - y0) / a.H * 100 + 1];
+    };
+    const zone = (k, pg = k === "mois" ? 2 : 1, label) => {      // 다시 그리는 동안 그 자리만 흐리게
+      const el = pgEls()[pg - 1]; if (!el) return;
+      const [top, hgt] = rect(k, pg);
       el.querySelectorAll(".dz").forEach(z => z.remove());
       const z = document.createElement("div"); z.className = "dz on";
-      z.style.top = `${(y0 / a.H * 100 - .6).toFixed(2)}%`; z.style.height = `${((y1 - y0) / a.H * 100 + 1).toFixed(2)}%`;
+      z.style.top = `${top.toFixed(2)}%`; z.style.height = `${hgt.toFixed(2)}%`;
       z.innerHTML = `<span><i class="spin"></i>${esc(label || { wx: "기상상황", rain: "강수량", fire: "사건", mois: "2쪽", logo: "로고" }[k] || "")} 다시 그리는 중</span>`;
       el.append(z);
     };
@@ -945,6 +949,23 @@ async function dailyDlg(force, peek) {
         zone("logo"); preview();
       };
     };
+    /* 작성 중 — 왼쪽 카드에 손이 가면 오른쪽 그 자리에 테두리 + 띠지, 그 자리로 굴린다 */
+    const HLN = { wx: "기상상황", rain: "현재기온 및 강수량", fire: "상황처리현황", mois: "행안부 상황" };
+    let hlK = null;
+    const hl = (k, roll) => {
+      pv.querySelectorAll(".dhl").forEach(x => x.remove()); hlK = k; if (!k) return;
+      const pg = k === "mois" ? 2 : 1, el = pgEls()[pg - 1]; if (!el || PG !== pg) return;
+      const [top, hgt] = k === "mois" ? [0, 100] : rect(k, pg);
+      const b = document.createElement("div"); b.className = "dhl";
+      b.style.top = `${Math.max(0, top).toFixed(2)}%`; b.style.height = `${hgt.toFixed(2)}%`;
+      b.innerHTML = `<span>✎ 작성 중 · ${esc(HLN[k] || "")}</span>`;
+      el.append(b);
+      if (roll) { const sc = ov.querySelector(".dp"), r = b.getBoundingClientRect(), o = sc.getBoundingClientRect(); if (r.top < o.top + 20 || r.bottom > o.bottom - 70) sc.scrollTo({ top: sc.scrollTop + r.top - o.top - 60, behavior: "smooth" }); }
+    };
+    const hlFrom = t => t?.closest?.(".dl [data-hl]")?.dataset.hl || null;
+    let hlT = 0;
+    ov.addEventListener("mouseover", e => { const k = hlFrom(e.target); if (k === hlK) return; clearTimeout(hlT); hlT = setTimeout(() => hl(k || hlFrom(document.activeElement), !!k), k ? 120 : 400); });
+    ov.addEventListener("focusin", e => { const k = hlFrom(e.target); if (k && k !== hlK) hl(k, true); });
     const showPage = () => {
       const n = pgEls().length || 1; if (PG > n) PG = n;
       pgEls().forEach((e, i) => e.hidden = i !== PG - 1);

@@ -850,3 +850,9 @@ html.web .wc, html.web #folder, html.web #logdir, html.web #wiki-nav, html.web #
 .dv3 .wref summary{cursor:pointer}
 .dv3 .wref summary i{font-style:normal;font-size:11px;margin-left:6px;color:var(--ink3);border:1px dashed var(--line2);border-radius:6px;padding:0 6px}
 .dv3 .wref div{margin-top:6px;padding:8px 10px;border-radius:8px;background:var(--panel2);line-height:1.6;opacity:.8}
+/* 작성 중 — 오른쪽 문서 그 자리에 테두리 + 띠지 */
+.dv3 .dhl{position:absolute;left:1.2%;right:1.2%;z-index:2;border:2px solid var(--acc);border-radius:6px;background:color-mix(in srgb,var(--acc) 5%,transparent);pointer-events:none;animation:dvhl .25s ease-out}
+.dv3 .dhl span{position:absolute;top:-1px;right:-1px;transform:translateY(-100%);font:600 11px var(--sans);color:#fff;background:var(--acc);border-radius:6px 6px 0 0;padding:2px 9px;white-space:nowrap}
+@keyframes dvhl{from{opacity:0}to{opacity:1}}
+.dv3 .dl [data-hl]{transition:box-shadow .2s}
+.dv3 .dl .dcard[data-hl]:hover,.dv3 .dl .dcard[data-hl]:focus-within{box-shadow:0 0 0 1px var(--line) inset,0 0 0 2px color-mix(in srgb,var(--acc) 40%,transparent)}
