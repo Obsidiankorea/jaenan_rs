@@ -516,6 +516,14 @@ pub fn gather(
         )) => jaenan_reports::daily_daw_kma(&mut ctx, &root, o.per, o.total),
         _ => vec![],
     };
+    // 기상청 지점 대조 — [다우지점] 에 넣은 스방 지점 중 기상청 지점을 같은 기간 기상청 AWS 값과(다른 곳은 '📢 ' 알림)
+    let checked = daily
+        .as_ref()
+        .and_then(|(_, plan, _)| plan.check.as_ref())
+        .map(|c| {
+            let kma = jaenan_core::rain::station_sums(&mut ctx, c.st, c.en, &c.stns());
+            crate::daily::check_lines(c, &kma)
+        });
     drop(ctx);
     let t_data = t0.elapsed().as_secs();
     let maps = match maps {
@@ -543,6 +551,10 @@ pub fn gather(
     if let Some((o, plan, off)) = daily {
         src = src_rows(&o, &plan, off, &daw, tm12);
         tail.extend(plan.log); // 스방 조회 · 못 받아 비운 칸 · 기상청으로 대신한 것('📢 ' 은 팝업)
+    }
+    if let Some((lines, row)) = checked {
+        src.push(("기상청 대조".into(), row)); // [기상 자료] 강수량 줄 아래 — 다른 곳이 있으면 지점 · 두 값
+        tail.extend(lines);
     }
     Gathered {
         kind,

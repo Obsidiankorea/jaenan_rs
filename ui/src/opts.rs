@@ -29,10 +29,6 @@ fn s(v: &Value) -> String {
 // ── Rust 판이 아직 따르지 않는 스방 선택 — 판에 빨간 글로(화면 webui/static/panels/opt_hwp.js · opt_kakao.js · opt_emergency.js 의 d.warn,
 //    파이썬 판 읽기는 warn 을 주지 않아 그쪽 화면은 그대로). 옮기면 여기서 뺀다 ──
 
-/// 일일상황보고 다우지점 '스방 데이터(265개소)' — 스방 프로그램(bangjae) 안 코드라 옮기지 않았다(docs/개발 기록.md 2026-12-04)
-pub const WARN_DAW_265: &str = "Rust 판은 아직 스방 265개소 다우지점을 받지 못합니다 — 골라도 [다우지점] 칸은 기상청 AWS 지점으로 들어가고, 만든 뒤 알려 드립니다.";
-/// '강우/강풍 보고서 기준' — 화면 값으로 넣기는 따르지만, 기상청 지점인데 스방 값이 다른 곳 알림(대조)은 아직 없다
-pub const WARN_BASIS_CHECK: &str = "Rust 판: 강우/강풍 보고서 기준은 따르지만, '기상청 지점인데 스방 값이 기상청과 다른 곳' 알림(대조)은 아직 하지 않습니다.";
 /// 카톡보고 강수량 기준(평균 · 병기) — Rust 판 카톡보고는 기상청 AWS 만
 pub const WARN_KAKAO_AVG: &str = "Rust 판 카톡보고는 아직 스방 평균강수량을 쓰지 않습니다 — 평균 · 병기를 골라도 기상청 AWS 대표지점으로 넣습니다.";
 // ── 키 표(파이썬 판 모듈의 키들 그대로) ──
@@ -185,7 +181,7 @@ pub fn read(ns: &str, p: &Map<String, Value>) -> Option<Value> {
             json!({"v": pick(p, KEYS_WEATHER), "wait1700": part_on(p, "weather", "wait1700")})
         }
         "opt_daily" => {
-            json!({"v": pick(p, KEYS_DAILY), "warn": {"daw": WARN_DAW_265, "basis": WARN_BASIS_CHECK}})
+            json!({"v": pick(p, KEYS_DAILY)})
         }
         "opt_kakao" => {
             json!({"v": pick(p, KEYS_KAKAO), "wait0500": part_on(p, "kakao", "wait0500"), "bangjae": false, "warn": {"precip": WARN_KAKAO_AVG}})

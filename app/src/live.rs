@@ -47,6 +47,7 @@ fn weather_key(p: &serde_json::Map<String, Value>) -> String {
 struct Bang {
     report: HashMap<(NaiveDateTime, NaiveDateTime), crate::bangjae::RainReport>,
     avg: HashMap<(NaiveDateTime, NaiveDateTime), HashMap<String, f64>>,
+    points: HashMap<(NaiveDateTime, NaiveDateTime), Vec<crate::rain265::Point>>,
 }
 
 impl crate::daily::Source for Bang {
@@ -72,6 +73,18 @@ impl crate::daily::Source for Bang {
         }
         let r = crate::daily::Live.avg(st, en)?;
         self.avg.insert((st, en), r.clone());
+        Ok(r)
+    }
+    fn points(
+        &mut self,
+        st: NaiveDateTime,
+        en: NaiveDateTime,
+    ) -> Result<Vec<crate::rain265::Point>, String> {
+        if let Some(r) = self.points.get(&(st, en)) {
+            return Ok(r.clone());
+        }
+        let r = crate::daily::Live.points(st, en)?;
+        self.points.insert((st, en), r.clone());
         Ok(r)
     }
 }

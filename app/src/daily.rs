@@ -4,12 +4,15 @@
 //! - '강우/강풍 보고서 기준'(rain_report_basis): 스방 [강우/강풍] 화면 그대로 — 강수량 = 시군 기간누적, [다우지점] = 화면 순위 3곳.
 //!   못 받으면 **기상청으로 대신하지 않는다** — 1강~18강 · 기준강수량 · [다우지점] 을 비우고 끝나고 알린다.
 //! - 스방 평균강수량(precip_src avg · both): 못 받으면 기상청 AWS 로 대신하고 알린다.
-//! - 다우지점 스방 데이터(daw_src bangjae, 265개소): ⚠️ Rust 판에 없다(스방 프로그램 bangjae 안 코드) — 기상청 AWS 로 넣고 알린다.
-//! - 기상청 지점 대조(`_강우강풍_대조` — 스방 값이 기상청과 다른 곳 알림): ⚠️ Rust 판에 없다(같은 까닭) — 로그에 그렇다고 적는다.
+//! - 다우지점 스방 데이터(daw_src bangjae, 265개소): 스방 시간강우량(dt096)으로 지점별 기간 합 → 시군당 N · 모두 M
+//!   (스방 프로그램 `방재시스템.다우지점` — [`crate::rain265`]). 못 받으면 기상청 AWS 로 넣고 알린다.
+//! - 기상청 지점 대조(`_강우강풍_대조`): [다우지점] 에 넣은 스방 지점 중 기상청 지점(장치코드 3자리)을 같은 기간 기상청 AWS 값과 견주어,
+//!   [`crate::rain265::DIFF_MM`] 넘게 다르면 알린다. 칸은 스방 값 그대로. 기상청 값은 `local::gather` 가 받아 [`check_lines`] 로.
 //!
 //! '📢 ' 로 시작하는 줄은 앱이 팝업으로도 띄운다(api.rs run_job).
 
 use crate::bangjae::RainReport;
+use crate::rain265::{self, Point};
 use chrono::NaiveDateTime;
 use jaenan_core::rain::Given;
 use serde_json::{Map, Value};
@@ -79,6 +82,8 @@ pub trait Source {
     fn report(&mut self, st: NaiveDateTime, en: NaiveDateTime) -> Result<RainReport, String>;
     fn avg(&mut self, st: NaiveDateTime, en: NaiveDateTime)
     -> Result<HashMap<String, f64>, String>;
+    /// 스방 265개소 지점별 기간 합(시간강우량 dt096) — 많이 온 차례
+    fn points(&mut self, st: NaiveDateTime, en: NaiveDateTime) -> Result<Vec<Point>, String>;
 }
 
 pub struct Live;
@@ -92,6 +97,9 @@ impl Source for Live {
         en: NaiveDateTime,
     ) -> Result<HashMap<String, f64>, String> {
         crate::bangjae::sigun_avg(st, en)
+    }
+    fn points(&mut self, st: NaiveDateTime, en: NaiveDateTime) -> Result<Vec<Point>, String> {
+        crate::bangjae::rain_points(st, en)
     }
 }
 
@@ -111,10 +119,112 @@ pub struct Plan {
     pub rain: Option<Given>,
     pub daw: Daw,
     pub log: Vec<String>,
+    /// 기상청 지점 대조 — [다우지점] 에 스방 지점을 넣었을 때만
+    pub check: Option<KmaCheck>,
+}
+
+/// [다우지점] 에 넣은 스방 지점 중 기상청 지점 — 같은 기간 기상청 AWS 값은 부르는 쪽이 받아 [`check_lines`] 로
+#[derive(Clone, Debug, PartialEq)]
+pub struct KmaCheck {
+    pub st: NaiveDateTime,
+    pub en: NaiveDateTime,
+    pub items: Vec<rain265::Check>,
+}
+
+impl KmaCheck {
+    /// 기상청에 물을 지점번호
+    pub fn stns(&self) -> Vec<u32> {
+        self.items.iter().map(|c| c.stn).collect()
+    }
+}
+
+/// 기상청 지점 대조 결과 → (로그 줄 — 다른 곳이 있으면 '📢 ' 알림까지, [기상 자료] '기상청 대조' 줄 글).
+/// kma = 같은 기간 기상청 AWS {지점: mm}(`jaenan_core::rain::station_sums`) — kma_data_processor.강우강풍_알림말 셋째 덩이
+pub fn check_lines(c: &KmaCheck, kma: &HashMap<u32, f64>) -> (Vec<String>, String) {
+    let items: Vec<rain265::Check> = c
+        .items
+        .iter()
+        .cloned()
+        .map(|mut x| {
+            x.kma = kma.get(&x.stn).copied();
+            x
+        })
+        .collect();
+    let mut log = vec![];
+    if items.is_empty() {
+        log.push("[기상청 대조] [다우지점] 에 넣은 스방 지점 중 기상청 지점이 없다".into());
+        return (log, "기상청 지점 없음".into());
+    }
+    let missing: Vec<String> = items
+        .iter()
+        .filter(|x| x.kma.is_none())
+        .map(|x| format!("{} {}({})", &x.sigun, x.name, x.stn))
+        .collect();
+    if !missing.is_empty() {
+        log.push(format!(
+            "[기상청 대조] 기상청 AWS 값을 못 받아 견주지 못한 곳: {}",
+            missing.join(", ")
+        ));
+    }
+    let diffs: Vec<String> = items
+        .iter()
+        .filter(|x| x.differs())
+        .map(rain265::diff_text)
+        .collect();
+    let same = items.iter().filter(|x| x.kma.is_some()).count() - diffs.len();
+    let row = if !diffs.is_empty() {
+        log.push(format!(
+            "[기상청 대조] 기상청 지점인데 스방 값이 기상청과 {}mm 넘게 다른 곳 {}: {}",
+            rain265::DIFF_MM,
+            diffs.len(),
+            diffs.join(", ")
+        ));
+        log.push(format!(
+            "📢 기상청 지점인데 스방 값이 기상청과 다른 곳이 있습니다({}mm 이상):\n{}\n[다우지점] 칸은 스방 값 그대로 넣었습니다 — 필요하면 기상청 값으로 고쳐 주세요(스방 'h시'는 h:00~h:59 라 끝 시각 쪽 한 시간이 어긋날 수 있습니다).",
+            rain265::DIFF_MM,
+            diffs.join("\n")
+        ));
+        format!("다른 곳 {} — {}", diffs.len(), diffs.join(", "))
+    } else if same > 0 {
+        log.push(format!(
+            "[기상청 대조] 기상청 지점 {same}곳 모두 기상청 AWS 와 같다({}mm 안)",
+            rain265::DIFF_MM
+        ));
+        format!("기상청 지점 {same}곳 같음")
+    } else {
+        "기상청 값 못 받음".into()
+    };
+    (log, row)
+}
+
+/// [다우지점] 에 넣은 지점 → 기상청 대조 대상(스방 지점 목록을 못 받으면 로그만)
+fn check_of(
+    picks: &[(f64, String, String)],
+    pts: Result<&[Point], &str>,
+    st: NaiveDateTime,
+    en: NaiveDateTime,
+    log: &mut Vec<String>,
+) -> Option<KmaCheck> {
+    if picks.is_empty() {
+        return None;
+    }
+    match pts {
+        Ok(pts) => Some(KmaCheck {
+            st,
+            en,
+            items: rain265::kma_picks(picks, pts),
+        }),
+        Err(e) => {
+            log.push(format!(
+                "[기상청 대조] 스방 지점 목록(시간강우량 dt096)을 못 받아 기상청 지점 대조를 못 했다: {e}"
+            ));
+            None
+        }
+    }
 }
 
 /// 실패 · 형식 바뀜 → 끝나고 띄울 말(kma_data_processor.강우강풍_알림말 의 앞 두 덩이, 같은 글). 없으면 빈 글.
-/// shortcut: 셋째 덩이('기상청 지점인데 스방 값이 기상청과 다른 곳')는 대조를 옮기지 않아 없다
+/// 셋째 덩이('기상청 지점인데 스방 값이 기상청과 다른 곳')는 기상청 값을 받은 뒤 [`check_lines`] 가 따로 띄운다
 pub fn notice(fail: &[&str], format_changed: bool) -> String {
     let mut l: Vec<String> = vec![];
     if !fail.is_empty() {
@@ -164,8 +274,10 @@ pub fn plan(o: &Opts, tm: &str, start: Option<&str>, src: &mut dyn Source) -> Pl
             rain: None,
             daw: Daw::Kma,
             log,
+            check: None,
         };
     };
+    let mut check = None;
     let mut rep = Report {
         src,
         got: None,
@@ -237,14 +349,57 @@ pub fn plan(o: &Opts, tm: &str, start: Option<&str>, src: &mut dyn Source) -> Pl
                             .join(", ")
                     ));
                 }
-                log.push("[강우/강풍] 기상청 지점 대조(스방 값이 기상청과 다른 곳 알림)는 Rust 판에 아직 없다 — 스방 화면 값 그대로".into());
-                Daw::Picks(r.top.into_iter().map(|(s, n, v)| (v, s, n)).collect())
+                let picks: Vec<(f64, String, String)> =
+                    r.top.into_iter().map(|(s, n, v)| (v, s, n)).collect();
+                // 화면 다우지점은 이름만 준다 — 기상청 지점인지는 스방 지점 목록(dt096 장치코드)으로 가린다
+                if !picks.is_empty() {
+                    let pts = rep.src.points(st, en);
+                    check = check_of(
+                        &picks,
+                        pts.as_deref().map_err(|e| e.as_str()),
+                        st,
+                        en,
+                        &mut log,
+                    );
+                }
+                Daw::Picks(picks)
             }
         }
     } else if o.daw_bangjae {
-        log.push("[다우지점] 스방 265개소는 Rust 판에 아직 없다 — 기상청 AWS 로 대신한다".into());
-        log.push("📢 Rust 판은 아직 스방 265개소 다우지점을 받지 못해 이번 [다우지점] 칸을 기상청 AWS 지점으로 넣었습니다(일일상황보고 ⚙ 다우지점을 '기상청 AWS 만'으로 두면 이 알림은 뜨지 않습니다).".into());
-        Daw::Kma
+        match rep.src.points(st, en) {
+            Ok(pts) => {
+                let picks = rain265::top(&pts, o.per, o.total);
+                log.push(format!(
+                    "[다우지점] 스방 265개소(시간강우량) {}~{} · 시군당 {} · 모두 {} — {}곳{}",
+                    st.format("%m-%d %H시"),
+                    en.format("%m-%d %H시"),
+                    o.per,
+                    o.total,
+                    picks.len(),
+                    if picks.is_empty() {
+                        " (비 온 지점 없음 — 칸을 건드리지 않는다)".to_string()
+                    } else {
+                        format!(
+                            ": {}",
+                            picks
+                                .iter()
+                                .map(|(v, s, n)| format!("{s}-{n} {v:.1}mm"))
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        )
+                    }
+                ));
+                check = check_of(&picks, Ok(&pts), st, en, &mut log);
+                Daw::Picks(picks)
+            }
+            Err(e) => {
+                log.push(format!(
+                    "[다우지점] 스방 265개소를 못 받아 기상청 AWS 로 대신한다({e})"
+                ));
+                log.push("📢 스방 265개소 다우지점(시간강우량)을 받지 못해 이번 [다우지점] 칸을 기상청 AWS 지점으로 넣었습니다.".into());
+                Daw::Kma
+            }
+        }
     } else {
         Daw::Kma
     };
@@ -255,7 +410,12 @@ pub fn plan(o: &Opts, tm: &str, start: Option<&str>, src: &mut dyn Source) -> Pl
             log.push(format!("📢 {n}"));
         }
     }
-    Plan { rain, daw, log }
+    Plan {
+        rain,
+        daw,
+        log,
+        check,
+    }
 }
 
 #[cfg(test)]
@@ -269,6 +429,7 @@ mod tests {
     struct Fake {
         report: Option<RainReport>,
         avg: Option<HashMap<String, f64>>,
+        pts: Option<Vec<Point>>,
         calls: Vec<(&'static str, NaiveDateTime, NaiveDateTime)>,
     }
     impl Source for Fake {
@@ -283,6 +444,10 @@ mod tests {
         ) -> Result<HashMap<String, f64>, String> {
             self.calls.push(("avg", st, en));
             self.avg.clone().ok_or_else(|| "스방 안 닿음".into())
+        }
+        fn points(&mut self, st: NaiveDateTime, en: NaiveDateTime) -> Result<Vec<Point>, String> {
+            self.calls.push(("points", st, en));
+            self.pts.clone().ok_or_else(|| "스방 안 닿음".into())
         }
     }
 
@@ -318,6 +483,7 @@ mod tests {
     fn basis_uses_screen_values() {
         let mut f = Fake {
             report: Some(screen()),
+            pts: Some(pts()),
             ..Default::default()
         };
         let p = plan(&o(true, true, true), TM, None, &mut f);
@@ -330,10 +496,114 @@ mod tests {
             ])
         );
         assert!(popups(&p).is_empty(), "{:?}", p.log);
+        let (st, en) = (at("202612030000"), at("202612040700"));
+        assert_eq!(f.calls, vec![("report", st, en), ("points", st, en)]); // 강수량 · 다우지점이 같은 화면 한 번 · 평균은 안 부름 · 대조용 지점 목록
+        // 화면 지점 중 기상청 지점(장치코드 3자리)만 대조한다
+        let c = p.check.unwrap();
+        assert_eq!((c.st, c.en, c.stns()), (st, en, vec![955]));
+        // 지점 목록을 못 받으면 대조만 건너뛴다(칸은 그대로)
+        let mut f = Fake {
+            report: Some(screen()),
+            ..Default::default()
+        };
+        let p = plan(&o(true, false, false), TM, None, &mut f);
+        assert!(matches!(p.daw, Daw::Picks(ref v) if v.len() == 2));
+        assert!(p.check.is_none());
+        assert!(
+            p.log.iter().any(|l| l.contains("대조를 못 했다")),
+            "{:?}",
+            p.log
+        );
+        assert!(popups(&p).is_empty());
+    }
+
+    fn pts() -> Vec<Point> {
+        let p = |sg: &str, n: &str, code: &str, sum: f64| Point {
+            sigun: sg.into(),
+            name: n.into(),
+            orig: n.into(),
+            code: code.into(),
+            kma: code.len() <= 3,
+            sum,
+            max: sum,
+        };
+        vec![
+            p("함양군", "평정", "8100", 5.5),
+            p("산청군", "지리산", "955", 4.5),
+            p("함양군", "함양", "264", 3.0),
+            p("산청군", "산청", "8200", 0.0),
+        ]
+    }
+
+    /// 다우지점 스방 265개소 — 지점 목록에서 시군당 per · 모두 total, 기상청 지점은 대조. 못 받으면 기상청 AWS + 알림
+    #[test]
+    fn daw_265_from_points() {
+        let mut f = Fake {
+            pts: Some(pts()),
+            ..Default::default()
+        };
+        let mut opt = o(false, false, true);
+        opt.per = 1;
+        let p = plan(&opt, TM, None, &mut f);
         assert_eq!(
-            f.calls,
-            vec![("report", at("202612030000"), at("202612040700"))]
-        ); // 강수량 · 다우지점이 같은 화면 한 번 · 평균은 안 부름
+            p.daw,
+            Daw::Picks(vec![
+                (5.5, "함양군".into(), "평정".into()),
+                (4.5, "산청군".into(), "지리산".into())
+            ])
+        );
+        assert_eq!(p.check.as_ref().map(|c| c.stns()), Some(vec![955]));
+        assert!(popups(&p).is_empty(), "{:?}", p.log);
+        assert_eq!(f.calls.len(), 1);
+        // 시군당 2 · 모두 3 — 비 안 온 곳(0.0)은 넣지 않는다
+        opt.per = 2;
+        opt.total = 3;
+        let p = plan(&opt, TM, None, &mut f);
+        assert!(matches!(p.daw, Daw::Picks(ref v) if v.len() == 3 && v[2].2 == "함양"));
+        assert_eq!(p.check.map(|c| c.stns()), Some(vec![955, 264]));
+        // 못 받으면 기상청 AWS 로 대신하고 알린다
+        let mut f = Fake::default();
+        let p = plan(&o(false, false, true), TM, None, &mut f);
+        assert_eq!(p.daw, Daw::Kma);
+        assert!(p.check.is_none());
+        assert!(
+            popups(&p)[0].contains("기상청 AWS 지점으로 넣었습니다"),
+            "{:?}",
+            p.log
+        );
+    }
+
+    /// 기상청 지점 대조 — 1mm 넘게 다르면 알림(팝업) · 같으면 로그만 · 기상청 값을 못 받은 곳은 따로 적는다
+    #[test]
+    fn check_lines_tell_differences() {
+        let at2 = (at("202612030000"), at("202612040600"));
+        let c = KmaCheck {
+            st: at2.0,
+            en: at2.1,
+            items: rain265::kma_picks(
+                &[
+                    (4.5, "산청군".into(), "지리산".into()),
+                    (3.0, "함양군".into(), "함양".into()),
+                ],
+                &pts(),
+            ),
+        };
+        let (log, row) = check_lines(&c, &[(955, 3.0), (264, 3.4)].into());
+        assert_eq!(row, "다른 곳 1 — 산청 지리산 4.5mm(기상청 AWS 3.0mm)");
+        let pop: Vec<&String> = log.iter().filter(|l| l.starts_with("📢 ")).collect();
+        assert_eq!(pop.len(), 1);
+        assert!(
+            pop[0].contains("기상청 지점인데 스방 값이 기상청과 다른 곳")
+                && pop[0].contains("산청 지리산 4.5mm")
+        );
+        let (log, row) = check_lines(&c, &[(955, 4.0), (264, 3.0)].into());
+        assert_eq!(row, "기상청 지점 2곳 같음");
+        assert!(log.iter().all(|l| !l.starts_with("📢 ")));
+        let (log, row) = check_lines(&c, &HashMap::new());
+        assert_eq!(row, "기상청 값 못 받음");
+        assert!(log[0].contains("견주지 못한 곳"), "{log:?}");
+        let none = KmaCheck { items: vec![], ..c };
+        assert_eq!(check_lines(&none, &HashMap::new()).1, "기상청 지점 없음");
     }
 
     /// test_report_basis_failure_leaves_blank_and_tells — 기상청으로 대신하지 않고 비우고 알린다(실패는 기억하지 않아 다우지점에서 한 번 더)
@@ -402,24 +672,6 @@ mod tests {
         let p = plan(&o(false, true, false), TM, None, &mut f);
         assert_eq!(p.rain, None);
         assert!(popups(&p)[0].contains("기상청 AWS 지점 값으로 넣었습니다"));
-    }
-
-    /// 다우지점 스방 265개소 — Rust 판에 없다: 스방을 부르지 않고 기상청 AWS + 알림
-    #[test]
-    fn daw_265_not_ported_tells() {
-        let mut f = Fake {
-            report: Some(screen()),
-            avg: Some(HashMap::new()),
-            ..Default::default()
-        };
-        let p = plan(&o(false, false, true), TM, None, &mut f);
-        assert_eq!(p.daw, Daw::Kma);
-        assert!(f.calls.is_empty());
-        assert!(
-            popups(&p)[0].contains("기상청 AWS 지점으로 넣었습니다"),
-            "{:?}",
-            p.log
-        );
     }
 
     /// test_no_options_is_kma_as_before — 아무것도 안 고르면 스방을 부르지 않는다
