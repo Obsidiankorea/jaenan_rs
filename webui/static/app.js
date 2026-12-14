@@ -64,8 +64,8 @@ const fromLocal = v => v.replace(/\D/g, "").slice(0, 12);
 const pad = n => String(n).padStart(2, "0");
 /* 기준 — 손으로 고치지 않았으면 늘 지금(켜 둔 채 덮었다 열어도 켤 때 시각에 멈추지 않게) */
 const baseT = () => { if (!S.pinned) $("dt").value = toLocal(nowT()); return fromLocal($("dt").value); };
-/* 일일상황보고 기준 — 만들기(core dates::daily_tm)와 같게: 06시 전이면 전날 06시 (2026-12-13 — 창은 12.13, 만들기는 12.12 로 어긋나 고른 파일을 버렸다) */
-const dailyT = () => { const t = baseT(); if (+t.slice(8, 10) >= 6) return t.slice(0, 8) + "0600";
+/* 일일상황보고 기준 — 만들기(core dates::daily_tm)와 같게: 04시 전이면 전날 06시(새벽엔 그날 보고서, 사용자 2026-12-15) (2026-12-13 — 창은 12.13, 만들기는 12.12 로 어긋나 고른 파일을 버렸다) */
+const dailyT = () => { const t = baseT(); if (+t.slice(8, 10) >= 4) return t.slice(0, 8) + "0600";
   const d = new Date(+t.slice(0, 4), +t.slice(4, 6) - 1, +t.slice(6, 8) - 1); const z = n => String(n).padStart(2, "0");
   return `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}0600`; };
 const nowT = () => { const d = new Date(); return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}${pad(d.getHours())}${pad(d.getMinutes())}`; };
@@ -791,7 +791,7 @@ async function dailyDlg(force, peek) {
       const row = (k, 이름) => {
         const raw = wxRaw(k); if (!raw) return "";
         const body = WX.view === "raw" ? esc(raw) : WX.view === "diff" ? diffH(raw, wxMine(k)) : esc(wxMine(k));
-        return `<div class="wl"><em>${이름}</em><div class="tx" data-k="${k}"${WX.view === "ai" ? ' contenteditable="true" spellcheck="false"' : ""}>${sup(body).replace(/\n/g, "<br>")}</div><i class="win" title="보고서에 들어갑니다">보고서</i></div>`;
+        return `<div class="wl"><em>${이름}</em><div class="tx" data-k="${k}"${WX.view === "ai" ? ' contenteditable="true" spellcheck="false"' : ""}>${sup(body).replace(/\n/g, "<br>")}</div><i class="wtag" title="보고서에 들어갑니다">보고서</i></div>`;
       };
       const ref = lastR.wxtext.ref ? `<details class="wref"><summary>기상전망 원문 <i>참고 — 보고서에 넣지 않음</i></summary><div>${sup(esc(lastR.wxtext.ref)).replace(/\n/g, "<br>")}</div></details>` : "";
       const ch = ["now", "d1", "d2"].filter(k => wxRaw(k) && wxRaw(k) !== wxMine(k)).length;
@@ -1066,6 +1066,8 @@ async function dailyDlg(force, peek) {
       };
       return grp("p2_pick_b", "③ 대처상황", m.blocks, false) + grp("p2_pick_a", "국내 주요 사고", m.accidents, true);
     };
+    /* 그날 원자료가 아직 없다 — 어제 것은 단추로만(새벽엔 아직 안 올라왔다, 사용자 2026-12-15) */
+    const 아직 = (이름, why) => `<b style="color:var(--warn)">${esc(날)} ${이름} 자료 아직 없음</b>${why ? ` <span title="${esc(String(why))}">ⓘ</span>` : ""} · 보통 06시 조금 넘어 올라옵니다 <span class="dlnk dprev" data-q="prev">어제 것 가져오기</span>`;
     const load = async (k, p, keep) => {
       const s = S2[k], e = el(k); if (!e) return;
       const nm = e.querySelector(".dnm"), sum = e.querySelector(".dsum"), ls = e.querySelector(".dls");
@@ -1073,11 +1075,11 @@ async function dailyDlg(force, peek) {
       const 이름 = k === "fire" ? "소방" : "행안부";
       if (!p && !s.tried) {                        // 이 PC 에 없으면 홈페이지에서 한 번 받아 본다
         s.tried = true; nm.textContent = `${날} ${이름} 파일을 이 PC 에서 찾지 못해 홈페이지에서 받는 중…`;
-        try { p = await P(k === "fire" ? "소방받기" : "행안부받기", ymd) || ""; } catch (er) { nm.innerHTML = `<b style="color:var(--warn)">⚠ ${esc(er?.message || er)}</b> — [홈페이지에서 받기]로 다시, 또는 [파일 고르기]`; preview(); return; }
+        try { p = await P(k === "fire" ? "소방받기" : "행안부받기", ymd) || ""; } catch (er) { nm.textContent = "아직 없음"; sum.innerHTML = 아직(이름, er?.message || er); preview(); return; }
         if (s.path !== "" && s.path !== p) return;
         s.path = p;
       }
-      if (!p) { nm.textContent = `${날} ${이름} 파일이 없습니다 — [홈페이지에서 받기] 또는 [파일 고르기]`; preview(); return; }
+      if (!p) { nm.textContent = "아직 없음"; sum.innerHTML = 아직(이름); preview(); return; }
       nm.textContent = "읽는 중…";
       let m; try { m = await P(k === "fire" ? "소방" : "행안부", p); } catch (er) { nm.textContent = "⚠ 읽지 못함 — " + (er?.message || er); preview(); return; }
       if (s.path !== p) return;
@@ -1164,6 +1166,17 @@ async function dailyDlg(force, peek) {
         const to = srcNow() === "bangjae" ? "kma" : "bangjae", r = wxEl.querySelector(`[data-k="daily_rain_src"][value="${to}"]`);
         if (r) { r.checked = true; r.dispatchEvent(new Event("change", { bubbles: true })); }
         rainBusy(); preview(); return;
+      }
+      const pv0 = e.target.closest("[data-q=prev]");
+      if (pv0) {                                          // 어제 원자료 — 이 PC 에서 찾고, 없으면 홈페이지
+        e.preventDefault(); e.stopPropagation();
+        const k = pv0.closest("section[data-src]")?.dataset.src; if (!k || !S2[k]) return;
+        const d0 = new Date(+t.slice(0, 4), M - 1, D - 1), z = n => String(n).padStart(2, "0"), y = `${d0.getFullYear()}${z(d0.getMonth() + 1)}${z(d0.getDate())}`;
+        const nm = el(k).querySelector(".dnm"); nm.textContent = "어제 것 찾는 중…";
+        let f = ""; try { f = await P(k === "fire" ? "소방찾기" : "행안부찾기", y) || ""; } catch { }
+        if (!f) try { f = await P(k === "fire" ? "소방받기" : "행안부받기", y) || ""; } catch (er) { nm.innerHTML = `<b style="color:var(--warn)">어제 것도 못 받음</b> ${esc(er?.message || er)}`; return; }
+        if (f) load(k, f, false); else nm.innerHTML = `<b style="color:var(--warn)">어제 것도 없음</b>`;
+        return;
       }
       const nmA = e.target.closest(".dnm"); if (nmA) { e.preventDefault(); if (nmA.dataset.fp) API.open_file(nmA.dataset.fp); return; }
       if (e.target.closest("[data-q=wxnew]")) {   // 스방 06시 자료는 06:20쯤 — 그 전이면 알려만 주고 받는다

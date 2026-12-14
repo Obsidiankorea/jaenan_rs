@@ -845,7 +845,7 @@ html.web .wc, html.web #folder, html.web #logdir, html.web #wiki-nav, html.web #
 .ochk>span:first-of-type{font-weight:600}
 .ochk .otxt{color:var(--ink3);font-size:12.5px}
 .ochk .in2{height:26px}
-.dv3 .dwxt .win{flex:none;align-self:flex-start;margin-top:3px;font-style:normal;font-size:10.5px;font-weight:600;color:var(--ok);background:color-mix(in srgb,var(--ok) 13%,transparent);border-radius:6px;padding:1px 6px}
+.dv3 .dwxt .wtag{flex:none;align-self:flex-start;margin-top:3px;font-style:normal;font-size:10.5px;font-weight:600;color:var(--ok);background:color-mix(in srgb,var(--ok) 13%,transparent);border-radius:6px;padding:1px 6px}
 .dv3 .wref{margin:4px 4px 2px;font-size:12.5px;color:var(--ink3)}
 .dv3 .wref summary{cursor:pointer}
 .dv3 .wref summary i{font-style:normal;font-size:11px;margin-left:6px;color:var(--ink3);border:1px dashed var(--line2);border-radius:6px;padding:0 6px}
@@ -856,3 +856,5 @@ html.web .wc, html.web #folder, html.web #logdir, html.web #wiki-nav, html.web #
 @keyframes dvhl{from{opacity:0}to{opacity:1}}
 .dv3 .dl [data-hl]{transition:box-shadow .2s}
 .dv3 .dl .dcard[data-hl]:hover,.dv3 .dl .dcard[data-hl]:focus-within{box-shadow:0 0 0 1px var(--line) inset,0 0 0 2px color-mix(in srgb,var(--acc) 40%,transparent)}
+/* 상태 배지 없앰 — 문서를 가렸다(사용자 2026-12-15). 걸린 시간 · 받는 중은 그 자리 막(.dz)으로만 */
+.dv3 .dpst{display:none !important}

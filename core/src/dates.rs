@@ -75,13 +75,17 @@ pub fn parse_day(tm: &str) -> Option<(u32, u32, u32)> {
 }
 
 /// 일일상황보고 기준 — 기준 일시 앞의 가장 가까운 06:00('YYYYMMDDHHMM'). 서식 머리는 07시 보고지만
-/// 기온 · 강수량 · 다우지점은 06시 자료(서식 작성법 메모 · 사용자 2026-12-12). 06시 전이면 전날 06:00
+/// 기온 · 강수량 · 다우지점은 06시 자료(서식 작성법 메모 · 사용자 2026-12-12). 04시 전이면 전날 06:00 —
+/// 새벽(04시~)에는 그날 보고서를 쓰는 중이다(아직 06시 자료가 없어도, 사용자 2026-12-15)
+/// 일일상황보고가 그날 것이 되는 시각(시)
+pub const DAY_FROM: u32 = 4;
+
 pub fn daily_tm(tm12: &str) -> String {
     let Ok(t) = chrono::NaiveDateTime::parse_from_str(tm12.get(..12).unwrap_or(""), "%Y%m%d%H%M")
     else {
         return tm12.to_string();
     };
-    let d = if t.time() >= chrono::NaiveTime::from_hms_opt(6, 0, 0).expect("06:00") {
+    let d = if t.time() >= chrono::NaiveTime::from_hms_opt(DAY_FROM, 0, 0).expect("04:00") {
         t.date()
     } else {
         t.date().pred_opt().unwrap_or(t.date())
@@ -95,7 +99,16 @@ mod daily_tm_tests {
     fn 일일상황보고는_06시_기준() {
         assert_eq!(super::daily_tm("202612130642"), "202612130600");
         assert_eq!(super::daily_tm("202612130705"), "202612130600");
-        assert_eq!(super::daily_tm("202612130559"), "202612120600");
+        assert_eq!(
+            super::daily_tm("202612130559"),
+            "202612130600",
+            "새벽 5시 — 그날 보고서"
+        );
+        assert_eq!(
+            super::daily_tm("202612130359"),
+            "202612120600",
+            "04시 전 — 전날"
+        );
         assert_eq!(super::daily_tm("202612132310"), "202612130600");
         assert_eq!(super::daily_tm("엉터리"), "엉터리");
     }
