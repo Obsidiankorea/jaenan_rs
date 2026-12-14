@@ -65,6 +65,17 @@ fn check_except(
     rust_only_tables: &[&str],
     make: impl FnOnce(&mut Ctx, &climate::Env, &std::path::Path) -> Result<(), String>,
 ) {
+    run(name, rust_only, rust_only_tables, true, make);
+}
+
+/// 만들어 견준다 — exact_pics 가 false 면 그림 크기는 견주지 않고(부르는 쪽이 따로 본다). 만든 문서의 snapshot 을 돌려준다
+fn run(
+    name: &str,
+    rust_only: &[&str],
+    rust_only_tables: &[&str],
+    exact_pics: bool,
+    make: impl FnOnce(&mut Ctx, &climate::Env, &std::path::Path) -> Result<(), String>,
+) -> Value {
     let rec = load(name);
     let mut f = Replay {
         http: rec["http"]
@@ -143,7 +154,7 @@ fn check_except(
             );
         }
     }
-    if got["pictures"] != want["pictures"] {
+    if exact_pics && got["pictures"] != want["pictures"] {
         bad += 1;
         println!(
             "  ✗ 그림: 파이썬 {} · Rust {}",
@@ -157,6 +168,7 @@ fn check_except(
         want["pictures"].as_array().unwrap().len()
     );
     assert_eq!(bad, 0, "{name}: 파이썬 서버판과 다른 곳이 있다(위 ✗)");
+    got
 }
 
 #[test]
@@ -190,11 +202,31 @@ fn winter() {
     });
 }
 
+/// 분포도 그림 — 파이썬 판은 해설 그림 한 장(강수지역 + 기온)을 칸 폭 × 60mm 로 가운데 잘라 넣어 기온 표가 잘렸다(golden 168.8×60).
+/// Rust 판은 기온 분포도 마디(845×243 픽셀)만 잘라 칸 안에 비율대로 넣는다 — 그림 크기만 따로 본다
 #[test]
 fn winter5() {
-    check("winter5_202611261700", |ctx, env, out| {
+    let got = run("winter5_202611261700", &[], &[], false, |ctx, env, out| {
         climate::winter5(ctx, env, &climate::TitleArgs::default(), out)
     });
+    let pics = got["pictures"].as_array().unwrap();
+    let want: Value = serde_json::from_slice(
+        &std::fs::read(root().join("golden/jobs/winter5_202611261700.json")).unwrap(),
+    )
+    .unwrap();
+    let want = want["pictures"].as_array().unwrap();
+    assert_eq!(pics.len(), want.len(), "{pics:?}");
+    assert_eq!(pics[..2], want[..2], "로고 · 머리 그림은 그대로");
+    let (w, h) = (pics[2][0].as_f64().unwrap(), pics[2][1].as_f64().unwrap());
+    let cell_w = want[2][0].as_f64().unwrap(); // 칸 안쪽 폭(파이썬 판은 칸 폭 꽉)
+    assert!(w <= cell_w + 0.1 && h < 60.0, "칸 밖으로 나감: {w}×{h}");
+    assert!(h > 35.0, "너무 작다: {w}×{h}");
+    let ratio = 845.0 / 243.0;
+    assert!(
+        ((w / h) / ratio - 1.0).abs() < 0.02,
+        "기온 분포도 마디 비율이 아니다: {w}×{h} (가로/세로 {:.3}, 바람 {ratio:.3})",
+        w / h
+    );
 }
 
 #[test]
