@@ -95,12 +95,13 @@ pub fn worker_from_args() -> Option<i32> {
             return Some(2);
         }
     };
-    let write_pids = |f: &Path| {
+    // 일꾼이 띄운 Hwp.exe PID 를 적어 둔다 — 시간이 넘으면 앱이 이것으로 한글을 끈다
+    fn write_pids(f: &Path) -> impl FnOnce(&[u32]) + '_ {
         move |p: &[u32]| {
             let s: Vec<String> = p.iter().map(u32::to_string).collect();
             let _ = std::fs::write(f, s.join(" "));
         }
-    };
+    }
     let (steps, ok) = match &job {
         Job::Relayout { src, dst, pid_file } => {
             let st = probe::relayout(src, dst, write_pids(pid_file));
