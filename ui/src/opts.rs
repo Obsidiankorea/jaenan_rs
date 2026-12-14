@@ -82,7 +82,8 @@ pub const KEYS_DAILY: &[&str] = &[
     "alert_end_below", // 덧말을 아래에
     "wx_mode",         // 기상상황 원문(raw) · 다듬은 글(ai)
     "wx_now",          // 그날 다듬은 [기상현황]
-    "wx_fc",           // 그날 다듬은 [기상전망]
+    "wx_d1",           // 그날 다듬은 오늘 칸
+    "wx_d2",           // 그날 다듬은 내일 칸
     "wx_day",          // 그 글의 보고일(YYYYMMDD)
     "wx_prompt",       // ✨ 다듬기 프롬프트(⚙)
 ];
