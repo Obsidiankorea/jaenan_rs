@@ -6,7 +6,7 @@ PANELS.opt_kakao = {
     const d = await call("읽기"), v = d.v;
     let h = OPT.card("강수량", "",
       OPT.sw("do_precip", v.do_precip !== false, "시군별 누적강수량 넣기")
-      + OPT.line(OPT.txt("기간 시작"), OPT.inp("precip_start", v.precip_start || OPT.daysStart(2), { w: 150, ph: "YYYY-MM-DD HH", label: "기간 시작" }), OPT.txt(`~ ${OPT.ymdh(OPT.base())}시(기준 일시)`))
+      + OPT.line(OPT.txt("기간 시작"), OPT.dt("precip_start", v.precip_start || OPT.daysStart(2), { hh: true, label: "기간 시작" }), OPT.txt(`~ ${OPT.ymdh(OPT.base())}시(기준 일시)`))
       + OPT.hint("비우면 전일 00시부터. 끝은 왼쪽 위 기준 일시입니다."));
     if (BJ) h += OPT.card("강수량 기준", "", OPT.radio("precip_src", v.precip_src || "aws", [
       ["aws", "AWS 기준 강수량", "기상청 대표지점"], ["avg", "평균강수량", "스마트 통합 방재시스템"],

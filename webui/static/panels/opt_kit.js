@@ -18,6 +18,13 @@ window.OPT = {
   radio: (k, cur, items) => items.map(([v, t, d]) => `<label class="row2 rad"><input type="radio" name="opt-${k}" data-k="${k}" value="${esc(v)}" ${String(cur) === String(v) ? "checked" : ""}><span class="lab"><b>${esc(t)}</b>${d ? `<small>${esc(d)}</small>` : ""}</span></label>`).join(""),
   inp: (k, val, { type = "text", w = 90, min, max, ph = "", list = "", label = "" } = {}) =>
     `<input class="in2" data-k="${k}" type="${type}" value="${esc(val ?? "")}" style="width:${w}px"${min != null ? ` min="${min}"` : ""}${max != null ? ` max="${max}"` : ""} placeholder="${esc(ph)}"${list ? ` list="${list}"` : ""} aria-label="${esc(label || k)}">`,
+  /* 날짜 · 시각 — 상황판단회의와 같은 달력 칸(datetime-local: 날짜만 눌러 고치거나 달력에서 고른다, 사용자 2026-12-14).
+     저장 꼴은 예전 글 그대로 'YYYY-MM-DD HH:MM'(hh 면 'YYYY-MM-DD HH'). def = 비웠을 때 뜻(흐린 글씨 대신 그 값을 보여 주고, 손대지 않으면 빈 값으로 저장) */
+  dtL: s => { const m = String(s || "").trim().match(/^(\d{4})[-.]\s*(\d{1,2})[-.]\s*(\d{1,2})[ T]?(\d{1,2})?:?(\d{2})?/); if (!m) return ""; const p = x => String(+x || 0).padStart(2, "0"); return `${m[1]}-${p(m[2])}-${p(m[3])}T${p(m[4])}:${p(m[5])}`; },
+  dt: (k, val, { def = "", hh = false, w = 210, label = "" } = {}) => {
+    const v = OPT.dtL(val), dv = OPT.dtL(def);
+    return `<input class="in2 odt" data-k="${k}" type="datetime-local" data-dt="${hh ? "hh" : "mm"}" data-def="${esc(dv)}"${v ? ' data-touched="1"' : ""} value="${esc(v || dv)}" style="width:${w}px" aria-label="${esc(label || k)}">`;
+  },
   sel: (k, cur, items, w = 160, label = "") => `<select class="in2" data-k="${k}" style="width:${w}px" aria-label="${esc(label || k)}">${items.map(([v, t]) => `<option value="${esc(v)}" ${String(cur) === String(v) ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`,
   tags: (k, cur, items) => `<div class="tg" data-k="${k}" data-multi="1">${items.map(([v, t]) => { const on = cur.includes(v); return `<span data-v="${esc(v)}" class="${on ? "on" : ""}" role="checkbox" aria-checked="${on}" tabindex="0">${esc(t)}</span>`; }).join("")}</div>`,
   line: (...parts) => `<div class="row2 oline">${parts.join("")}</div>`,
@@ -29,12 +36,13 @@ window.OPT = {
       if (e.classList.contains("sw2")) o[k] = e.getAttribute("aria-checked") === "true";
       else if (e.type === "radio") { if (e.checked) o[k] = e.value; }
       else if (e.dataset.multi) o[k] = [...e.querySelectorAll("span.on")].map(x => x.dataset.v);
+      else if (e.dataset.dt) o[k] = !e.value || (!e.dataset.touched && e.value === e.dataset.def) ? "" : e.value.replace("T", " ").slice(0, e.dataset.dt === "hh" ? 13 : 16);
       else o[k] = e.value;
     });
     return o;
   },
   val: (el, k) => OPT.read(el)[k],
-  set(el, k, v) { const e = el.querySelector(`[data-k="${k}"]:not([type=radio])`); if (e) { e.value = v; e.dispatchEvent(new Event("input", { bubbles: true })); } },
+  set(el, k, v) { const e = el.querySelector(`[data-k="${k}"]:not([type=radio])`); if (e) { if (e.dataset.dt) { e.value = OPT.dtL(v); e.dataset.touched = "1"; } else e.value = v; e.dispatchEvent(new Event("input", { bubbles: true })); } },
   /* 켜기 단추 · 여러 고르기 — 누르기 · 키보드(Enter · 빈칸) */
   wire(el, onChange) {
     const flip = t => {
@@ -71,3 +79,6 @@ window.OPT = {
     const on = b.closest(".card2").classList.toggle("showi"); b.setAttribute("aria-expanded", String(on));
   });
 })();
+
+/* 달력 칸을 손대면 그 값을 저장(손대지 않은 기본값은 빈 값 — '비우면 …' 뜻을 지킨다) */
+document.addEventListener("input", e => { if (e.target?.dataset?.dt) e.target.dataset.touched = "1"; }, true);

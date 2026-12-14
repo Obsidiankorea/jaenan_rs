@@ -7,10 +7,10 @@ PANELS.opt_nature = {
     const 날 = n => { const t = new Date(기준); t.setDate(t.getDate() - n); return `${OPT.ymdh(t).slice(0, 10)} 00:00`; };
     const 끝글 = OPT.ymdh(기준, true).slice(5);
     let h = OPT.card("기간", "",
-      OPT.line(OPT.txt("시작"), OPT.inp("nature_start", v.nature_start, { w: 150, ph: 날(1), label: "기간 시작" }),   // 비우면 어제 00시 — 저장되는 칸이라 날짜를 박아 넣지 않고 흐린 글씨로 보인다
+      OPT.line(OPT.txt("시작"), OPT.dt("nature_start", v.nature_start, { def: 날(1), label: "기간 시작" }),   // 비우면 어제 00시 — 저장되는 칸이라 날짜를 박아 넣지 않고 흐린 글씨로 보인다
         ...[["오늘 00시", 0], ["어제 00시", 1], ["그제 00시", 2]].map(([t, n]) => `<button type="button" class="btn" data-start="${esc(날(n))}">${t}</button>`))
-      + OPT.line(OPT.txt("끝"), OPT.inp("nature_end", v.nature_end, { w: 150, ph: OPT.ymdh(기준, true), label: "기간 끝" }), OPT.txt(`비우면 어제 00시 ~ 기준일시(${끝글})`))
-      + OPT.hint("예) 2026-10-18 00:00 — 시작이 00시면 강우 표가 'N일', 아니면 '최근 N시간'으로 나옵니다. 시작은 저장되어 1보·2보·최종을 같은 기간으로 이어 만들 수 있습니다."));
+      + OPT.line(OPT.txt("끝"), OPT.dt("nature_end", v.nature_end, { def: OPT.ymdh(기준, true), label: "기간 끝" }), OPT.txt(`비우면 어제 00시 ~ 기준일시(${끝글})`))
+      + OPT.hint("날짜 칸을 눌러 숫자만 고치거나 달력에서 고릅니다. 시작이 00시면 강우 표가 'N일', 아니면 '최근 N시간'으로 나옵니다. 시작은 저장되어 1보·2보·최종을 같은 기간으로 이어 만들 수 있습니다."));
     h += OPT.card("제목", "",
       OPT.line(OPT.inp("nature_kind", v.nature_kind ?? "호우", { w: 80, label: "재난 이름" }), OPT.txt("대처상황보고"),
         OPT.inp("nature_tail", v.nature_tail ?? "", { w: 90, list: "o-tails", label: "제목 꼬리" }))

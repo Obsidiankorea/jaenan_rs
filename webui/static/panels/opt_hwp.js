@@ -17,7 +17,7 @@
         const 기본시작 = OPT.daysStart(2);
         h += OPT.card("강수량", "[1강]~[18강]",
           OPT.sw("do_precip", v.do_precip !== false, "강수량 입력")
-          + OPT.line(OPT.txt("기간 시작"), OPT.inp("precip_start", v.precip_start || 기본시작, { w: 150, ph: "YYYY-MM-DD HH", label: "기간 시작" }), OPT.txt(`~ ${OPT.ymdh(OPT.base6())}시(06시 기준)`))
+          + OPT.line(OPT.txt("기간 시작"), OPT.dt("precip_start", v.precip_start || 기본시작, { hh: true, label: "기간 시작" }), OPT.txt(`~ ${OPT.ymdh(OPT.base6())}시(06시 기준)`))
           + OPT.line(OPT.txt("빠른 설정"), OPT.sel("precip_days", String(v.precip_days ?? 2), [["1", "하루(오늘 00시~)"], ["2", "이틀(전일 00시~)"], ["3", "3일(그제 00시~)"], ["0", "직접 입력"]], 170, "강수 기간 빠른 설정"))
           + OPT.hint("비우면 전일 00시부터. 끝은 기준 일시 앞의 06시(일일상황보고는 06시 자료)입니다. 빠른 설정을 고르면 열 때마다 그 날수로 다시 계산합니다.")
           + OPT.line(OPT.txt("자료"), `<div class="rads">${OPT.radio("daily_rain_src", v.daily_rain_src || (v.rain_report_basis === false ? "kma" : "bangjae"), [
