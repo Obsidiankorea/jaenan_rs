@@ -562,14 +562,19 @@ async function makePicked() {
 }
 
 /* 일일상황보고 원자료 고르기 — 1쪽 경남소방 사건 · 사고 · 2쪽 행안부 일일상황 항목을 한 창에서(왼쪽 고르기 · 오른쪽 미리보기, PC 앱 2026-12 사용자).
-   그날 파일은 지난번 폴더 · 받은자료 · 내려받기 · 바탕화면 · 문서에서 찾고, 없으면 누리집(경남소방 게시판 · 행안부 안전관리일일상황)에서 받는다
+   그날 파일은 지난번 폴더 · 받은자료 · 내려받기 · 바탕화면 · 문서에서 찾고, 없으면 홈페이지(경남소방 게시판 · 행안부 안전관리일일상황)에서 받는다
    — 두 곳 다 그날 06시 조금 넘어 올라온다. 행망 PC 는 보고서 서버가 대신 받는다.
    고른 것은 옵션(p1_fire · p1_pick · p2_mois · p2_pick_b · p2_pick_a)에 저장 — 그날 이미 골랐으면 [만들기]는 다시 묻지 않는다(옵션 › 2쪽 [고르기 · 미리보기]로 다시).
    고르지 않고 만들면(예약 작업 등) 보고서 만드는 쪽이 그날 파일을 찾거나 받아 처음 고르기로 넣는다(app/src/local.rs). 취소하면 false */
 document.head.insertAdjacentHTML("beforeend", `<style>.p2i{display:flex;gap:10px;align-items:flex-start;padding:7px 10px;border:1px solid var(--line2);border-radius:9px;cursor:pointer;background:var(--panel2)}
 .p2i:has(input:checked){border-color:var(--acc)}.p2i input{margin-top:3px;width:16px;height:16px;flex:none}.p2i small{display:block;color:var(--ink3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:520px}
 .ddlg.drop{outline:2px dashed var(--acc);outline-offset:-6px}.ddlg h4{margin:10px 0 4px;font-size:14px}.ddlg .dp img{display:block;width:100%;background:#fff;margin:0 0 10px;box-shadow:0 2px 10px #0004}
-.ddlg .dp{overflow:auto;background:var(--panel2);border:1px solid var(--line2);border-radius:10px;padding:10px;position:relative;min-height:0}.ddlg .dpst{position:sticky;top:0;z-index:2;font-size:12px;padding:4px 8px;border-radius:8px;background:var(--panel);display:inline-block;margin-bottom:6px}</style>`);
+.ddlg .dp{overflow:auto;background:var(--panel2);border:1px solid var(--line2);border-radius:10px;padding:10px;position:relative;min-height:0}.ddlg .dpst{position:sticky;top:0;z-index:2;font-size:12px;padding:4px 8px;border-radius:8px;background:var(--panel);display:inline-block;margin-bottom:6px}
+.ddlg section{padding:2px 0 10px;border-bottom:1px solid var(--line2)}.ddlg section:last-child{border-bottom:0}.ddlg .crop-h small{font-size:12px}
+.ddlg .dwxo>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;margin-top:10px;padding:8px 12px;border:1px solid var(--line2);border-radius:9px;background:var(--panel2);font-size:13px;font-weight:600;color:var(--ink)}
+.ddlg .dwxo>summary::-webkit-details-marker{display:none}.ddlg .dwxo>summary::before{content:"▸";color:var(--acc);transition:transform .15s}.ddlg .dwxo[open]>summary::before{transform:rotate(90deg)}
+.ddlg .dwxo>summary:hover{border-color:var(--acc)}.ddlg .dwxo>summary small{font-weight:400;color:var(--ink3)}.ddlg .dwxo[open]>summary{border-color:var(--acc)}
+.ddlg .dwxbox{margin-top:8px}.ddlg .dwxbox .card2>h3>small{display:none}</style>`);
 /* 웹(서버판) — 원자료 파일 올리기(조각 base64 · server/src/dailyweb.rs 원자료올리기) → {path, name} */
 async function upDaily(k, ymd, file) {
   const b = new Uint8Array(await file.arrayBuffer()), CH = 1_500_000, n = Math.max(1, Math.ceil(b.length / CH));
@@ -689,20 +694,20 @@ async function dailyDlg(force, peek) {
   const LIVEP = !!window.__TAURI__ && !!window.PANELS?.opt_daily;   // PC — 오른쪽을 실시간(기상 자료까지)으로, 서랍을 거치지 않는다(사용자 2026-12-13 "한 번에")
   return new Promise(done => {
     const ov = document.createElement("div"); ov.className = "crop-ov";
-    const sec = (k, 제목, 설명) => `<section data-src="${k}"><h4>${esc(제목)}</h4><div class="hint" style="font-size:12px">${설명}</div>
-      <div class="row"><button class="btn sm" data-q="pick" data-s="${k}">${window.__TAURI__ ? "파일 고르기" : "파일 올리기"}</button><button class="btn sm" data-q="get" data-s="${k}" title="누리집 게시판에서 그날 파일을 받습니다">누리집에서 받기</button>${k === "fire" ? `<button class="btn sm" data-q="ai" title="보고서 서버의 AI 가 4~5개를 고르고 내용 칸 글을 다듬습니다(10초쯤)">🤖 AI로 고르기</button>` : ""}<span class="dnm hint" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span></div>
+    const sec = (k, 제목, 설명, 자세히) => `<section data-src="${k}"><h4 title="${esc(자세히 || "")}">${esc(제목)}</h4><div class="hint" style="font-size:12px">${설명}</div>
+      <div class="row"><button class="btn sm" data-q="pick" data-s="${k}">${window.__TAURI__ ? "파일 고르기" : "파일 올리기"}</button><button class="btn sm" data-q="get" data-s="${k}" title="홈페이지 게시판에서 그날 파일을 받습니다">홈페이지에서 받기</button>${k === "fire" ? `<button class="btn sm" data-q="ai" title="보고서 서버의 AI 가 4~5개를 고르고 내용 칸 글을 다듬습니다(10초쯤)">🤖 AI로 고르기</button>` : ""}<span class="dnm hint" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span></div>
       <div class="dsum hint" style="font-size:13px"></div><div class="dls" style="display:grid;gap:5px;align-content:start"></div></section>`;
     ov.innerHTML = `<div class="crop-box ddlg" role="dialog" aria-label="일일상황보고 소방 · 행안부 고르기" style="width:min(1360px,97vw);height:min(920px,94vh);display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:8px">
-      <div class="crop-h"><b>일일상황보고 — 소방 · 행안부 일일상황에서 넣을 것 (${esc(날)})</b>
-      <small>왼쪽에서 체크하면 오른쪽에 보고서 모양으로 바로 보입니다${LIVEP ? "(기상 칸도 지금 자료로)" : "(날씨 칸은 견본 그대로)"}. 그날 파일이 없으면 누리집에서 받습니다 — 두 곳 다 06시 조금 넘어 올라옵니다. 파일을 이 창에 끌어다 놓아도 됩니다.</small></div>
+      <div class="crop-h" title="왼쪽에서 체크하면 오른쪽에 보고서 모양으로 바로 보입니다${LIVEP ? "(기상 칸도 지금 자료로)" : "(날씨 칸은 견본 그대로)"}. 그날 파일이 없으면 홈페이지에서 받습니다 — 두 곳 다 06시 조금 넘어 올라옵니다."><b>일일상황보고 (${esc(날)}) — 넣을 것 고르기</b>
+      <small>체크하면 오른쪽에 바로 보입니다 · 파일을 이 창에 끌어다 놓아도 됩니다</small></div>
       <div style="display:grid;grid-template-columns:minmax(380px,1fr) minmax(380px,1fr);gap:12px;min-height:0">
         <div style="overflow:auto;min-height:0;padding-right:4px">
           ${LIVEP ? `<section data-src="wx"><div class="row"><h4 style="margin:0">기상 자료</h4><small class="dwxst hint" style="flex:1"></small><button class="btn sm" data-q="wxnew" title="스방 강우/강풍(평균강수량 · 다우지점)과 06시 관측 기온 · 특보를 새로 받아 넣습니다. 스방 06시 자료는 06:20쯤 나옵니다. 스방이 꺼져 있으면 기상청 AWS 로 넣습니다. 예보는 서버가 05:20 에 받아 둔 것을 그대로 씁니다">↻ 스방 · 06시 관측 다시 받기</button></div>
             <div class="dbasis"></div>
             <div class="row" style="gap:8px;font-size:13px;margin-top:4px"><span style="width:118px;flex:none" class="hint" title="1쪽 [현재기온 및 평균 강수량] 표의 강수량 줄 — 「없음」이면 줄을 빼고 제목에서 '및 평균 강수량'도 뺍니다. 둘째 줄은 기상청 AWS 대표지점 값입니다">강수량 표 줄</span><select class="dr1">${RAIN_OPT(v.rain1 ?? "1", true)}</select><span class="hint">둘째 줄</span><select class="dr2">${RAIN_OPT(v.rain2 ?? "0", false)}</select></div>
-            <details class="dwxo"><summary class="hint">기상 옵션 — 날씨 칸 · 강수량 · 다우지점 · 특보 · 2쪽</summary><div class="dwxbox"></div></details></section>` : ""}
-          ${sec("fire", "1쪽 — 재난안전 상황관리 현황 (경남소방)", `「소방활동 일일상황보고(06시 기준)」 — 상황처리 건수(*창원 더함)는 그대로, 사건 · 사고는 4~5개 체크 <label style="margin-left:6px"><input type="checkbox" class="dskip"${S2.fire.skip ? " checked" : ""}> 1쪽은 견본 그대로(소방 없이)</label>`)}
-          ${p2on ? sec("mois", "2쪽 — 재난안전 예방활동 등 (행안부)", "「국민 안전관리 일일상황(06시)」 — 체크한 대처상황 묶음마다 번호가 붙고, 사고는 「국내 주요 사고」 아래로") : `<div class="hint" style="margin-top:10px">2쪽은 옵션에서 꺼 두었습니다.</div>`}
+            <details class="dwxo"><summary>⚙ 기상 옵션 <small>날씨 칸 · 강수량 · 다우지점 · 특보 · 2쪽</small></summary><div class="dwxbox"></div></details></section>` : ""}
+          ${sec("fire", "1쪽 — 상황관리 현황 (경남소방)", `사건 · 사고 4~5개 체크 <label style="margin-left:6px"><input type="checkbox" class="dskip"${S2.fire.skip ? " checked" : ""}> 1쪽은 견본 그대로</label>`, "「소방활동 일일상황보고(06시 기준)」 — 상황처리 건수(*창원 더함)는 그대로 들어갑니다")}
+          ${p2on ? sec("mois", "2쪽 — 예방활동 등 (행안부)", "대처상황 묶음 · 주요 사고 체크", "「국민 안전관리 일일상황(06시)」 — 체크한 대처상황 묶음마다 번호가 붙고, 사고는 「국내 주요 사고」 아래로") : `<div class="hint" style="margin-top:10px">2쪽은 옵션에서 꺼 두었습니다.</div>`}
         </div>
         <div class="dp"><span class="dpst">미리보기 준비 중…</span><div class="dpp"></div></div>
       </div>
@@ -759,7 +764,7 @@ async function dailyDlg(force, peek) {
           else {
             if (LIVEP) { gotWx = true; showBasis(r); }
             draw(r);
-            pst.textContent = `미리보기 — ${urls.length}쪽${LIVEP ? ` · ${r.ms ?? "?"}ms` : ""} (조판은 한글에서 다듬기)`;
+            pst.textContent = `미리보기 — ${urls.length}쪽${LIVEP && r.ms != null ? ` · ${(r.ms / 1000).toFixed(1)}초` : ""}`;
           }
         }
         if (again) { again = false; preview(); }
@@ -829,13 +834,13 @@ async function dailyDlg(force, peek) {
       const nm = e.querySelector(".dnm"), sum = e.querySelector(".dsum"), ls = e.querySelector(".dls");
       s.path = p; s.keep = keep; s.m = null; ls.innerHTML = ""; sum.textContent = "";
       const 이름 = k === "fire" ? "소방" : "행안부";
-      if (!p && !s.tried) {                        // 이 PC 에 없으면 누리집에서 한 번 받아 본다
-        s.tried = true; nm.textContent = `${날} ${이름} 파일을 이 PC 에서 찾지 못해 누리집에서 받는 중…`;
-        try { p = await P(k === "fire" ? "소방받기" : "행안부받기", ymd) || ""; } catch (er) { nm.innerHTML = `<b style="color:var(--warn)">⚠ ${esc(er?.message || er)}</b> — [누리집에서 받기]로 다시, 또는 [파일 고르기]`; preview(); return; }
+      if (!p && !s.tried) {                        // 이 PC 에 없으면 홈페이지에서 한 번 받아 본다
+        s.tried = true; nm.textContent = `${날} ${이름} 파일을 이 PC 에서 찾지 못해 홈페이지에서 받는 중…`;
+        try { p = await P(k === "fire" ? "소방받기" : "행안부받기", ymd) || ""; } catch (er) { nm.innerHTML = `<b style="color:var(--warn)">⚠ ${esc(er?.message || er)}</b> — [홈페이지에서 받기]로 다시, 또는 [파일 고르기]`; preview(); return; }
         if (s.path !== "" && s.path !== p) return;
         s.path = p;
       }
-      if (!p) { nm.textContent = `${날} ${이름} 파일이 없습니다 — [누리집에서 받기] 또는 [파일 고르기]`; preview(); return; }
+      if (!p) { nm.textContent = `${날} ${이름} 파일이 없습니다 — [홈페이지에서 받기] 또는 [파일 고르기]`; preview(); return; }
       nm.textContent = "읽는 중…";
       let m; try { m = await P(k === "fire" ? "소방" : "행안부", p); } catch (er) { nm.textContent = "⚠ 읽지 못함 — " + (er?.message || er); preview(); return; }
       if (s.path !== p) return;

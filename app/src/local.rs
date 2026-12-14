@@ -138,7 +138,7 @@ pub(crate) fn page2(
         etc: s("p2_etc", ""),
         ..Default::default()
     };
-    // 그날 고른 파일이 아니면(고르지 않았거나 어제 것) — 이 PC 에서 찾고 없으면 누리집에서 받아 항목을 다 넣는다
+    // 그날 고른 파일이 아니면(고르지 않았거나 어제 것) — 이 PC 에서 찾고 없으면 홈페이지에서 받아 항목을 다 넣는다
     let saved = s("p2_mois", "");
     let (path, keep) = match day {
         Some(d) if auto && !for_day(Src::Mois, &saved, d) && !picked_for(p, d) => (
@@ -236,7 +236,7 @@ pub(crate) fn page1(
     {
         return None;
     }
-    // 그날 고른 파일이 아니면 — 이 PC 에서 찾고 없으면 누리집에서 받아 처음 고르기(화재부터 5개)로
+    // 그날 고른 파일이 아니면 — 이 PC 에서 찾고 없으면 홈페이지에서 받아 처음 고르기(화재부터 5개)로
     let (path, keep) = match day {
         Some(d) if auto && !for_day(Src::Fire, &saved, d) && !picked_for(p, d) => (
             crate::dailysrc::find_or_get(Src::Fire, Some(&saved), d, log)?

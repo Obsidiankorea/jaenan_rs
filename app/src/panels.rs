@@ -129,7 +129,7 @@ pub async fn call(app: &tauri::AppHandle, ns: &str, f: &str, a: &[Value]) -> Res
             .map_err(|e| e.to_string())?
         }
         // 일일상황보고 원자료 찾기 · 받기 — 이 PC(지난번 폴더 · 받은자료 · 내려받기 · 바탕화면 · 문서)에서 그날 파일, 없으면 ""
-        // 받기는 누리집 직접 → 안 되면 보고서 서버(dailysrc)
+        // 받기는 홈페이지 직접 → 안 되면 보고서 서버(dailysrc)
         ("opt_daily", f @ ("소방찾기" | "소방받기")) => {
             let day = chrono::NaiveDate::parse_from_str(&s(&arg(0)), "%Y%m%d")
                 .map_err(|_| "날짜는 yyyymmdd".to_string())?;
