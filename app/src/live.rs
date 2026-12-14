@@ -259,6 +259,10 @@ fn wx_table(g: &crate::local::Gathered, p: &serde_json::Map<String, Value>) -> V
                 "days": d,
                 "label": jaenan_core::rain::row_label(d).replace("(mm)", ""),
                 "start": jaenan_core::rain::days_start(&g.tm12, d),
+                // 끝 — 기준(06시)이 아직이면 받을 수 있는 마지막 정시
+                "end": jaenan_core::rain::days_start(&g.tm12, d)
+                    .and_then(|s| jaenan_core::rain::period(&g.tm12, Some(&s)))
+                    .map(|p| jaenan_core::rain::clamp_now(p, crate::sample::now()).1.format("%H").to_string()),
                 "vals": (0..sg.len()).map(|i| num(&key(i))).collect::<Vec<_>>(),
             })
         })

@@ -858,3 +858,4 @@ html.web .wc, html.web #folder, html.web #logdir, html.web #wiki-nav, html.web #
 .dv3 .dl .dcard[data-hl]:hover,.dv3 .dl .dcard[data-hl]:focus-within{box-shadow:0 0 0 1px var(--line) inset,0 0 0 2px color-mix(in srgb,var(--acc) 40%,transparent)}
 /* 상태 배지 없앰 — 문서를 가렸다(사용자 2026-12-15). 걸린 시간 · 받는 중은 그 자리 막(.dz)으로만 */
 .dv3 .dpst{display:none !important}
+.dv3 .rend{font-style:normal;font-size:10.5px;font-weight:600;color:var(--warn);margin-left:3px}

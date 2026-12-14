@@ -832,7 +832,7 @@ async function dailyDlg(force, peek) {
       const gap = '<td class="gap" title="전 시군 펼치기">…</td>';
       let h = blocks.map(ix => `<table class="dwtb${wxAll ? " open" : ""}"><tr><th></th>${ix.map(i => i < 0 ? gap.replace(/td/g, "th") : `<th>${esc(w.regions[i])}</th>`).join("")}</tr>
         <tr><th class="lab">기온(℃)</th>${ix.map(i => i < 0 ? gap : `<td>${fmt(w.temp[i])}</td>`).join("")}</tr>
-        ${w.rows.map((r, ri) => `<tr class="rain"><th class="lab"><span class="per" data-ri="${ri}" title="${esc(r.start ? `${r.start.slice(4, 6)}.${r.start.slice(6, 8)}. 00시부터` : "")} — 눌러 기간 바꾸기">${esc(r.label)}<i>▾</i></span><span class="rm" data-ri="${ri}" title="이 줄 빼기">−</span></th>${ix.map(i => i < 0 ? gap : `<td>${fmt(r.vals[i])}</td>`).join("")}</tr>`).join("")}</table>`).join("");
+        ${w.rows.map((r, ri) => `<tr class="rain"><th class="lab"><span class="per" data-ri="${ri}" title="${esc(r.start ? `${r.start.slice(4, 6)}.${r.start.slice(6, 8)}. 00시부터` : "")} — 눌러 기간 바꾸기">${esc(r.label)}<i>▾</i>${r.end && r.end !== HH ? `<em class="rend" title="${HH}시 자료가 아직 없어 ${r.end}시까지 넣었습니다 — ${HH}시가 지나면 [${HH}시 갱신]">~${r.end}시</em>` : ""}</span><span class="rm" data-ri="${ri}" title="이 줄 빼기">−</span></th>${ix.map(i => i < 0 ? gap : `<td>${fmt(r.vals[i])}</td>`).join("")}</tr>`).join("")}</table>`).join("");
       if (wxAll && fit < n) h += `<div class="fold" data-q="fold">접기 ⌃</div>`;
       if (R.length < 2) h += `<div class="addr" data-q="addr"><i>+</i>강수량 줄 더하기</div>`;
       const d = (w.daw || []).map(x => `${esc(String(x.sigun || "").replace(/[시군]$/, ""))}${esc(x.name || "")} <b>${fmt(x.mm)}</b>`).join(" · ");

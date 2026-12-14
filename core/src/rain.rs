@@ -31,6 +31,24 @@ pub fn period(tm: &str, start: Option<&str>) -> Option<(NaiveDateTime, NaiveDate
     Some((st, en))
 }
 
+/// 기준 일시가 아직 안 왔으면 끝을 받을 수 있는 마지막 정시로(정시 자료는 10분쯤 뒤에 나온다) — 06시 전에 연 일일상황보고(사용자 2026-12-15)
+pub fn clamp_now(
+    p: (NaiveDateTime, NaiveDateTime),
+    now: NaiveDateTime,
+) -> (NaiveDateTime, NaiveDateTime) {
+    let (st, en) = p;
+    let ready = now - Duration::minutes(10);
+    let last = ready
+        .date()
+        .and_hms_opt(chrono::Timelike::hour(&ready), 0, 0)
+        .unwrap_or(ready);
+    if en > last && last > st {
+        (st, last)
+    } else {
+        (st, en)
+    }
+}
+
 /// 기간 누적을 만들 [(tm, 부호)]
 pub fn pieces(st: NaiveDateTime, en: NaiveDateTime) -> Vec<(String, f64)> {
     let (sd, ed) = (st.date(), en.date());
@@ -210,7 +228,9 @@ pub fn fill_more(ctx: &mut Ctx, v: &mut Values, rows: &[u32], given: &[Option<Gi
         if ctx.kind.skip("시간대별강수") {
             continue;
         }
-        let Some((st, en)) = days_start(&ctx.tm, days).and_then(|s| period(&ctx.tm, Some(&s)))
+        let Some((st, en)) = days_start(&ctx.tm, days)
+            .and_then(|s| period(&ctx.tm, Some(&s)))
+            .map(|p| clamp_now(p, ctx.now))
         else {
             continue;
         };
@@ -292,7 +312,7 @@ pub fn fill_with(ctx: &mut Ctx, v: &mut Values, start: Option<&str>, given: Opti
         }
         _ => {} // 빈 값(파이썬 `if 평균값:` 이 거짓) — 기상청
     }
-    let Some((st, en)) = period(&ctx.tm, start) else {
+    let Some((st, en)) = period(&ctx.tm, start).map(|p| clamp_now(p, ctx.now)) else {
         return;
     };
     v.insert("기준강수량".into(), basis_text(st, en));
@@ -463,5 +483,28 @@ mod tests {
         assert_eq!(m.len(), 1);
         assert_eq!(m[&906], 9.0);
         assert!(station_sums(&mut ctx, st, en, &[]).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod clamp_tests {
+    use chrono::NaiveDateTime;
+    fn t(s: &str) -> NaiveDateTime {
+        NaiveDateTime::parse_from_str(s, "%Y%m%d%H%M").unwrap()
+    }
+    #[test]
+    fn 기준_시각_전이면_마지막_정시까지() {
+        let p = (t("202612140000"), t("202612150600"));
+        assert_eq!(
+            super::clamp_now(p, t("202612150503")).1,
+            t("202612150400"),
+            "05:03 — 05시 자료는 아직"
+        );
+        assert_eq!(super::clamp_now(p, t("202612150515")).1, t("202612150500"));
+        assert_eq!(
+            super::clamp_now(p, t("202612150612")).1,
+            t("202612150600"),
+            "06시가 지나면 그대로"
+        );
     }
 }

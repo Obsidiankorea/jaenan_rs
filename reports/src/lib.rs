@@ -754,12 +754,15 @@ pub fn situation(
         }
     }
     let mut rubies: Vec<(char, String, String)> = vec![];
+    let mut alert_rows: Vec<Vec<Run>> = vec![]; // 일일상황보고 — 특보 한 건마다 표 한 줄(사용자 2026-12-15)
     if !full.alert_lines.is_empty() {
         let mut runs = vec![];
+        let mut starts: Vec<usize> = vec![];
         for (i, line) in full.alert_lines.iter().enumerate() {
             if i > 0 {
                 runs.push(run("\n"));
             }
+            starts.push(runs.len());
             let (line, rb) = alert_end_runs(line, o.alert_end, rubies.len());
             rubies.extend(rb);
             for r in &line {
@@ -782,7 +785,17 @@ pub fn situation(
                 });
             }
         }
-        rich.push(("특보".into(), runs));
+        if ctx.kind == Kind::Daily && starts.len() > 1 {
+            // 건마다 시작 자리로 나눈다(건 안의 줄바꿈은 그대로, 건 사이 '\n' 은 뺀다) — 첫 건은 특보 칸, 나머지는 표에 더한 줄로(아래)
+            let mut ends: Vec<usize> = starts.iter().skip(1).map(|i| i - 1).collect();
+            ends.push(runs.len());
+            for (st, en) in starts.iter().zip(ends) {
+                alert_rows.push(runs[*st..en].to_vec());
+            }
+            rich.push(("특보".into(), alert_rows.remove(0)));
+        } else {
+            rich.push(("특보".into(), runs));
+        }
     }
     for i in 0..4 {
         let lines = &full.notice.precip[i];
@@ -847,6 +860,23 @@ pub fn situation(
             Err(e) => made.skipped.push(format!("{cell}: {e}")),
         }
     }
+    // 특보 둘째 줄부터 — 표에 줄을 더해 꼭지와 함께(못 더하면 첫 줄 칸 끝에 줄바꿈으로 이어 붙인다)
+    let mut alert_locs: Vec<(jaenan_hwp::CellLoc, usize)> = vec![];
+    if !alert_rows.is_empty() {
+        match doc.field_add_rows("특보", alert_rows.len()) {
+            Ok(locs) if locs.len() == alert_rows.len() => {
+                for (loc, rs) in locs.into_iter().zip(&alert_rows) {
+                    let n = doc.rich_at(&loc, rs)?;
+                    alert_locs.push((loc, n));
+                }
+            }
+            other => {
+                if let Err(er) = other {
+                    made.skipped.push(format!("특보 줄 더하기: {er}"));
+                }
+            }
+        }
+    }
     if !rubies.is_empty() {
         let below = matches!(o.alert_end, AlertEnd::Ruby { below: true });
         let items: Vec<(char, String, String, bool)> = rubies
@@ -855,6 +885,9 @@ pub fn situation(
             .collect();
         if let Err(er) = doc.ruby_marks("특보", &items) {
             made.skipped.push(format!("특보 덧말: {er}"));
+        }
+        if let Err(er) = doc.ruby_marks_at(&alert_locs, &items) {
+            made.skipped.push(format!("특보 덧말(더한 줄): {er}"));
         }
         for (m, a, b) in &rubies {
             let _ = doc.replace_all(&m.to_string(), &format!("{a} {b}"));

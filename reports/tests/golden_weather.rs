@@ -444,3 +444,110 @@ fn daily_alert_end_ruby() {
         }
     }
 }
+
+/// 특보 두 건 — 특보 표가 두 줄이 되고 줄마다 꼭지(동그라미) · 덧말(사용자 2026-12-15)
+#[test]
+fn daily_alert_two_rows() {
+    use jaenan_core::alerts::Run as AR;
+    use jaenan_reports::AlertEnd;
+    let mut s = String::new();
+    flate2::read::GzDecoder::new(
+        std::fs::File::open(root().join("fixtures/kma_rec_20261117.json.gz")).unwrap(),
+    )
+    .read_to_string(&mut s)
+    .unwrap();
+    let rec: Value = serde_json::from_str(&s).unwrap();
+    let mut f = Replay(
+        rec["http"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| (k.clone(), v.as_array().unwrap().clone()))
+            .collect(),
+    );
+    let mut ctx = Ctx {
+        tm: rec["tm"].as_str().unwrap().into(),
+        now: chrono_now(rec["now"].as_str().unwrap()),
+        kind: Kind::Daily,
+        fetch: &mut f,
+    };
+    let mut fl = full(&mut ctx, &Opts::default());
+    let b = |t: &str| AR {
+        text: t.into(),
+        bold: true,
+        ..Default::default()
+    };
+    let line = |kind: &str, n: &str, area: &str, end: &str| {
+        vec![
+            b(&format!("<{kind}")),
+            AR {
+                text: n.into(),
+                sup: true,
+                bold: true,
+                ..Default::default()
+            },
+            b(">"),
+            AR::plain(" "),
+            AR::plain(area),
+            AR {
+                end: true,
+                ..AR::plain(&format!(" 해제 {end}"))
+            },
+        ]
+    };
+    fl.alert_lines = vec![
+        line(
+            "풍랑경보",
+            "3개소",
+            "남해동부바깥먼바다, 남해동부안쪽먼바다",
+            "15일 밤(21~24)",
+        ),
+        line(
+            "풍랑주의",
+            "2개소",
+            "거제시동부앞바다, 남해동부안쪽먼바다",
+            "16일 새벽(00~03)",
+        ),
+    ];
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/daily_alert_rows.hwpx");
+    let o = WeatherOpts {
+        icons: false,
+        icon_mm: 8.0,
+        icon_dir: root().join("template/icons/weather"),
+        logo: None,
+        maps: vec![],
+        daw: vec![],
+        daw_off: false,
+        alert_end: AlertEnd::Ruby { below: false },
+        page2: None,
+        page1: None,
+    };
+    let made = situation(
+        &ctx,
+        &fl,
+        &root().join("template/서버/재난상황과/02_일일상황보고.template"),
+        &out,
+        &o,
+    )
+    .unwrap();
+    assert!(!made.skipped.iter().any(|x| x.contains("특보")), "{made:?}");
+    let d = Doc::open_path(&out).unwrap();
+    let rb = d.rubies();
+    assert_eq!(rb.len(), 2, "줄마다 덧말: {rb:?}");
+    assert_eq!(rb[1].0, "거제시동부앞바다, 남해동부안쪽먼바다");
+    assert_eq!(rb[1].1, "해제 16일 새벽(00~03)");
+    let all = d.all_lines();
+    assert!(all.iter().any(|l| l.contains("<풍랑경보")), "{all:?}");
+    assert!(
+        all.iter().any(|l| l.contains("<풍랑주의보")),
+        "주의 → 주의보, 둘째 줄은 새 표 줄: {all:?}"
+    );
+    assert!(
+        !all.iter()
+            .any(|l| l.contains("<풍랑경보") && l.contains("<풍랑주의보")),
+        "한 칸에 몰지 않는다"
+    );
+    let dots = d.ellipse_count();
+    assert!(dots >= 2, "꼭지 동그라미가 줄마다: {dots}");
+    jaenan_reports::live_pages(&out).unwrap();
+}

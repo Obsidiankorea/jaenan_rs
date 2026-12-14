@@ -130,6 +130,9 @@ pub struct TableAt {
     pub cols: u16,
 }
 
+/// 칸 자리 — (구역, 문단, rhwp 경로)
+pub type CellLoc = (usize, usize, Vec<(usize, usize, usize)>);
+
 /// 표 안 표(한 겹) — 바깥 최상위 표 칸 문단에 든 표(일일상황보고 기온 · 강수량 표). rhwp 경로(path) API 로 고친다
 #[derive(Debug, Clone)]
 pub struct InnerTable {
@@ -340,48 +343,205 @@ impl Doc {
         while let Some(f) = self.fields().into_iter().filter(|f| f.name == name).nth(k) {
             k += 1;
             let l = &f.location;
-            let (s, p) = (l.section_index, l.para_index);
-            let path = l.cell_path();
-            let (a, len) = (
-                f.start_char_idx,
-                f.end_char_idx.saturating_sub(f.start_char_idx),
-            );
-            let text = if path.is_empty() {
-                self.core.get_text_range_native(s, p, a, len)
-            } else {
-                self.core.get_text_in_cell_by_path(s, p, &path, a, len)
-            }
-            .map_err(e)?;
-            // (자리, 덧말 차례) — 뒤에서부터
-            let mut at: Vec<(usize, usize)> = text
-                .chars()
-                .enumerate()
-                .filter_map(|(i, c)| items.iter().position(|it| it.0 == c).map(|n| (a + i, n)))
-                .collect();
-            at.sort_by_key(|x| std::cmp::Reverse(x.0));
-            for (off, n) in at {
-                let (_, main, ruby, below) = &items[n];
-                let host = if path.is_empty() {
-                    self.core.delete_text_native(s, p, off, 1).map_err(e)?;
-                    rhwp::document_core::ComposeHost::Body { sec: s, para: p }
-                } else {
-                    self.core
-                        .delete_text_in_cell_by_path(s, p, &path, off, 1)
-                        .map_err(e)?;
-                    rhwp::document_core::ComposeHost::Cell {
-                        sec: s,
-                        parent_para: p,
-                        path: &path,
-                    }
-                };
-                let j =
-                    json!({"mainText": main, "rubyText": ruby, "below": below, "styleId": null})
-                        .to_string();
-                self.core.insert_ruby_at(host, off, &j).map_err(e)?;
-                done += 1;
-            }
+            let a = f.start_char_idx;
+            let len = f.end_char_idx.saturating_sub(a);
+            done += self.ruby_in(l.section_index, l.para_index, &l.cell_path(), a, len, items)?;
         }
         Ok(done)
+    }
+
+    /// [`Doc::ruby_marks`] 의 자리판 — [`Doc::rich_at`] 으로 채운 칸들((구역, 문단, 경로, 글 길이))
+    pub fn ruby_marks_at(
+        &mut self,
+        locs: &[(CellLoc, usize)],
+        items: &[(char, String, String, bool)],
+    ) -> Result<usize> {
+        let mut done = 0;
+        for ((s, p, path), len) in locs {
+            done += self.ruby_in(*s, *p, path, 0, *len, items)?;
+        }
+        Ok(done)
+    }
+
+    fn ruby_in(
+        &mut self,
+        s: usize,
+        p: usize,
+        path: &[(usize, usize, usize)],
+        a: usize,
+        len: usize,
+        items: &[(char, String, String, bool)],
+    ) -> Result<usize> {
+        let text = if path.is_empty() {
+            self.core.get_text_range_native(s, p, a, len)
+        } else {
+            self.core.get_text_in_cell_by_path(s, p, path, a, len)
+        }
+        .map_err(e)?;
+        // (자리, 덧말 차례) — 뒤에서부터
+        let mut at: Vec<(usize, usize)> = text
+            .chars()
+            .enumerate()
+            .filter_map(|(i, c)| items.iter().position(|it| it.0 == c).map(|n| (a + i, n)))
+            .collect();
+        at.sort_by_key(|x| std::cmp::Reverse(x.0));
+        let mut done = 0;
+        for (off, n) in at {
+            let (_, main, ruby, below) = &items[n];
+            let host = if path.is_empty() {
+                self.core.delete_text_native(s, p, off, 1).map_err(e)?;
+                rhwp::document_core::ComposeHost::Body { sec: s, para: p }
+            } else {
+                self.core
+                    .delete_text_in_cell_by_path(s, p, path, off, 1)
+                    .map_err(e)?;
+                rhwp::document_core::ComposeHost::Cell {
+                    sec: s,
+                    parent_para: p,
+                    path,
+                }
+            };
+            let j = json!({"mainText": main, "rubyText": ruby, "below": below, "styleId": null})
+                .to_string();
+            self.core.insert_ruby_at(host, off, &j).map_err(e)?;
+            done += 1;
+        }
+        Ok(done)
+    }
+
+    /// 칸 `name` 이 든 표에 그 줄 아래로 `extra` 줄을 더한다 — 다른 칸의 개체(꼭지 동그라미 등)는 새 줄에도 복사.
+    /// 새 줄의 같은 칸 자리를 차례대로 돌려준다([`Doc::rich_at`] 으로 채운다). 칸이 표 안에 없으면 빈 목록
+    pub fn field_add_rows(&mut self, name: &str, extra: usize) -> Result<Vec<CellLoc>> {
+        let Some(f) = self.fields().into_iter().find(|f| f.name == name) else {
+            return Ok(vec![]);
+        };
+        let l = &f.location;
+        let (s, p, path) = (l.section_index, l.para_index, l.cell_path());
+        let Some(&(tc, ci, _)) = path.last() else {
+            return Ok(vec![]);
+        };
+        let cells = |d: &Self| -> Vec<(u16, u16, usize)> {
+            d.table_by_path(s, p, &path)
+                .map(|t| {
+                    t.cells
+                        .iter()
+                        .map(|c| {
+                            (
+                                c.row,
+                                c.col,
+                                c.paragraphs.first().map_or(0, |q| q.controls.len()),
+                            )
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let before = cells(self);
+        let Some(&(row, col, _)) = before.get(ci) else {
+            return Ok(vec![]);
+        };
+        for _ in 0..extra {
+            self.core
+                .insert_table_row_by_path_native(s, p, &path, row, true)
+                .map_err(e)?;
+        }
+        let after = cells(self);
+        let idx = |r: u16, c: u16| after.iter().position(|x| x.0 == r && x.1 == c);
+        let mut out = vec![];
+        for k in 1..=extra as u16 {
+            let r = row + k;
+            // 같은 줄 다른 칸의 개체(꼭지) — 원래 줄 칸 0 문단의 개체를 새 칸 0 문단 앞에
+            for &(r0, c0, n) in before
+                .iter()
+                .filter(|x| x.0 == row && x.1 != col && x.2 > 0)
+            {
+                let (Some(src), Some(dst)) = (idx(r0, c0), idx(r, c0)) else {
+                    continue;
+                };
+                let mut sp = path.clone();
+                *sp.last_mut().expect("경로") = (tc, src, 0);
+                let mut dp = path.clone();
+                *dp.last_mut().expect("경로") = (tc, dst, 0);
+                for ctl in 0..n {
+                    self.core.copy_control_native(s, p, &sp, ctl).map_err(e)?;
+                    self.core
+                        .paste_internal_in_cell_by_path_native(s, p, &dp, 0)
+                        .map_err(e)?;
+                }
+            }
+            if let Some(d) = idx(r, col) {
+                let mut np = path.clone();
+                *np.last_mut().expect("경로") = (tc, d, 0);
+                out.push((s, p, np));
+            }
+        }
+        Ok(out)
+    }
+
+    /// 경로(마지막이 표 개체)가 가리키는 표
+    fn table_by_path(
+        &self,
+        s: usize,
+        p: usize,
+        path: &[(usize, usize, usize)],
+    ) -> Option<&rhwp::model::table::Table> {
+        let mut para = self.core.document().sections.get(s)?.paragraphs.get(p)?;
+        for (i, &(ctl, cell, cp)) in path.iter().enumerate() {
+            let c = para.controls.get(ctl)?;
+            if i + 1 == path.len() {
+                return match c {
+                    Control::Table(t) => Some(t),
+                    _ => None,
+                };
+            }
+            para = match c {
+                Control::Table(t) => t.cells.get(cell)?.paragraphs.get(cp)?,
+                Control::Shape(sh) => sh.drawing()?.text_box.as_ref()?.paragraphs.get(cp)?,
+                _ => return None,
+            };
+        }
+        None
+    }
+
+    /// 칸 자리(구역, 문단, 경로)의 첫 문단에 조각 글자 — 새로 더한 빈 칸용([`Doc::field_add_rows`]). 넣은 글 길이를 돌려준다
+    pub fn rich_at(&mut self, loc: &CellLoc, runs: &[Run]) -> Result<usize> {
+        let (s, p, path) = (loc.0, loc.1, &loc.2);
+        let text: String = runs.iter().map(|r| r.text.as_str()).collect();
+        let base = 0; // 새로 더한 빈 칸
+        self.core
+            .insert_text_in_cell_by_path(s, p, path, base, &text)
+            .map_err(e)?;
+        let mut at = base;
+        for r in runs {
+            let len = r.text.chars().count();
+            let mut props = serde_json::Map::new();
+            if r.superscript {
+                props.insert("superscript".into(), json!(true));
+            }
+            if let Some(col) = &r.color {
+                props.insert("textColor".into(), json!(col));
+            }
+            if let Some(b) = r.bold {
+                props.insert("bold".into(), json!(b));
+            }
+            if let Some(pt) = r.pt {
+                props.insert("fontSize".into(), json!((pt * 100.0).round() as i64));
+            }
+            if !props.is_empty() && len > 0 {
+                self.core
+                    .apply_char_format_in_cell_by_path(
+                        s,
+                        p,
+                        path,
+                        at,
+                        at + len,
+                        &Value::Object(props).to_string(),
+                    )
+                    .map_err(e)?;
+            }
+            at += len;
+        }
+        Ok(text.chars().count())
     }
 
     /// 같은 이름 칸 모두에 조각 글자 + 서식(rhwp_pictures.mjs `rich`).
@@ -1484,6 +1644,38 @@ impl Doc {
 
     /// 본문 최상위 문단 글 — 문단 하나에 한 줄(구역 차례대로). 표 · 글상자 안 글은 넣지 않는다(행안부 일일상황 읽기 — reports::mois)
     /// 모든 문단 글 — 본문 차례대로, 표 칸 · 글상자 안까지(문단 글 다음에 그 문단의 표 · 글상자)
+    /// 문서의 타원 도형 수 — 표 · 글상자 안까지(꼭지 동그라미 시험)
+    pub fn ellipse_count(&self) -> usize {
+        fn walk(ps: &[rhwp::model::paragraph::Paragraph]) -> usize {
+            let mut n = 0;
+            for p in ps {
+                for c in &p.controls {
+                    match c {
+                        Control::Table(t) => {
+                            n += t.cells.iter().map(|c| walk(&c.paragraphs)).sum::<usize>()
+                        }
+                        Control::Shape(s) => {
+                            if matches!(**s, rhwp::model::shape::ShapeObject::Ellipse(_)) {
+                                n += 1;
+                            }
+                            if let Some(tb) = s.drawing().and_then(|d| d.text_box.as_ref()) {
+                                n += walk(&tb.paragraphs);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            n
+        }
+        self.core
+            .document()
+            .sections
+            .iter()
+            .map(|s| walk(&s.paragraphs))
+            .sum()
+    }
+
     /// 문서의 덧말 — (본말, 덧말, 아래인가). 표 · 글상자 안까지
     pub fn rubies(&self) -> Vec<(String, String, bool)> {
         fn walk(ps: &[rhwp::model::paragraph::Paragraph], out: &mut Vec<(String, String, bool)>) {
