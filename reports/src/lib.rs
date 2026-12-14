@@ -456,6 +456,9 @@ pub fn daily_preview(
 pub fn live_pages(path: &std::path::Path) -> std::result::Result<Vec<String>, String> {
     const TIMES: u32 = 4;
     let mut d = jaenan_hwp::Doc::open_path(path).map_err(|e| e.to_string())?;
+    // 표 안 표가 글로 커진 만큼 바깥 칸도 늘린다(rhwp 는 바깥 칸을 다시 짜지 않아 겹쳤다 — 한글은 열 때 다시 짠다)
+    d.reflow_nested().map_err(|e| e.to_string())?;
+    d.fit_text_boxes().map_err(|e| e.to_string())?;
     d.tall_pages(TIMES).map_err(|e| e.to_string())?;
     (0..d.page_count())
         .map(|i| {

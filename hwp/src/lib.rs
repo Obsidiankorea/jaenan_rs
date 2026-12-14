@@ -974,6 +974,101 @@ impl Doc {
         self.core.document().sections.len()
     }
 
+    /// 표 안 표를 품은 칸 문단을 안쪽부터 다시 짠다 — 안쪽 표가 글로 커져도 바깥 칸 · 뒤 문단 자리가 저장 값 그대로라 겹치던 것(미리보기).
+    /// 글은 그대로(빈칸 하나를 넣었다 지운다). 다시 짠 문단 수를 돌려준다
+    pub fn reflow_nested(&mut self) -> Result<usize> {
+        type Path = Vec<(usize, usize, usize)>;
+        /// 문단 cp(자리 path) 안 표의 칸 문단 중 표를 품은 것 — 깊은 것부터
+        /// 문단 cp(자리 path) 안 표 칸 · 글상자의 문단 중 표를 품은 것 — 깊은 것부터
+        fn collect(cp: &rhwp::model::paragraph::Paragraph, path: &Path, out: &mut Vec<Path>) {
+            let has = |q: &rhwp::model::paragraph::Paragraph| {
+                q.controls.iter().any(|x| matches!(x, Control::Table(_)))
+            };
+            for (ci, c) in cp.controls.iter().enumerate() {
+                // (칸 번호, 그 칸 문단들) — 표는 칸마다, 글상자는 칸 0
+                let boxes: Vec<(usize, &[rhwp::model::paragraph::Paragraph])> = match c {
+                    Control::Table(t) => t
+                        .cells
+                        .iter()
+                        .enumerate()
+                        .map(|(k, cell)| (k, cell.paragraphs.as_slice()))
+                        .collect(),
+                    Control::Shape(sh) => sh
+                        .drawing()
+                        .and_then(|d| d.text_box.as_ref())
+                        .map(|tb| vec![(0, tb.paragraphs.as_slice())])
+                        .unwrap_or_default(),
+                    _ => vec![],
+                };
+                for (k, ps) in boxes {
+                    for (jj, q) in ps.iter().enumerate() {
+                        let mut p2 = path.clone();
+                        p2.push((ci, k, jj));
+                        collect(q, &p2, out);
+                        if has(q) {
+                            out.push(p2);
+                        }
+                    }
+                }
+            }
+        }
+        let mut todo: Vec<(usize, usize, Path)> = vec![];
+        for (si, sec) in self.core.document().sections.iter().enumerate() {
+            for (pi, para) in sec.paragraphs.iter().enumerate() {
+                let mut out = vec![];
+                collect(para, &vec![], &mut out);
+                todo.extend(out.into_iter().map(|path| (si, pi, path)));
+            }
+        }
+        let n = todo.len();
+        for (si, pi, path) in todo {
+            self.core
+                .insert_text_in_cell_by_path(si, pi, &path, 0, " ")
+                .map_err(e)?;
+            self.core
+                .delete_text_in_cell_by_path(si, pi, &path, 0, 1)
+                .map_err(e)?;
+        }
+        Ok(n)
+    }
+
+    /// 본문 글상자를 안 글 높이에 맞춰 늘린다(줄이지는 않는다) — 한글은 열 때 글상자를 글에 맞춰 키우지만 rhwp 는 저장 크기 그대로 그려
+    /// 넘친 글이 아래 본문 위로 겹쳤다(미리보기, 사용자 2026-12-14). [`Doc::reflow_nested`] 다음에. 늘린 글상자 수를 돌려준다
+    pub fn fit_text_boxes(&mut self) -> Result<usize> {
+        let mut todo: Vec<(usize, usize, usize, u32)> = vec![];
+        for (si, sec) in self.core.document().sections.iter().enumerate() {
+            for (pi, para) in sec.paragraphs.iter().enumerate() {
+                for (ci, c) in para.controls.iter().enumerate() {
+                    let Control::Shape(sh) = c else { continue };
+                    let Some(tb) = sh.drawing().and_then(|d| d.text_box.as_ref()) else {
+                        continue;
+                    };
+                    let segs = tb.paragraphs.iter().flat_map(|q| q.line_segs.iter());
+                    let (mut lo, mut hi) = (i64::MAX, i64::MIN);
+                    for l in segs {
+                        lo = lo.min(l.vertical_pos as i64);
+                        hi = hi.max(l.vertical_pos as i64 + l.line_height as i64);
+                    }
+                    if lo > hi {
+                        continue;
+                    }
+                    let need = (hi - lo) + tb.margin_top as i64 + tb.margin_bottom as i64;
+                    let now = sh.common().height as i64;
+                    if need > now {
+                        todo.push((si, pi, ci, need as u32));
+                    }
+                }
+            }
+        }
+        let n = todo.len();
+        for (si, pi, ci, h) in todo {
+            self.core
+                .set_shape_properties_native(si, pi, ci, &format!("{{\"height\":{h}}}"))
+                .map_err(e)?;
+        }
+        Ok(n)
+    }
+
     /// 용지 높이를 `times` 배로(미리보기 — A4 에 안 맞아도 쪽을 넘기지 않고 길게). 쪽 나누기가 있는 곳은 그대로 나뉜다
     pub fn tall_pages(&mut self, times: u32) -> Result<()> {
         for i in 0..self.section_count() {
