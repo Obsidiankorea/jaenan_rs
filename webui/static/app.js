@@ -327,6 +327,13 @@ async function fillDefaults(r, only) {
   }
 }
 document.addEventListener("input", e => { if (/^o-(title|start|end)$/.test(e.target.id)) delete e.target.dataset.auto; });
+/* 날짜 칸 — 윈도(WebView2)는 오른쪽 아이콘을 눌러야 달력이 뜬다. 칸 어디를 눌러도 맥처럼 달력이 뜨게(사용자 2026-12-14) */
+document.addEventListener("click", e => {
+  const t = e.target;
+  if (t instanceof HTMLInputElement && /^(date|datetime-local|time|month)$/.test(t.type) && !t.disabled && !t.readOnly) {
+    try { t.showPicker?.(); } catch { }
+  }
+});
 document.addEventListener("change", e => { if (S.cur && /^o-(start|end|typ)$/.test(e.target.id)) fillDefaults(S.cur, ["title"]); });
 let natT = 0;   // 호우 대처상황 보고 — 판의 기간 · 이름 · 꼬리를 고치면 (손대지 않은) 제목도
 document.addEventListener("input", e => { if (S.cur?.key === "nature" && /^nature_(start|end|kind|tail)$/.test(e.target.dataset?.k || "")) { clearTimeout(natT); natT = setTimeout(() => fillDefaults(S.cur, ["title"]), 400); } });
