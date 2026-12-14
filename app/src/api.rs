@@ -857,6 +857,14 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
     let took = t0.elapsed().as_secs();
     match result {
         Ok((files, r)) => {
+            // 한글 조판 확장(설정 › 한글 조판 확장) — 켜져 있으면 한글로 다시 조판해 hwp 로. 실패하면 rhwp 결과 그대로
+            if crate::hwpjob::enabled() {
+                ev(json!({"t": "job", "id": jid, "step": "한글로 다시 조판"}));
+            }
+            let (files, hl) = crate::hwpjob::after_report(files).await;
+            for l in hl {
+                push(&mut log, l);
+            }
             let warn = r["warn"].clone();
             let n_warn = warn.as_array().map(|a| a.len()).unwrap_or(0);
             if n_warn > 0 {

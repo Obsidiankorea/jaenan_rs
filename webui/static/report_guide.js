@@ -292,7 +292,7 @@
     MG.modes[MG.key] = m;
     box.querySelectorAll("[data-mgmode]").forEach(b => { const on = b.dataset.mgmode === m; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
     box.querySelector(".mglv").hidden = m !== "live"; box.querySelector(".mgsm").hidden = m === "live";
-    box.querySelector("[data-mglive]").hidden = m !== "live"; box.querySelector(".mglst").textContent = m === "live" ? box.querySelector(".mglst").textContent : "견본 — 경남 누리집 게시본";
+    box.querySelector("[data-mglive]").hidden = m !== "live"; box.querySelector(".mglst").textContent = m === "live" ? box.querySelector(".mglst").textContent : "견본 — 경남 홈페이지 게시본";
     if (m === "live" && !box.querySelector(".mglv img")) MG.live(false);
     else if (MG.cur) { const z = MG.zi.get(MG.cur); if (z) scrollDoc(z); }
   };

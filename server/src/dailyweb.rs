@@ -1,6 +1,6 @@
 //! 일일상황보고 — 웹 보고서 창(서버판)의 소방 · 행안부 원자료 고르기(사용자 2026-12-13).
 //!
-//! - [만들기] → 「올라왔는지 확인하고 만들까요?」 → 1분마다 `원자료`(그날 받아 둔 것, 없으면 누리집에서 받아 봄)
+//! - [만들기] → 「올라왔는지 확인하고 만들까요?」 → 1분마다 `원자료`(그날 받아 둔 것, 없으면 홈페이지에서 받아 봄)
 //!   → 하나라도 나오면 고르기 창(PC 와 같은 `dailyDlg`). 손으로 파일을 올릴 수도 있다(`원자료올리기`).
 //! - 받아 둔 곳은 아침 자동과 같은 `config/daily_src/<yyyymmdd>/<fire|mois>__<원래 이름>` — 올린 파일은 그날 것을 바꾼다.
 //! - 고른 것은 옵션(ui_prefs — p1_fire · p1_pick · p2_mois · p2_pick_b · p2_pick_a), 만들 때 [`args`] 가 작업 인자로 옮긴다.
@@ -49,7 +49,7 @@ fn path_s(p: &Path) -> String {
     p.to_string_lossy().to_string()
 }
 
-/// 그날 한 곳 — 받아 둔 것, 없고 `fetch` 면 누리집에서 받아 봄
+/// 그날 한 곳 — 받아 둔 것, 없고 `fetch` 면 홈페이지에서 받아 봄
 async fn one(config: &Path, src: Src, day: chrono::NaiveDate, fetch: bool) -> Value {
     let got = match autodaily::cached(config, src, day) {
         Some(p) => Ok(p),
@@ -74,7 +74,7 @@ pub async fn verb(app: &Arc<App>, f: &str, a: &[Value]) -> Option<Result<Value, 
                     .unwrap_or_default()
             )
         }),
-        // 누리집에서 받기(받아 둔 것이 있으면 그것)
+        // 홈페이지에서 받기(받아 둔 것이 있으면 그것)
         "소방받기" | "행안부받기" => match day_of(arg(a, 0)) {
             Ok(d) => autodaily::get(&config, src_of(f), d)
                 .await
@@ -121,7 +121,7 @@ pub async fn verb(app: &Arc<App>, f: &str, a: &[Value]) -> Option<Result<Value, 
             let p = PathBuf::from(s(arg(a, 0)));
             if !inside(&config, &p) {
                 Err(
-                    "받아 둔 곳 밖의 파일은 읽지 않습니다 — [누리집에서 받기] 또는 [파일 올리기]"
+                    "받아 둔 곳 밖의 파일은 읽지 않습니다 — [홈페이지에서 받기] 또는 [파일 올리기]"
                         .into(),
                 )
             } else {

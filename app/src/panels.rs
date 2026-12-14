@@ -36,6 +36,9 @@ pub fn list() -> Vec<&'static str> {
         "set_source",
         "set_update",
     ]
+    .into_iter()
+    .chain(crate::hwpjob::available().then_some("set_hwpauto")) // 한글이 설치된 PC 에서만
+    .collect()
 }
 
 /// 버리기로 한 전역 옵션(Rust 판에 뜻이 없다)
@@ -71,6 +74,9 @@ async fn daily_src(
 pub async fn call(app: &tauri::AppHandle, ns: &str, f: &str, a: &[Value]) -> Result<Value, String> {
     if let Some(r) = crate::panels2::call(app, ns, f, a).await {
         return r;
+    }
+    if ns == "set_hwpauto" {
+        return crate::hwpjob::panel(f, a).await; // 한글 조판 확장(src/hwpjob.rs)
     }
     let arg = |i: usize| a.get(i).cloned().unwrap_or(Value::Null);
     match (ns, f) {
@@ -123,7 +129,7 @@ pub async fn call(app: &tauri::AppHandle, ns: &str, f: &str, a: &[Value]) -> Res
             .map_err(|e| e.to_string())?
         }
         // 일일상황보고 원자료 찾기 · 받기 — 이 PC(지난번 폴더 · 받은자료 · 내려받기 · 바탕화면 · 문서)에서 그날 파일, 없으면 ""
-        // 받기는 누리집 직접 → 안 되면 보고서 서버(dailysrc)
+        // 받기는 홈페이지 직접 → 안 되면 보고서 서버(dailysrc)
         ("opt_daily", f @ ("소방찾기" | "소방받기")) => {
             let day = chrono::NaiveDate::parse_from_str(&s(&arg(0)), "%Y%m%d")
                 .map_err(|_| "날짜는 yyyymmdd".to_string())?;

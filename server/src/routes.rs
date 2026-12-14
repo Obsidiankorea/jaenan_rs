@@ -806,7 +806,7 @@ async fn kma_relay(
     ))
 }
 
-/// 일일상황보고 원자료(경남소방 · 행안부 게시판 첨부 한글 파일) 대신 받기 — 행망 PC 는 누리집에 못 닿을 수 있다.
+/// 일일상황보고 원자료(경남소방 · 행안부 게시판 첨부 한글 파일) 대신 받기 — 행망 PC 는 홈페이지에 못 닿을 수 있다.
 /// `/api/daily-src/{fire|mois}/{yyyymmdd}` → 파일 바이트, 이름은 `x-name`(퍼센트 인코딩). 없으면 404 와 까닭
 /// 그날 06시 기준 예보(05:20 에 받아 둔 것 — wxpack.rs). PC 일일상황보고가 기상청 대신 이것부터
 async fn daily_wx(
@@ -2088,7 +2088,7 @@ async fn release_file(State(app): S, Path(p): Path<String>) -> Response {
     }
 }
 
-/// 실제 누리집에서 받아 보기(손으로만 — 바깥에 묻는다) — cargo test -p gn-report-server daily_src_real -- --ignored
+/// 실제 홈페이지에서 받아 보기(손으로만 — 바깥에 묻는다) — cargo test -p gn-report-server daily_src_real -- --ignored
 #[cfg(test)]
 mod daily_src_real {
     #[tokio::test]

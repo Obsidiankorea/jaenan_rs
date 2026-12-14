@@ -45,7 +45,7 @@ pub fn orig_name(p: &Path) -> String {
     n.split_once("__").map(|x| x.1.to_string()).unwrap_or(n)
 }
 
-/// 누리집에서 받기(받아 둔 것이 있으면 그것) → 파일 자리
+/// 홈페이지에서 받기(받아 둔 것이 있으면 그것) → 파일 자리
 pub async fn get(config: &Path, src: Src, day: NaiveDate) -> Result<PathBuf, String> {
     if let Some(p) = cached(config, src, day) {
         return Ok(p);
@@ -64,14 +64,14 @@ pub async fn get(config: &Path, src: Src, day: NaiveDate) -> Result<PathBuf, Str
                 .timeout(Duration::from_secs(30))
                 .send()
                 .await
-                .map_err(|e| format!("누리집 응답 없음 — {e}"))?;
+                .map_err(|e| format!("홈페이지 응답 없음 — {e}"))?;
             if !r.status().is_success() {
-                return Err(format!("누리집 답 {}", r.status().as_u16()));
+                return Err(format!("홈페이지 답 {}", r.status().as_u16()));
             }
             r.bytes()
                 .await
                 .map(|b| b.to_vec())
-                .map_err(|_| "누리집 답을 못 읽음".to_string())
+                .map_err(|_| "홈페이지 답을 못 읽음".to_string())
         }
     })
     .await?;

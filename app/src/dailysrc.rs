@@ -1,6 +1,6 @@
-//! 일일상황보고 원자료(1쪽 경남소방 · 2쪽 행안부 일일상황 한글 파일) — 이 PC 에서 찾고, 없으면 누리집에서 받는다.
-//! 두 곳 다 그날 06시 조금 넘어 올라온다(보고서는 07시). 받기는 누리집 직접 → 안 되면 보고서 서버 중계
-//! (`/api/daily-src/{fire|mois}/{yyyymmdd}` — 행망 PC 는 누리집에 못 닿아도 보고서 서버에는 닿는다).
+//! 일일상황보고 원자료(1쪽 경남소방 · 2쪽 행안부 일일상황 한글 파일) — 이 PC 에서 찾고, 없으면 홈페이지에서 받는다.
+//! 두 곳 다 그날 06시 조금 넘어 올라온다(보고서는 07시). 받기는 홈페이지 직접 → 안 되면 보고서 서버 중계
+//! (`/api/daily-src/{fire|mois}/{yyyymmdd}` — 행망 PC 는 홈페이지에 못 닿아도 보고서 서버에는 닿는다).
 //! 받은 파일은 `받은자료/` 에 두고 다음에는 그것을 쓴다.
 
 use crate::{home, server};
@@ -56,14 +56,14 @@ async fn direct(u: String) -> Result<Vec<u8>, String> {
         .timeout(Duration::from_secs(20))
         .send()
         .await
-        .map_err(|_| "누리집에 닿지 않음".to_string())?;
+        .map_err(|_| "홈페이지에 닿지 않음".to_string())?;
     if !r.status().is_success() {
-        return Err(format!("누리집 답 {}", r.status().as_u16()));
+        return Err(format!("홈페이지 답 {}", r.status().as_u16()));
     }
     r.bytes()
         .await
         .map(|b| b.to_vec())
-        .map_err(|_| "누리집 답을 못 읽음".into())
+        .map_err(|_| "홈페이지 답을 못 읽음".into())
 }
 
 async fn relay(src: Src, day: NaiveDate) -> Result<(String, Vec<u8>), String> {
@@ -108,7 +108,7 @@ async fn relay(src: Src, day: NaiveDate) -> Result<(String, Vec<u8>), String> {
     Ok((name, b.to_vec()))
 }
 
-/// 누리집에서 받아 `받은자료/` 에 둔다 → 그 파일. 직접이 안 되면 보고서 서버로
+/// 홈페이지에서 받아 `받은자료/` 에 둔다 → 그 파일. 직접이 안 되면 보고서 서버로
 pub async fn download(src: Src, day: NaiveDate) -> Result<PathBuf, String> {
     let (name, b) = match web::fetch(src, day, direct).await {
         Ok(x) => x,
@@ -136,7 +136,7 @@ pub fn find_or_get(
         return Some(f);
     }
     if crate::sample::active() {
-        return None; // 샘플 재생 · 시험 — 누리집에 묻지 않는다
+        return None; // 샘플 재생 · 시험 — 홈페이지에 묻지 않는다
     }
     // 못 받은 것은 1분 기억 — 실시간 미리보기가 옵션을 고칠 때마다 게시판을 다시 긁지 않게(06시 전 · 막힘)
     static MISS: std::sync::Mutex<Vec<(&'static str, NaiveDate, std::time::Instant, String)>> =
@@ -165,7 +165,7 @@ pub fn find_or_get(
     match r {
         Ok(f) => {
             log.push(format!(
-                "[{}] 누리집에서 받음 — {}",
+                "[{}] 홈페이지에서 받음 — {}",
                 src.name(),
                 f.file_name()
                     .map(|n| n.to_string_lossy())
