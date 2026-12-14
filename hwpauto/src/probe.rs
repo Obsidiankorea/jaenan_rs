@@ -144,6 +144,18 @@ pub fn relayout(src: &Path, dst: &Path, on_start: impl FnOnce(&[u32])) -> Vec<St
         |_| String::new(),
     );
     if timed(&mut steps, "열기", || hwp.open(src), |_| String::new()).is_some() {
+        // 공문서 줄맞춤(tidy.rs) — 실패해도 저장은 한다
+        timed(
+            &mut steps,
+            "줄맞춤",
+            || crate::tidy::label_fields(&hwp),
+            |v| {
+                v.iter()
+                    .map(|n| n.split("{{").next().unwrap_or(n))
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            },
+        );
         timed(
             &mut steps,
             "쪽 수",

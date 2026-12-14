@@ -14,6 +14,7 @@ use std::fmt;
 use std::path::Path;
 
 pub mod probe;
+pub mod tidy;
 
 #[cfg(windows)]
 mod win;
@@ -199,6 +200,31 @@ impl Hwp {
         } else {
             Err(Error::Failed(format!("액션 {action}({set})")))
         }
+    }
+
+    /// 누름틀 · 셀 필드 이름들 — 같은 이름이 여럿이면 `이름{{n}}`(0부터)
+    pub fn field_list(&self) -> Result<Vec<String>> {
+        Ok(self
+            .inner
+            .field_list()?
+            .split('\u{2}')
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect())
+    }
+
+    /// 누름틀로 캐럿을 옮긴다 — `start` 면 값 처음, 아니면 끝. `select` 면 값 전체를 고른다
+    pub fn move_to_field(&self, name: &str, start: bool, select: bool) -> Result<()> {
+        if self.inner.move_to_field(name, start, select)? {
+            Ok(())
+        } else {
+            Err(Error::Failed(format!("누름틀 {name}")))
+        }
+    }
+
+    /// 고른 영역의 글(`GetTextFile` UNICODE saveblock)
+    pub fn selected_text(&self) -> Result<String> {
+        self.inner.selected_text()
     }
 
     /// 다른 이름으로 저장. 형식은 `fmt`, 없으면 확장자로(모르면 hwp).

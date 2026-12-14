@@ -380,6 +380,36 @@ impl Hwp {
         ha.call("Execute", &[&name, &hset])?.to_bool(action)
     }
 
+    pub fn field_list(&self) -> Result<String> {
+        // GetFieldList(1 = 같은 이름은 '이름{{n}}' 으로 번호, 0 = 누름틀 · 셀 필드 모두)
+        self.d()
+            .call("GetFieldList", &[&Var::i4(1), &Var::i4(0)])?
+            .to_string("GetFieldList")
+    }
+
+    pub fn move_to_field(&self, name: &str, start: bool, select: bool) -> Result<bool> {
+        self.d()
+            .call(
+                "MoveToField",
+                &[
+                    &Var::str(name),
+                    &Var::bool(true),
+                    &Var::bool(start),
+                    &Var::bool(select),
+                ],
+            )?
+            .to_bool("MoveToField")
+    }
+
+    pub fn selected_text(&self) -> Result<String> {
+        self.d()
+            .call(
+                "GetTextFile",
+                &[&Var::str("UNICODE"), &Var::str("saveblock")],
+            )?
+            .to_string("GetTextFile")
+    }
+
     pub fn save_as(&self, path: &str, fmt: &str, arg: &str) -> Result<bool> {
         self.d()
             .call("SaveAs", &[&Var::str(path), &Var::str(fmt), &Var::str(arg)])?

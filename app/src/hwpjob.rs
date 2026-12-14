@@ -272,6 +272,21 @@ fn relayout_all(files: Vec<PathBuf>) -> (Vec<PathBuf>, Vec<String>) {
                     };
                     match std::fs::rename(&tmp, &dst) {
                         Ok(()) => {
+                            // 줄맞춤으로 고친 라벨 누름틀 — '(특보현황) · (기상전망)' 처럼 한 줄 더
+                            if let Some(s) = steps.iter().find(|s| s.name == "줄맞춤") {
+                                lines.push(if s.ok {
+                                    if s.msg.is_empty() {
+                                        "[한글] 줄맞춤 — 고칠 라벨 칸 없음".to_string()
+                                    } else {
+                                        format!(
+                                            "[한글] 줄맞춤 — {} (둘째 줄 맞춤 · 값 굵기 뺌)",
+                                            s.msg
+                                        )
+                                    }
+                                } else {
+                                    format!("[한글] 줄맞춤 못 함 — {}", s.msg)
+                                });
+                            }
                             lines.push(format!(
                                 "[한글] 다시 조판 {name} → {} — {took:.1}초 ({})",
                                 dst.file_name()

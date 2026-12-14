@@ -38,6 +38,15 @@ impl Hwp {
     pub fn action(&self, _action: &str, _set: &str, _items: &[(&str, Value)]) -> Result<bool> {
         Err(Error::Unsupported)
     }
+    pub fn field_list(&self) -> Result<String> {
+        Err(Error::Unsupported)
+    }
+    pub fn move_to_field(&self, _name: &str, _start: bool, _select: bool) -> Result<bool> {
+        Err(Error::Unsupported)
+    }
+    pub fn selected_text(&self) -> Result<String> {
+        Err(Error::Unsupported)
+    }
     pub fn save_as(&self, _path: &str, _fmt: &str, _arg: &str) -> Result<bool> {
         Err(Error::Unsupported)
     }
