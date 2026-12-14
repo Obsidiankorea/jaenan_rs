@@ -2641,6 +2641,7 @@ dependencies = [
  "flate2",
  "jaenan-core",
  "jaenan-hwp",
+ "jaenan-hwpauto",
  "jaenan-reports",
  "jaenan-ui",
  "regex",
@@ -2680,6 +2681,13 @@ dependencies = [
  "rhwp",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "jaenan-hwpauto"
+version = "0.0.1"
+dependencies = [
+ "windows",
 ]
 
 [[package]]

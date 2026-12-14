@@ -36,6 +36,9 @@ pub fn list() -> Vec<&'static str> {
         "set_source",
         "set_update",
     ]
+    .into_iter()
+    .chain(crate::hwpjob::available().then_some("set_hwpauto")) // 한글이 설치된 PC 에서만
+    .collect()
 }
 
 /// 버리기로 한 전역 옵션(Rust 판에 뜻이 없다)
@@ -71,6 +74,9 @@ async fn daily_src(
 pub async fn call(app: &tauri::AppHandle, ns: &str, f: &str, a: &[Value]) -> Result<Value, String> {
     if let Some(r) = crate::panels2::call(app, ns, f, a).await {
         return r;
+    }
+    if ns == "set_hwpauto" {
+        return crate::hwpjob::panel(f, a).await; // 한글 조판 확장(src/hwpjob.rs)
     }
     let arg = |i: usize| a.get(i).cloned().unwrap_or(Value::Null);
     match (ns, f) {

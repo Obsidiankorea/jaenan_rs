@@ -17,6 +17,7 @@ tauri-build = { version = "2", features = [] }
 jaenan-core = { path = "../core" }
 jaenan-reports = { path = "../reports" }
 jaenan-hwp = { path = "../hwp" }
+jaenan-hwpauto = { path = "../hwpauto" } # 한글 조판 확장(윈도 한글 COM) — src/hwpjob.rs
 jaenan-ui = { path = "../ui" }
 # 설치판 업데이트 — 파이썬 판(velopack 1.2.161) · vpk 와 같은 판. public-utils = 받는 곳(UpdateSource)을 앱 HTTP 로 갈아 끼우려고(bundle::Manifest)
 velopack = { version = "=1.2.161", features = ["public-utils"] }
