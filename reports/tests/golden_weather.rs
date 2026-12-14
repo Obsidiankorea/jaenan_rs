@@ -65,6 +65,7 @@ fn check(kind: Kind, golden: &str, template: &str) {
         logo: Some(root().join("template/logos/도민과 함께 경남 대도약.png")),
         maps: vec![],
         daw: vec![],
+        daw_off: false,
         page2: None,
         page1: None,
     };
@@ -255,6 +256,7 @@ fn daily_daw_field_text() {
             (5.5, "함양군".into(), "평정".into()),
             (4.5, "산청군".into(), "지리산".into()),
         ],
+        daw_off: false,
         page2: Some(jaenan_reports::mois::Page2 {
             ndms_kind: "한파".into(),
             ndms_time: "11:00".into(),

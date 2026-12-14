@@ -74,6 +74,8 @@ pub const KEYS_DAILY: &[&str] = &[
     "p1_ai",
     "pick_day",
     "pick_at",
+    "daw_show", // 고르기 창 다우지점 체크(끄면 [다우지점] 줄을 뺀다)
+    "logo",     // 미리보기에서 고른 로고 — 설정 › 일반 [로고]와 같은 칸
 ];
 pub const KEYS_KAKAO: &[&str] = &["do_precip", "precip_start", "precip_src", "wait_0500"];
 pub const KEYS_ALERT: &[&str] = &[

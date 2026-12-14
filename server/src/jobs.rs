@@ -926,6 +926,7 @@ fn situation(
         logo: logo(env),
         maps,
         daw,
+        daw_off: false,
         // 원자료 파일(fire_file · mois_file — 아침 자동 autodaily.rs 가 받아 넘긴다)이 있으면 1 · 2쪽을 채운다.
         // 없으면 예전처럼 1쪽은 서식 견본, 2쪽은 지운다(PC 에서 골라 만든다)
         page2: (kind == Kind::Daily)

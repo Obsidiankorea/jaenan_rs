@@ -202,7 +202,55 @@ pub fn render(kind: Kind, tm: &str, over: &Value, fresh: bool) -> Result<Value, 
         "skipped": made.skipped,
         // 쓴 자료의 기준 시각 — 고르기 창 왼쪽 [기상 자료]
         "basis": basis_rows(&cache.g),
+        // 고르기 창 왼쪽 [현재기온 및 강수량] 표 — 보고서에 들어간 값 그대로(사용자 2026-12-14)
+        "wx": wx_table(&cache.g, &p),
+        // 미리보기 로고 누르기 — 고를 수 있는 로고 · 지금 로고
+        "logos": crate::panels::logos(),
+        "logo": p.get("logo").and_then(|v| v.as_str()).unwrap_or(""),
     }))
+}
+
+/// [현재기온 및 강수량] 표 — 시군 · 기온 · 강수량 줄(N일간) · 다우지점. 값은 채운 칸(`full.v`) 그대로, 없으면 null
+fn wx_table(g: &crate::local::Gathered, p: &serde_json::Map<String, Value>) -> Value {
+    let v = &g.full.v;
+    let num = |k: &str| {
+        v.get(k)
+            .and_then(|s| s.trim().parse::<f64>().ok())
+            .map(Value::from)
+            .unwrap_or(Value::Null)
+    };
+    let sg = jaenan_core::SIGUN;
+    let rows = jaenan_core::rain::rows_opt(
+        p.get("rain1").and_then(|v| v.as_str()),
+        p.get("rain2").and_then(|v| v.as_str()),
+    )
+    .unwrap_or_else(|| vec![1]);
+    let rows: Vec<Value> = rows
+        .iter()
+        .enumerate()
+        .map(|(k, &d)| {
+            let key = |i: usize| {
+                if k == 0 {
+                    format!("{}강", i + 1)
+                } else {
+                    format!("{}강@{k}", i + 1)
+                }
+            };
+            json!({
+                "days": d,
+                "label": jaenan_core::rain::row_label(d).replace("(mm)", ""),
+                "start": jaenan_core::rain::days_start(&g.tm12, d),
+                "vals": (0..sg.len()).map(|i| num(&key(i))).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    json!({
+        "regions": sg,
+        "temp": sg.iter().map(|s| num(s)).collect::<Vec<_>>(),
+        "rows": rows,
+        "daw": g.daw.iter().map(|(mm, sigun, name)| json!({"mm": mm, "sigun": sigun, "name": name})).collect::<Vec<_>>(),
+        "src": g.src.iter().map(|(n, at)| json!({"name": n, "at": at})).collect::<Vec<_>>(),
+    })
 }
 
 /// [기상 자료] 줄 — 쓴 자료 기준 시각에, 강수량 줄 아래로 스방 강우/강풍 · 평균강수량 · 다우지점 출처

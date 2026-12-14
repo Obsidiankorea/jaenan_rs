@@ -347,7 +347,7 @@ fn logo_dirs() -> [PathBuf; 2] {
     ]
 }
 
-fn logos() -> Vec<String> {
+pub fn logos() -> Vec<String> {
     let mut names: Vec<String> = logo_dirs()
         .iter()
         .flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten())

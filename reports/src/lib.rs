@@ -232,6 +232,8 @@ pub struct WeatherOpts {
     /// 일일상황보고 [다우지점] — [(mm, 시군, 지점)] 넣을 차례대로. 비면 칸을 건드리지 않는다
     /// (서버판 `_일일다우조각` 이 [] 일 때 — 비 온 곳이 없거나, '강우/강풍 보고서 기준'인데 스방을 못 받았다)
     pub daw: Vec<(f64, String, String)>,
+    /// 일일상황보고 [다우지점] 줄을 뺀다(고르기 창의 다우지점 체크를 끔) — 그 문단을 지운다
+    pub daw_off: bool,
     /// 일일상황보고 2쪽 「재난안전 예방활동 등」([예방활동] 칸) — None 이면 그 쪽(제목 상자 · 칸)을 지운다
     pub page2: Option<mois::Page2>,
     /// 일일상황보고 1쪽 「재난안전 상황관리 현황」 — 소방 일일상황에서 고른 사건 · 사고와 상황처리 합계. None 이면 서식 견본 그대로
@@ -723,7 +725,14 @@ pub fn situation(
     {
         rich.push(("상황날짜".into(), r));
     }
-    let daw = if names.contains("다우지점") {
+    if o.daw_off && names.contains("다우지점") {
+        // 문단째 지운다('※다우지점 :' 글까지). 칸 안이라 못 지우면 빈칸으로
+        if !doc.drop_paras("다우지점", 0, false)? {
+            doc.fill("다우지점", " ")?;
+        }
+        placed.insert("다우지점".to_string());
+    }
+    let daw = if names.contains("다우지점") && !o.daw_off {
         daw_runs(&o.daw)
     } else {
         vec![]
@@ -759,7 +768,7 @@ pub fn situation(
     if ctx.kind == Kind::Daily {
         vals.insert("강수량".into(), String::new()); // 그 칸은 줄 간격 85% 라 두 줄부터 겹친다 — 같은 내용이 오늘 · 내일 칸 아래에 있다
     }
-    if !daw_plain.is_empty() {
+    if !daw_plain.is_empty() && !o.daw_off {
         vals.insert("다우지점".into(), daw_plain);
     }
     for (k, v) in &vals {

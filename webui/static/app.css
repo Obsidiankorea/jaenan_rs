@@ -683,3 +683,131 @@ html.web .wc, html.web #folder, html.web #logdir, html.web #wiki-nav, html.web #
 .wxg .wn{color:var(--ink2);white-space:nowrap}
 .wxg .wv{font-weight:500}
 .wxg .ws{font-size:12px}.wxg .wn.ws{padding-left:12px;color:var(--ink3)}.wxg .wv.ws{font-weight:400}
+
+/* ── 일일상황보고 고르기 창 새 판(시안 v3, 사용자 2026-12-14) — 띠 없음 · 왼쪽 고르기 · 오른쪽 문서 꽉 · 떠 있는 단추 ── */
+.crop-box.dv3{width:min(1400px,97vw);height:min(940px,95vh);padding:0;gap:0;display:grid;grid-template-columns:minmax(440px,600px) 1fr;overflow:hidden;background:var(--bg)}
+.dv3 .dl{position:relative;min-height:0;display:flex;flex-direction:column;border-right:1px solid var(--line)}
+.dv3 .dls2{flex:1;overflow:auto;padding:16px 20px 40px;scrollbar-width:none}
+.dv3 .dls2::-webkit-scrollbar,.dv3 .dp::-webkit-scrollbar{width:0;height:0}
+.dv3 .dtb{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:2px 2px 14px}
+.dv3 .dtt{margin:0;font-size:24px;font-weight:700;letter-spacing:-.02em}
+.dv3 .dtt span{font-weight:400;color:var(--ink2);margin-left:6px}
+.dv3 .dbw{position:relative;margin-top:6px}
+.dv3 .dbs{position:absolute;right:4px;bottom:100%;margin-bottom:2px;font-size:10.5px;color:var(--ink3);white-space:nowrap}
+.dv3 .dbx{display:flex;background:var(--panel);border-radius:10px;padding:4px 1px;box-shadow:0 0 0 1px var(--line) inset}
+.dv3 .dbx a{display:flex;flex-direction:column;align-items:center;min-width:38px;padding:0 6px;line-height:1.15;color:inherit;text-decoration:none}
+.dv3 .dbx a+a{border-left:1px solid var(--line)}
+.dv3 .dbx i{font-style:normal;font-size:10px;color:var(--ink2)}
+.dv3 .dbx b{margin-top:2px;font:700 16px/1 "SF Pro Display","Bahnschrift","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:.02em}
+.dv3 .dbx b small{font-size:9.5px;font-weight:600;color:var(--ink2);margin-left:1px}
+.dv3 .dbx b.no{color:var(--warn)}
+.dv3 .dbx a:hover i,.dv3 .dbx a:hover b{color:var(--acc)}
+.dv3 section{margin-bottom:26px}
+.dv3 .dh{display:flex;align-items:center;gap:8px;margin:4px 2px 10px;font-size:18px;font-weight:700;letter-spacing:-.01em}
+.dv3 .dh .dnm{margin-left:auto;font-size:12px;font-weight:500;color:var(--ink3);text-decoration:none;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dv3 .dh .dnm[data-fp]:hover{color:var(--acc);text-decoration:underline;cursor:pointer}
+.dv3 .dhb{margin-left:auto;display:flex;align-items:center;gap:6px}
+.dv3 .dwxst{font-size:12px;color:var(--ink3)}.dv3 .dwxst.warn{color:var(--warn)}
+.dv3 .dib{width:30px;height:30px;border-radius:15px;border:1px solid var(--line);background:var(--panel);color:var(--ink2);cursor:pointer}
+.dv3 .dib:hover,.dv3 .dib.act{background:var(--ink);color:var(--panel)}
+.dv3 .dcard{background:var(--panel);border-radius:14px;padding:8px 10px 6px;box-shadow:0 0 0 1px var(--line) inset}
+.dv3 .dch{display:flex;align-items:center;gap:8px;padding:4px 4px 0;font-size:14px}
+.dv3 .dqt{font-size:12px;color:var(--ink3);font-variant-numeric:tabular-nums}.dv3 .dqt.old{color:var(--warn)}
+.dv3 .dupd{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 10px 0 8px;border:none;border-radius:12px;background:color-mix(in srgb,var(--acc) 13%,transparent);color:var(--acc);font:600 12px/1 var(--sans);cursor:pointer}
+.dv3 .dupd:hover{background:var(--acc);color:#fff}
+.dv3 .dsrt{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);font:600 12px/1 var(--sans);cursor:pointer}
+.dv3 .dsrt i{width:6px;height:6px;border-radius:50%;background:var(--ok)}
+.dv3 .dsrt.kma i{background:var(--acc)}.dv3 .dsrt.sub i{background:var(--warn)}
+.dv3 .dsrt em{font-style:normal;color:var(--ink3);font-weight:400}
+.dv3 .dwt{position:relative;transition:opacity .2s}
+.dv3 .dwt.busy{opacity:.45}
+.dv3 .dwtb{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums;margin:6px 0 8px}
+.dv3 .dwtb th,.dv3 .dwtb td{text-align:center;padding:5px 0;width:44px}
+.dv3 .dwtb tr:first-child th{font-weight:600;color:var(--ink2);font-size:12.5px}
+.dv3 .dwtb tr+tr>*{border-top:1px solid var(--line)}
+.dv3 .dwtb th.lab{width:auto;text-align:left;padding-left:4px;white-space:nowrap;position:relative}
+.dv3 .dwtb .gap{width:22px;color:var(--acc);font-weight:700;cursor:pointer}
+.dv3 .dwtb .gap:hover{background:color-mix(in srgb,var(--acc) 10%,transparent)}
+.dv3 .dwtb.open{animation:dvdrop .25s ease-out}
+@keyframes dvdrop{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+.dv3 .per{display:inline-flex;align-items:center;gap:3px;padding:2px 7px;margin-left:-7px;border-radius:7px;cursor:pointer;position:relative}
+.dv3 .per:hover{background:var(--panel2)}
+.dv3 .per i{font-style:normal;font-size:10px;color:var(--ink3)}
+.dv3 .rm{position:absolute;right:2px;top:50%;transform:translateY(-50%) scale(.6);width:18px;height:18px;border-radius:50%;background:var(--bad);color:#fff;font:700 13px/18px sans-serif;text-align:center;opacity:0;cursor:pointer;transition:.15s}
+.dv3 tr.rain:hover .rm{opacity:1;transform:translateY(-50%) scale(1)}
+.dv3 .perp{position:absolute;top:calc(100% + 6px);left:0;z-index:30;width:236px;background:var(--panel);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.25),0 0 0 1px var(--line);padding:10px;font-weight:500;cursor:default}
+.dv3 .perp .pr{display:flex;align-items:center;gap:8px}
+.dv3 .perp input{width:64px;height:32px;border:1px solid var(--line2);border-radius:8px;background:var(--panel2);color:var(--ink);font:600 16px var(--sans);text-align:center}
+.dv3 .perp .btn{margin-left:auto}
+.dv3 .perp p{margin:6px 2px 0;font-size:12px;font-weight:400}
+.dv3 .fold,.dv3 .addr{display:inline-flex;align-items:center;gap:6px;margin:0 0 6px 2px;padding:4px 8px;border-radius:8px;font-size:13px;font-weight:600;color:var(--acc);cursor:pointer}
+.dv3 .fold{background:color-mix(in srgb,var(--acc) 10%,transparent)}
+.dv3 .addr{opacity:0;transition:.15s}
+.dv3 .dwt:hover .addr{opacity:1}
+.dv3 .addr:hover{background:color-mix(in srgb,var(--acc) 10%,transparent)}
+.dv3 .addr i{width:18px;height:18px;border-radius:50%;background:var(--acc);color:#fff;font:700 14px/18px sans-serif;text-align:center;font-style:normal}
+.dv3 .dwc{display:flex;align-items:center;gap:8px;padding:2px 4px 8px;font-size:13px;color:var(--ink2);cursor:pointer}
+.dv3 .dwc input{width:15px;height:15px;margin:0;accent-color:var(--acc)}
+.dv3 .dwc b{color:var(--ink);font-weight:600}
+.dv3 .dwc.off span{opacity:.45;text-decoration:line-through}
+.dv3 .dwxo{margin-top:10px;background:var(--panel);border-radius:14px;padding:8px 12px;box-shadow:0 0 0 1px var(--line) inset}
+.dv3 .dsb{display:flex;align-items:center;gap:6px;margin:0 0 10px}
+.dv3 .dgo{display:grid;place-items:center;width:30px;height:30px;border-radius:15px;text-decoration:none;font-size:14px}
+.dv3 .dgo:hover{background:var(--panel2)}
+.dv3 .dskl{font-size:12px;color:var(--ink3);display:flex;align-items:center;gap:4px;margin-right:4px}
+.dv3 .dai{background:linear-gradient(135deg,#5e5ce6,#bf5af2);color:#fff;border:none}
+.dv3 .dtot{display:flex;align-items:center;gap:10px;background:var(--panel);border-radius:14px;padding:10px 14px;box-shadow:0 0 0 1px var(--line) inset;margin-bottom:8px}
+.dv3 .dtot>b{font-size:22px;letter-spacing:-.02em}
+.dv3 .dtot .chips{margin-left:auto;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px}
+.dv3 .dtot .chips span{font-size:11.5px;background:var(--panel2);border-radius:7px;padding:2px 7px;color:var(--ink2)}
+.dv3 .dtot .chips b{color:var(--ink);margin-left:3px}
+/* 오른쪽 — 문서 꽉, 떠 있는 단추 */
+.dv3 .dr{position:relative;min-height:0;display:flex;background:color-mix(in srgb,var(--ink) 12%,var(--bg))}
+.dv3 .dp{flex:1;overflow:auto;scrollbar-width:none}
+.dv3 .dpp{display:block}
+.dv3 .dpg{position:relative;background:#fff}
+.dv3 .dpg img{display:block;width:100%;height:auto}
+.dv3 .dpgb{position:absolute;top:10px;left:12px;z-index:4;font-size:11.5px;color:#55606e;background:rgba(255,255,255,.88);backdrop-filter:blur(8px);border-radius:10px;padding:3px 9px;box-shadow:0 1px 6px rgba(0,0,0,.12)}
+.dv3 .dpst{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:6;font-size:11.5px;color:#55606e;background:rgba(255,255,255,.88);backdrop-filter:blur(8px);border-radius:10px;padding:3px 10px;box-shadow:0 1px 6px rgba(0,0,0,.12);white-space:nowrap;pointer-events:none}
+.dv3 .dfl{position:absolute;bottom:16px;z-index:8;display:flex;align-items:center;gap:8px;padding:6px;border-radius:26px;background:rgba(255,255,255,.8);backdrop-filter:blur(18px) saturate(1.6);box-shadow:0 10px 30px rgba(0,0,0,.2),0 0 0 1px rgba(0,0,0,.06)}
+.dv3 .dfab{right:16px}
+.dv3 .dfab .btn{height:38px;padding:0 18px;border-radius:19px}
+.dv3 .dfab .btn:not(.pri){background:rgba(0,0,0,.06);color:#1d2530;border:none}
+.dv3 .dfab .btn.pri{padding:0 24px}
+.dv3 .dpn{left:16px}
+.dv3 .dpn button{display:flex;align-items:center;gap:10px;height:38px;padding:0 16px;border:none;border-radius:19px;background:transparent;color:#1d2530;font:inherit;cursor:pointer}
+.dv3 .dpn button:hover{background:rgba(0,0,0,.06)}
+.dv3 .dpl{font-size:12.5px;color:#66717f;font-variant-numeric:tabular-nums}
+.dv3 .dx{position:absolute;top:12px;right:14px;z-index:8;width:32px;height:32px;border-radius:16px;border:none;background:rgba(255,255,255,.82);backdrop-filter:blur(18px);box-shadow:0 4px 14px rgba(0,0,0,.16),0 0 0 1px rgba(0,0,0,.06);color:#55606e;cursor:pointer}
+.dv3 .dx:hover{background:#fff;color:#111}
+.dv3 .dz{position:absolute;left:0;right:0;z-index:3;display:none;align-items:center;justify-content:center;overflow:hidden;border-radius:4px;background:rgba(255,255,255,.7);backdrop-filter:blur(1.5px)}
+.dv3 .dz.on{display:flex}
+.dv3 .dz.on::before{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(22,131,192,.14) 50%,transparent 70%);animation:dvsh 1s infinite}
+.dv3 .dz.done{display:block;background:none;backdrop-filter:none;box-shadow:0 0 0 2px rgba(63,185,138,.75);transition:box-shadow .8s}
+@keyframes dvsh{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+.dv3 .dz span{position:relative;display:flex;align-items:center;gap:6px;font:600 12px var(--sans);color:#1683c0;background:#fff;border-radius:12px;padding:4px 12px;box-shadow:0 2px 10px rgba(0,0,0,.14)}
+.dv3 .spin{width:11px;height:11px;border:2px solid #cfe3fb;border-top-color:#1683c0;border-radius:50%;animation:dvrot .7s linear infinite}
+@keyframes dvrot{to{transform:rotate(360deg)}}
+.dv3 .dlogo{position:absolute;z-index:4;border:none;background:transparent;border-radius:4px;cursor:pointer}
+.dv3 .dlogo:hover{box-shadow:0 0 0 2px rgba(22,131,192,.6)}
+.dv3 .dlogo:hover::after{content:"로고 바꾸기";position:absolute;left:0;top:calc(100% + 4px);font:600 11px var(--sans);color:#fff;background:#1683c0;border-radius:6px;padding:2px 7px;white-space:nowrap}
+.dv3 .dlp{position:absolute;z-index:9;width:260px;background:var(--panel);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.25),0 0 0 1px var(--line);padding:6px}
+.dv3 .dlp .li{padding:7px 10px;border-radius:8px;cursor:pointer;font-size:13.5px}
+.dv3 .dlp .li:hover{background:var(--panel2)}
+.dv3 .dlp .li.sel{color:var(--acc);font-weight:600}
+.dv3 .dlp .li.add{border-top:1px solid var(--line);margin-top:4px;color:var(--acc);font-weight:600}
+.dv3 .dlp small{color:var(--ink3);font-weight:400}
+.dv3 .fthumb{position:absolute;width:5px;border-radius:3px;background:rgba(0,0,0,.32);opacity:0;transition:opacity .35s;pointer-events:none;z-index:20}
+.dv3 .fthumb.on{opacity:1;transition:opacity .1s}
+.dv3 [hidden]{display:none !important}
+.dv3 .dwr{display:flex;align-items:center;gap:8px}
+.dv3 .dwr .dwc{flex:1;min-width:0}
+.dv3 .dwe{flex:none;height:24px;padding:0 10px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink2);font:600 12px var(--sans);cursor:pointer;margin-bottom:8px}
+.dv3 .dwe:hover,.dv3 .dwe.act{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.dv3 .dwp{margin:0 2px 8px;padding:10px 12px;border-radius:10px;background:var(--panel2);display:grid;gap:8px;font-size:13px;animation:dvdrop .2s ease-out}
+.dv3 .dwp .row{display:flex;align-items:center;gap:6px}
+.dv3 .dwk{width:34px;color:var(--ink3);font-size:12px}
+.dv3 .dseg{display:inline-flex;background:var(--line);border-radius:8px;padding:2px}
+.dv3 .dseg b{font-weight:500;font-size:12.5px;padding:3px 10px;border-radius:6px;cursor:pointer}
+.dv3 .dseg b.on{background:var(--panel);box-shadow:0 1px 3px rgba(0,0,0,.14);font-weight:600}
+.dv3 .dwp input{width:52px;height:28px;border:1px solid var(--line2);border-radius:7px;background:var(--panel);color:var(--ink);text-align:center;font:600 13px var(--sans)}

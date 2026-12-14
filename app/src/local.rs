@@ -84,9 +84,13 @@ async fn nuri_direct() -> Vec<Option<Vec<u8>>> {
     }
 }
 
-fn logo() -> Option<PathBuf> {
-    let name = home::prefs()
+fn logo(p: &serde_json::Map<String, serde_json::Value>) -> Option<PathBuf> {
+    // 미리보기에서 로고를 바꾸면 그 값(설정에도 저장한다) — 없으면 설정
+    let prefs = home::prefs();
+    let name = p
         .get("logo")
+        .filter(|v| v.as_str().is_some_and(|s| !s.is_empty()))
+        .or_else(|| prefs.get("logo"))
         .and_then(|v| v.as_str())
         .map(String::from)
         .filter(|s| !s.is_empty())
@@ -583,9 +587,10 @@ pub fn fill(
         icons: p.get(wicon_key).and_then(|v| v.as_str()).unwrap_or("icon") != "text",
         icon_mm: p.get("wicon_mm").and_then(|v| v.as_f64()).unwrap_or(8.0),
         icon_dir: root.join("template/icons/weather"),
-        logo: logo(),
+        logo: logo(p),
         maps: g.maps.clone(),
         daw: g.daw.clone(),
+        daw_off: kind == Kind::Daily && p.get("daw_show").and_then(|v| v.as_bool()) == Some(false),
         page2: (kind == Kind::Daily)
             .then(|| page2(p, &g.tm12, log, auto))
             .flatten(),
@@ -795,7 +800,7 @@ pub fn climate(
         };
         let env = c::Env {
             root: root.clone(),
-            logo: logo(),
+            logo: logo(&home::prefs()),
         };
         let out_dir = home::out_dir();
         std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
