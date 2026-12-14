@@ -24,6 +24,21 @@ fn e<E: std::fmt::Display>(x: E) -> String {
     x.to_string()
 }
 
+/// 꼭지 동그라미 — 글 속 `ch` 를 지름 `mm` · 색 `rgb`('#rrggbb') 동그라미 도형으로
+#[derive(Debug, Clone)]
+pub struct Dot {
+    pub ch: char,
+    pub mm: f64,
+    pub rgb: String,
+}
+
+/// '#rrggbb' → 한글 색 값(0x00BBGGRR)
+pub fn bgr(rgb: &str) -> i64 {
+    let h = rgb.trim_start_matches('#');
+    let v = |i: usize| i64::from_str_radix(h.get(i..i + 2).unwrap_or("00"), 16).unwrap_or(0);
+    v(0) | (v(2) << 8) | (v(4) << 16)
+}
+
 /// mm → HWPUNIT(1인치 = 7200)
 pub fn mm(v: f64) -> u32 {
     (v * 7200.0 / 25.4).round() as u32
@@ -386,6 +401,17 @@ impl Doc {
     /// 본문 칸 하나를 줄마다 문단 하나씩으로(rhwp_pictures.mjs `paras` — 상황판단회의 Ⅱ장). 칸을 걷어 내고 첫 줄은 그 자리에,
     /// 다음 줄들은 문단을 갈라 새 문단에(칸 문단 모양을 물려받고, 칸 앞 글자를 똑같이 앞에 둔다)
     pub fn para_lines(&mut self, name: &str, lines: &[Vec<ParaRun>]) -> Result<()> {
+        self.para_lines_with(name, lines, None)
+    }
+
+    /// [`para_lines`] + 꼭지 글자(`Dot.ch`)를 글자처럼 취급한 동그라미 도형으로 바꾼다 —
+    /// 1쪽 '기상특보' 앞 동그라미(지름 2mm · 남색 · 선 없음)와 같은 개체로(사용자 2026-12-14)
+    pub fn para_lines_with(
+        &mut self,
+        name: &str,
+        lines: &[Vec<ParaRun>],
+        dot: Option<&Dot>,
+    ) -> Result<()> {
         let f = self
             .fields()
             .into_iter()
@@ -411,6 +437,7 @@ impl Doc {
             None
         };
         self.core.remove_field_at(s, p, a).map_err(e)?;
+        let mut marks: Vec<(usize, usize)> = vec![];
         for (i, runs) in lines.iter().enumerate() {
             if i > 0 {
                 let len = self.core.get_paragraph_length_native(s, p).map_err(e)?;
@@ -451,7 +478,61 @@ impl Doc {
                 }
                 at += n;
             }
+            if let Some(d) = dot {
+                for (i, c) in text.chars().enumerate() {
+                    if c == d.ch {
+                        marks.push((p, a + i));
+                    }
+                }
+            }
         }
+        // 줄을 다 쓴 뒤 뒤에서부터 도형으로 — 쓰는 중에 넣으면 문단 가르기 길이가 어긋나 끝 글자가 다음 줄로 간다
+        if let Some(d) = dot {
+            for (p, off) in marks.into_iter().rev() {
+                self.circle_at(s, p, off, d)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// 문단 (s, p) 의 off 자리 글자 하나를 동그라미 도형(글자처럼 취급)으로 바꾼다
+    fn circle_at(&mut self, s: usize, p: usize, off: usize, d: &Dot) -> Result<()> {
+        self.core.delete_text_native(s, p, off, 1).map_err(e)?;
+        let w = mm(d.mm);
+        let r: Value = serde_json::from_str(
+            &self
+                .core
+                .create_shape_control_native(
+                    s,
+                    p,
+                    off,
+                    w,
+                    w,
+                    0,
+                    0,
+                    true,
+                    "Square",
+                    "ellipse",
+                    false,
+                    false,
+                    &[],
+                )
+                .map_err(e)?,
+        )
+        .map_err(e)?;
+        let (pi, ci) = (
+            r["paraIdx"].as_u64().ok_or("도형 문단이 없다")? as usize,
+            r["controlIdx"].as_u64().ok_or("도형 번호가 없다")? as usize,
+        );
+        let props = json!({
+            "fillType": "solid",
+            "fillBgColor": bgr(&d.rgb),
+            "lineType": 0,
+            "borderWidth": 0,
+        });
+        self.core
+            .set_shape_properties_native(s, pi, ci, &props.to_string())
+            .map_err(e)?;
         Ok(())
     }
 
@@ -984,6 +1065,33 @@ impl Doc {
                 )
                 .map_err(e)?;
         }
+        Ok(())
+    }
+    /// 칸 i 번째 문단의 [start, end) 글자에만 글자 모양(색 등)
+    #[allow(clippy::too_many_arguments)]
+    pub fn cell_char_at(
+        &mut self,
+        t: &TableAt,
+        r: u16,
+        c: u16,
+        i: usize,
+        start: usize,
+        end: usize,
+        props: Value,
+    ) -> Result<()> {
+        let ci = self.cell_index(t, r, c)?;
+        self.core
+            .apply_char_format_in_cell_native(
+                t.section,
+                t.para,
+                t.control,
+                ci,
+                i,
+                start,
+                end,
+                &props.to_string(),
+            )
+            .map_err(e)?;
         Ok(())
     }
     /// 칸 첫 문단 모양(정렬 등 — rhwp_table.mjs `para`)

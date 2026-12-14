@@ -548,6 +548,48 @@ async fn wait17(mut say: impl FnMut(String)) -> (bool, String) {
     (false, last)
 }
 
+/// '05시 대기'(카톡보고) — 05시 전이면 05:00 까지 기다린 뒤, 05시 정시 AWS 관측이 API 에 올라올 때까지 30초마다(최대 15분).
+/// 05:59 까지 눌렀을 때만 기다린다(그 뒤면 바로). → (올라왔나, 마지막 상태 글)
+async fn wait05(mut say: impl FnMut(String)) -> (bool, String) {
+    const HOST: &str = "https://apihub-pub.kma.go.kr";
+    let now = Local::now().naive_local();
+    let day = now.format("%Y%m%d").to_string();
+    let five = now.date().and_hms_opt(5, 0, 0).unwrap_or(now);
+    if now < five {
+        let secs = (five - now).num_seconds().max(0) as u64;
+        say(format!(
+            "[05시 대기] 05:00 까지 {}분 기다림",
+            secs.div_ceil(60)
+        ));
+        tokio::time::sleep(std::time::Duration::from_secs(secs)).await;
+    }
+    let url = format!("{HOST}/api/typ01/url/awsh.php?tm={day}0500&help=0&authKey=");
+    let mut last = String::from("05시 관측 아직");
+    for n in 0..30 {
+        let rows = crate::kma::get(&url)
+            .await
+            .ok()
+            .map(|b| {
+                String::from_utf8_lossy(&b)
+                    .lines()
+                    .filter(|l| !l.starts_with('#') && l.split_whitespace().count() >= 6)
+                    .count()
+            })
+            .unwrap_or(0);
+        if rows > 0 {
+            last = format!("05시 관측 {rows}곳");
+            say(format!("[05시 대기] {last} 올라옴 — 만든다"));
+            return (true, last);
+        }
+        say(format!(
+            "[05시 대기] {last} — 30초 뒤 다시 확인({}/30)",
+            n + 1
+        ));
+        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+    }
+    (false, last)
+}
+
 /// 이 PC 에서 만드는 보고서의 단계(`jaenan_core::steps`) — 진행 칸 글로 바로 보이고, 끝나면 단계별 시간 한 줄
 #[derive(Clone, Default)]
 struct StepLog(std::sync::Arc<Mutex<Vec<(String, std::time::Instant)>>>);
@@ -572,9 +614,15 @@ impl StepLog {
 }
 
 async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String, opts: Value) {
-    let wait = task == "wait17";
+    let w05 = task == "wait05";
+    let wait = task == "wait17" || w05;
+    let (wh, wtag) = if w05 {
+        ("05", "wait05")
+    } else {
+        ("17", "wait17")
+    };
     let name = if wait {
-        format!("{}(17시 대기)", card_name(&key, &key))
+        format!("{}({wh}시 대기)", card_name(&key, &key))
     } else {
         card_name(&key, &task)
     };
@@ -585,20 +633,33 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
     // 17시 대기 — 기다리는 동안은 다른 보고서를 막지 않는다(차례 자물쇠 앞에서 기다림). 기준은 그날 17:00(17시 전에 눌렀어도)
     let mut pre_log = vec![];
     let (task, dt) = if wait {
-        let (ok, last) = wait17(|m| {
+        let now = Local::now().naive_local();
+        let say = |m: String, pre_log: &mut Vec<String>| {
             ev(json!({"t": "log", "id": jid, "text": m.clone()}));
             ev(json!({"t": "job", "id": jid, "step": m.clone()}));
             pre_log.push(m);
-        })
-        .await;
+        };
+        let (ok, last) = if !w05 {
+            wait17(|m| say(m, &mut pre_log)).await
+        } else if now.format("%H").to_string().as_str() < "06" {
+            wait05(|m| say(m, &mut pre_log)).await
+        } else {
+            (true, "06시 넘어 바로".to_string()) // 05:59 지나 누르면 기다리지 않는다
+        };
         if !ok {
-            // 17시 발표가 둘 다 오지 않으면 만들지 않는다 — 다른 시각 자료로 만든 보고서가 17시 보고로 나가지 않게
-            let m = format!(
-                "17시 발표가 60분 안에 API 에 다 올라오지 않아 만들지 않았습니다({last}) — 올라온 뒤 다시 누르세요"
-            );
+            // 발표가 오지 않으면 만들지 않는다 — 다른 시각 자료로 만든 보고서가 그 시각 보고로 나가지 않게
+            let m = if w05 {
+                format!(
+                    "05시 관측이 15분 안에 API 에 올라오지 않아 만들지 않았습니다({last}) — 올라온 뒤 다시 누르세요"
+                )
+            } else {
+                format!(
+                    "17시 발표가 60분 안에 API 에 다 올라오지 않아 만들지 않았습니다({last}) — 올라온 뒤 다시 누르세요"
+                )
+            };
             let _ = app.emit("ev", json!({"t": "notice", "kind": "warn", "title": name.clone(), "text": m.clone(), "sticky": true}));
             pre_log.push(m.clone());
-            let mut log = JobLog::new(format!("{key}-wait17"), &name);
+            let mut log = JobLog::new(format!("{key}-{wtag}"), &name);
             for x in pre_log {
                 log.add(&x);
             }
@@ -614,7 +675,14 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
                 .remove(&jid);
             return;
         }
-        let d = if dt.get(8..10).is_some_and(|h| h < "17") {
+        let d = if w05 {
+            // 05:59 까지는 기준 05:00(그날)
+            if now.format("%H").to_string().as_str() < "06" {
+                format!("{}0500", now.format("%Y%m%d"))
+            } else {
+                dt
+            }
+        } else if dt.get(8..10).is_some_and(|h| h < "17") {
             format!("{}1700", &dt[..8])
         } else {
             dt
@@ -632,7 +700,7 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
     }
     let mut log = JobLog::new(
         if wait {
-            format!("{key}-wait17")
+            format!("{key}-{wtag}")
         } else if key == task {
             key.clone()
         } else {

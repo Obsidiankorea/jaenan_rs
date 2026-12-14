@@ -128,7 +128,12 @@ pub async fn call(
         ("opt_watch", "카톡방들") => Ok(json!([])),
         ("opt_watch", "소리") => Ok(json!(true)),
         ("opt_watch", "알림답") => Ok(json!(false)),
-        ("opt_watch", "켜기" | "저장" | "텔레그램시험") => Err(WATCH_RO.into()),
+        // 켜고 끄기만 서버에 바로(사용자 2026-12-14 — 감시가 안 꺼져 기상청 호출이 많다). 기준 바꾸기는 서버 /watch 화면
+        ("opt_watch", "켜기") => match watch_enable(arg(0).as_bool().unwrap_or(false)).await {
+            Ok(()) => Ok(watch_state().await.1),
+            Err(e) => Err(e),
+        },
+        ("opt_watch", "저장" | "텔레그램시험") => Err(WATCH_RO.into()),
         _ => return None,
     })
 }
@@ -1313,7 +1318,8 @@ fn em_open(app: &AppHandle, path: &str) -> Result<Value, String> {
 // 2026-11-26 정함: 판은 서버 감시 상태를 **보여 주기만** 한다(켜고 끄거나 기준을 바꾸면 모두에게 가는 서버 텔레그램 알림이 바뀐다).
 // PC 감시(카톡방 보내기 · 경보음 · 팝업 뒤 긴급보고서)는 5단계에서 이 PC 안에서 도는 감시로 다시 만든다.
 
-const WATCH_RO: &str = "Rust 판 감시 판은 보기만 합니다 — 서버 감시를 켜고 끄거나 기준을 바꾸려면 서버 감시 화면(/watch)에서. PC 감시는 5단계에서";
+const WATCH_RO: &str =
+    "감시 기준을 바꾸려면 서버 감시 화면(/watch)에서 — 이 판은 켜고 끄기만 합니다";
 
 async fn watch_status() -> Result<Value, String> {
     match call_server(
@@ -1329,6 +1335,27 @@ async fn watch_status() -> Result<Value, String> {
         (401, _) => Err("서버 토큰이 없거나 틀렸습니다".into()),
         (404, _) => Err("서버에 감시가 없습니다(옛 판)".into()),
         (c, r) => Err(format!("HTTP {c} {}", s(&r["error"]))),
+    }
+}
+
+/// 서버 감시 켜기 · 끄기(PUT /api/watch/config {"enabled"})
+async fn watch_enable(on: bool) -> Result<(), String> {
+    match call_server(
+        reqwest::Method::PUT,
+        &home::server_url(),
+        "/api/watch/config",
+        Some(&json!({"enabled": on})),
+        8,
+    )
+    .await?
+    {
+        (200, _) => Ok(()),
+        (401, _) => Err("서버 토큰이 없거나 틀렸습니다".into()),
+        (c, r) => Err(format!(
+            "감시를 {}지 못함 — HTTP {c} {}",
+            if on { "켜" } else { "끄" },
+            s(&r["error"])
+        )),
     }
 }
 
@@ -1412,7 +1439,7 @@ async fn watch_state() -> (Value, Value) {
         "서버 감시 꺼짐".into()
     };
     let mut l2 = format!(
-        "마지막 확인 {} · 다음 {} · 보기만(바꾸려면 서버 /watch 화면)",
+        "마지막 확인 {} · 다음 {} · 기준은 서버 /watch 화면에서",
         hm(&r["last_check"]),
         hm(&r["next_check"])
     );

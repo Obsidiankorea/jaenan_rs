@@ -29,8 +29,6 @@ fn s(v: &Value) -> String {
 // ── Rust 판이 아직 따르지 않는 스방 선택 — 판에 빨간 글로(화면 webui/static/panels/opt_hwp.js · opt_kakao.js · opt_emergency.js 의 d.warn,
 //    파이썬 판 읽기는 warn 을 주지 않아 그쪽 화면은 그대로). 옮기면 여기서 뺀다 ──
 
-/// 카톡보고 강수량 기준(평균 · 병기) — Rust 판 카톡보고는 기상청 AWS 만
-pub const WARN_KAKAO_AVG: &str = "Rust 판 카톡보고는 아직 스방 평균강수량을 쓰지 않습니다 — 평균 · 병기를 골라도 기상청 AWS 대표지점으로 넣습니다.";
 // ── 키 표(파이썬 판 모듈의 키들 그대로) ──
 
 pub const KEYS_WEATHER: &[&str] = &[
@@ -184,7 +182,7 @@ pub fn read(ns: &str, p: &Map<String, Value>) -> Option<Value> {
             json!({"v": pick(p, KEYS_DAILY)})
         }
         "opt_kakao" => {
-            json!({"v": pick(p, KEYS_KAKAO), "wait0500": part_on(p, "kakao", "wait0500"), "bangjae": false, "warn": {"precip": WARN_KAKAO_AVG}})
+            json!({"v": pick(p, KEYS_KAKAO), "wait0500": part_on(p, "kakao", "wait0500"), "bangjae": false})
         }
         "opt_alertimg" => json!({"v": pick(p, KEYS_ALERT), "codes": SCHEMA["alert_codes"],
               "valid_only": p.get("alert_valid_only").and_then(|v| v.as_bool()).unwrap_or(true),

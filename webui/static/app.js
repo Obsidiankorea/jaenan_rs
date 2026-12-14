@@ -29,7 +29,7 @@ const FAKE = {
       { key: "typhoon", name: "태풍 예상경로보고", group: "풍수해", ext: "hwp", server: true, desc: "태풍 표 · 진로도 · 이름 뜻 · 예상진로 비교", opts: [{ k: "title", label: "제목", type: "text" }, { k: "typ", label: "태풍 번호", type: "int", hint: "비우면 진행 중인 태풍" }] },
       { key: "typhoon_brief", name: "태풍 4기관 브리핑", group: "풍수해", ext: "html", server: true, desc: "휴대폰으로 보는 예상진로 · 반경 · 경남 강풍권 시간(HTML 한 파일). 태풍이 있을 때만 — 없으면 [샘플 보기]", opts: [{ k: "typ", label: "태풍 번호", type: "int", hint: "비우면 진행 중인 태풍" }] },
       { key: "winter", name: "기상 전망 보고", group: "기후재난", ext: "hwp", server: true, desc: "통보문 종합 · 특보 · 그림 셋 · 이틀 최저/최고", opts: [{ k: "title", label: "제목", type: "text" }] },
-      { key: "winter5", name: "상세 기상 전망 보고", group: "기후재난", ext: "hwp", server: true, desc: "통보문 · 특보 · 기온 분포도 · 닷새 최저/최고", opts: [{ k: "at", label: "기준 시각", type: "dt", hint: "비우면 오늘 11:00 (위 기준 일시를 손으로 바꿨으면 그 시각)" }, { k: "title", label: "제목", type: "text" }, { k: "dist", label: "기온 분포도", type: "choice", values: [["auto", "자동"], ["cmt", "날씨해설 그림"], ["six", "6칸 합성"]], default: "auto", hint: "자동 = 날씨해설 그림(예전 글까지 찾음) → 없으면 단기예보 최저 · 최고 6칸 합성" }] },
+      { key: "winter5", name: "상세 기상 전망 보고", group: "기후재난", ext: "hwp", server: true, desc: "통보문 · 특보 · 기온 분포도 · 닷새 최저/최고", opts: [{ k: "at", label: "기준 시각", type: "dt", hint: "처음엔 오늘 11:00 — 날짜나 시만 눌러 고치세요" }, { k: "title", label: "제목", type: "text" }, { k: "dist", label: "기온 분포도", type: "choice", values: [["auto", "자동"], ["cmt", "날씨해설 그림"], ["six", "6칸 합성"]], default: "auto", hint: "자동 = 날씨해설 그림(예전 글까지 찾음) → 없으면 단기예보 최저 · 최고 6칸 합성" }] },
       { key: "cold", name: "한파 대처상황 보고", group: "기후재난", ext: "hwp", server: true, desc: "한파특보 표 · 예보 기온 범위 · 그림 셋", opts: [{ k: "start", label: "기간 시작", type: "date", hint: "제목의 기간 — 고르면 제목이 바뀝니다" }, { k: "end", label: "기간 끝", type: "date" }, { k: "title", label: "제목", type: "text" }, { k: "stage", label: "위기경보 칸", type: "text" }] },
       { key: "snow", name: "대설 대처 상황 보고", group: "기후재난", ext: "hwp", server: true, desc: "특보 · 24시간 신적설 · 강수형태 분포도", opts: [{ k: "start", label: "기간 시작", type: "date", hint: "제목의 기간 — 고르면 제목이 바뀝니다" }, { k: "end", label: "기간 끝", type: "date" }, { k: "title", label: "제목", type: "text" }] }] }),
   alerts: () => ({ ok: true, items: [{ name: "호우경보", regions: ["거제", "통영"], warn: true }, { name: "호우주의보", regions: ["창원", "고성", "남해"], warn: false }, { name: "강풍주의보", regions: ["남해", "거제", "통영"], warn: false }, { name: "폭염중대경보", regions: ["밀양", "창녕"], warn: true }, { name: "폭염경보", regions: ["함안", "의령", "합천"], warn: true }, { name: "폭염주의보", regions: ["진주", "산청"], warn: false }] }),
@@ -85,7 +85,7 @@ function card(r) {
     <div class="th">${thumb(r)}</div>
     <div class="cb"><b><span class="tag ${tag}">${tag.toUpperCase()}</span>${esc(r.name)}</b><p>${esc(r.desc)}</p>
       <div class="cf">${r.gui || (!r.server && r.ext !== "hwp") ? '<span class="where"><i></i>이 PC</span>' : `<span class="where"><i${r.server ? ' class="s"' : ""}></i>${r.server || (S.eng.engine === "rhwp" && S.eng.pc.includes(r.key)) ? `${S.eng.engine} · 이 PC` : "이 PC (한글)"}</span>`}
-        <span class="sp"></span>${r.key === "weather" ? `<button class="mk w17" data-w17="${esc(r.key)}" title="오늘 17시 발표(통보문 · 단기예보)가 기상청 API 에 다 올라올 때까지 1분마다 확인하고, 올라오면 바로 만듭니다(최대 60분 · 기준 17:00)">17시 대기</button>` : ""}${r.gui ? "" : `<button class="pk${S.pick.has(r.key) ? " on" : ""}" data-cpick="${esc(r.key)}" title="여러 개 고르기 — 고른 뒤 [모두 만들기] (Ctrl+누르기도 됨)" aria-label="${esc(r.name)} 고르기" aria-pressed="${S.pick.has(r.key)}"><svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg></button>`}<button class="mk" data-mk="${esc(r.key)}" title="${r.gui ? "옵션 열기" : "기본 옵션으로 바로 만들기"}" aria-label="${esc(r.name)} 바로 만들기"><svg viewBox="0 0 24 24"><path d="m7 4 13 8-13 8z"/></svg></button></div></div></div>`;
+        <span class="sp"></span>${r.key === "weather" ? `<button class="mk w17" data-w17="${esc(r.key)}" title="오늘 17시 발표(통보문 · 단기예보)가 기상청 API 에 다 올라올 때까지 1분마다 확인하고, 올라오면 바로 만듭니다(최대 60분 · 기준 17:00)">17시 대기</button>` : ""}${r.key === "kakao" ? `<button class="mk w17" data-w05="kakao" title="05시 전이면 05:00 까지 기다렸다가 05시 관측이 기상청 API 에 올라오면 바로 만듭니다(30초마다 · 최대 15분 · 기준 05:00). 06시 넘어 누르면 바로 만듭니다">05시 대기</button>` : ""}<button class="mk" data-mk="${esc(r.key)}" title="${r.gui ? "옵션 열기" : "기본 옵션으로 바로 만들기"}" aria-label="${esc(r.name)} 바로 만들기"><svg viewBox="0 0 24 24"><path d="m7 4 13 8-13 8z"/></svg></button></div></div></div>`;
 }
 function draw() {
   const g = S.tab, q = S.q.trim();
@@ -307,6 +307,8 @@ function openDr(k) {
 }
 /* 제목 · 기간 미리 채우기 — 보고서가 쓸 기본값 그대로(고칠 수 있다). 손으로 고친 칸은 다시 덮지 않는다(data-auto) */
 async function fillDefaults(r, only) {
+  // 상세기상전망 기준 시각 — 빈 칸 대신 그날 11:00(위 기준 일시를 손으로 바꿨으면 그 시각)을 채워 둔다. 날짜 · 시만 눌러 고친다(사용자 2026-12-14)
+  if (r.key === "winter5" && !only) { const e = $("o-at"); if (e && !e.value) e.value = toLocal(S.pinned ? baseT() : baseT().slice(0, 8) + "1100"); }
   if (!(r.opts || []).some(o => ["title", "start", "end"].includes(o.k))) return;
   const kinds = [...document.querySelectorAll("#o-kinds .on")].map(x => x.dataset.v), typ = $("o-typ")?.value;
   const d12 = v => { const x = fromLocal(v || ""); return x.length >= 8 ? x.padEnd(12, "0").slice(0, 12) : ""; };   // 날짜 칸(YYYY-MM-DD)은 00:00 으로
@@ -1138,6 +1140,7 @@ document.addEventListener("click", e => {
     drawJob(j); API.stop(j.id);
     return;
   }
+  const w05 = e.target.closest("[data-w05]"); if (w05) { e.stopPropagation(); make(w05.dataset.w05, "wait05"); toast("<b>05시 대기</b> 05시 관측이 올라오면 바로 만듭니다 — [진행]에서 볼 수 있습니다", 4000); return; }
   const w17 = e.target.closest("[data-w17]"); if (w17) { e.stopPropagation(); make(w17.dataset.w17, "wait17"); toast("<b>17시 대기</b> 17시 발표가 올라오면 바로 만듭니다 — [진행]에서 볼 수 있습니다", 4000); return; }
   const pk = e.target.closest("[data-cpick]"); if (pk) { e.stopPropagation(); pickToggle(pk.dataset.cpick); return; }
   if (e.target.closest("#pick-go")) { makePicked(); return; }
@@ -1152,7 +1155,7 @@ document.addEventListener("click", e => {
   const nav = e.target.closest(".nav[data-v]"); if (nav) { closeDr(); S.view = nav.dataset.v; document.querySelectorAll(".nav[data-v]").forEach(x => x.classList.toggle("on", x === nav)); draw(); return; }
   const sf = e.target.closest("[data-side]"); if (sf) { openSide(sf.dataset.k); return; }   // 대시보드 · 감시모드 — 가운데 화면
   const c = e.target.closest(".card");
-  if (c && (e.ctrlKey || e.metaKey) && !S.all.find(r => r.key === c.dataset.k)?.gui) { pickToggle(c.dataset.k); return; }
+  // 여러 개 고르기(✓ · Ctrl+누르기)는 뺐다 — 만드는 중에 다른 ▷ 를 누르면 설정 '동시에 만들기' 수만큼 같이 만든다(사용자 2026-12-14)
   if (c && c.dataset.k === "daily" && window.__TAURI__) { make("daily"); return; }   // 일일상황보고 — 고르기 창 하나로(기상 · 1쪽 · 2쪽 · 실시간)
   if (c) openDr(c.dataset.k);
 });

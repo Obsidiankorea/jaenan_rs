@@ -11,6 +11,8 @@ window.OPT = {
   daysStart(days, mm) { const d = OPT.base(); d.setDate(d.getDate() - Math.max(1, +days) + 1); d.setHours(0, 0, 0, 0); return OPT.ymdh(d, mm); },
   /* 설명(.hint · 항목 밑 작은 글)은 감추고 제목 줄 ⓘ 로 펼친다 */
   card: (t, sub, body) => `<section class="card2"><h3>${esc(t)}${sub ? ` <small>${esc(sub)}</small>` : ""}${/class="hint"|<small>/.test(body) ? `<button type="button" class="oi" aria-expanded="false" title="설명" aria-label="${esc(t)} 설명">i</button>` : ""}</h3>${body}</section>`,
+  /* 접는 묶음 — 접혀도 제목 줄에 지금 고른 것(data-sum)이 보인다. 눌러 펼쳐 고친다(사용자 2026-12-14) */
+  fold: (t, id, body, open = false) => `<details class="card2 ofold"${open ? " open" : ""}><summary><b>${esc(t)}</b><span class="osum" data-sum="${id}"></span></summary><div class="obody">${body}</div></details>`,
   hint: t => `<div class="hint">${esc(t)}</div>`,
   /* 판 읽기가 준 경고(d.warn — 지금은 Rust 판만: 아직 따르지 않는 스방 선택). 없으면 빈 글 */
   warn: t => t ? `<div class="msg bad" role="note">⚠ ${esc(t)}</div>` : "",
@@ -62,7 +64,7 @@ window.OPT = {
 (() => {
   const s = document.createElement("style");
   s.textContent = `.set-in .row2.rad{cursor:pointer;align-items:flex-start}.set-in .row2.rad input{margin-top:3px}
-.set-in .row2.oline{flex-wrap:wrap;gap:6px 8px}.set-in .otxt{font-size:12.5px;color:var(--ink2)}
+.set-in .row2.oline{flex-wrap:wrap;gap:6px 8px}.set-in .ofold{padding:0}.set-in .ofold>summary{display:flex;align-items:center;gap:10px;padding:10px 14px;cursor:pointer;list-style:none}.set-in .ofold>summary::-webkit-details-marker{display:none}.set-in .ofold>summary::after{content:"▾";margin-left:auto;color:var(--ink3)}.set-in .ofold[open]>summary::after{content:"▴"}.set-in .ofold>summary b{flex:none;min-width:92px}.set-in .ofold .osum{color:var(--ink2);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.set-in .ofold .obody{padding:0 14px 12px;display:grid;gap:6px}.set-in .ofold .hint,.set-in .ofold .lab small{display:none}.set-in .otop{padding:6px 14px}.set-in .otop .lab small{display:none}.set-in .otxt{font-size:12.5px;color:var(--ink2)}
 .set-in .card2:not(.showi) .hint,.set-in .card2:not(.showi) .lab small{display:none}.set-in .card2>h3{display:flex;align-items:center;gap:6px}.set-in .card2 .oi{margin-left:auto;width:20px;height:20px;border-radius:50%;border:1px solid var(--line2);background:none;color:var(--ink3);font:italic 600 12px/1 serif;cursor:pointer;padding:0}.set-in .card2.showi .oi{color:var(--acc,#2f8cff);border-color:currentColor}.set-in .rads{display:flex;flex-wrap:wrap;gap:0 14px}.set-in .rads .row2.rad{padding:2px 0}.set-in .row2.off{opacity:.45}.set-in .card2 .tg span{cursor:pointer}
 .ocrop{position:fixed;inset:0;z-index:50;background:rgba(5,8,12,.6);display:grid;place-items:center}
 .ocrop .box{background:var(--panel);border:1px solid var(--line2);border-radius:14px;padding:14px 16px;display:grid;gap:10px;box-shadow:0 30px 80px rgba(0,0,0,.5)}

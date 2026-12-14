@@ -467,7 +467,7 @@ pub fn gather(
     let root = home::root();
     let calls0 = f.calls;
     let mut ko = crate::kma::opts_from(p);
-    ko.alerts.pre = p.get(pre_key).and_then(|v| v.as_bool()).unwrap_or(false); // 보고서 옵션 '예비특보 포함'
+    ko.alerts.pre = p.get(pre_key).and_then(|v| v.as_bool()).unwrap_or(true); // 보고서 옵션 '예비특보 포함' — 기본 켬(사용자 2026-12-14)
     // 일일상황보고 강수량 줄(N일간 · 없음) — 첫 줄이 1일이 아니면 그 기간으로(사용자 2026-12-13)
     if kind == Kind::Daily {
         ko.rain_rows = jaenan_core::rain::rows_opt(
@@ -1295,7 +1295,37 @@ pub fn pics(
                         .filter(|v| !v.trim().is_empty())
                         .map(String::from),
                     show_places: pb("alert_show_places", true),
+                    ..Default::default()
                 };
+                // 스방 평균강수량(precip_src avg · both) — 이 PC 가 스방에 닿을 때만. 못 받으면 기상청 AWS 로 대신하고 알린다
+                let mut a = a;
+                let src = p
+                    .get("precip_src")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("aws");
+                if a.do_precip && matches!(src, "avg" | "both") {
+                    let per = jaenan_core::rain::period(&tm12, a.precip_start.as_deref());
+                    if crate::sample::active() {
+                        log.push("[샘플] 스방 자료가 없어 기상청 AWS 로 넣습니다".into());
+                    } else if !crate::bangjae::reachable() {
+                        log.push(
+                            "📢 이 PC 는 스방에 닿지 않아 강수량을 기상청 AWS 로 넣었습니다".into(),
+                        );
+                    } else if let Some((st, en)) = per {
+                        use crate::daily::Source;
+                        match crate::daily::Live.avg(st, en) {
+                            Ok(m) if !m.is_empty() => {
+                                log.push(format!("[강수량] 스방 평균강수량 — 시군 {}곳", m.len()));
+                                a.avg = Some(m);
+                                a.both = src == "both";
+                            }
+                            r => log.push(format!(
+                                "📢 스방 평균강수량을 받지 못해 기상청 AWS 로 넣었습니다{}",
+                                r.err().map(|e| format!("({e})")).unwrap_or_default()
+                            )),
+                        }
+                    }
+                }
                 let (txt, png) = kakao::make(&mut ctx, &root, &a)?;
                 let stem = format!("카톡보고_{}_{}시", &tm12[..8], &tm12[8..10]);
                 files.push(save(&format!("{stem}.txt"), &kakao::file_text(&txt))?);

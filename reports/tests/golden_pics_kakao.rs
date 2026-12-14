@@ -149,3 +149,38 @@ fn temp() {
         assert_eq!(g, w, "기온표 그림 크기가 다르다");
     }
 }
+
+/// 스방 평균강수량을 넘기면 그 값으로 — 병기면 기상청 AWS 를 괄호로(사용자 2026-12-14). 바깥은 부르지 않는다(빈 녹화)
+#[test]
+fn 카톡_강수_스방_평균() {
+    let mut f = Replay {
+        http: HashMap::new(),
+        missed: vec![],
+    };
+    let now = chrono::NaiveDate::from_ymd_opt(2026, 12, 14)
+        .unwrap()
+        .and_hms_opt(16, 0, 0)
+        .unwrap();
+    let mut ctx = Ctx {
+        tm: "202612141600".into(),
+        now,
+        kind: Kind::Weather,
+        fetch: &mut f,
+    };
+    let m: HashMap<String, f64> = [("창원시".to_string(), 12.5), ("거창군".to_string(), 0.0)]
+        .into_iter()
+        .collect();
+    let a = kakao::precip_line_with(&mut ctx, "202612141600", None, Some(&m), false);
+    assert!(
+        a.contains("스방 평균강수량") && a.contains("창원 12.5") && a.contains("거창 0.0"),
+        "{a}"
+    );
+    assert!(a.contains("진주 -"), "없는 시군은 -: {a}");
+    let b = kakao::precip_line_with(&mut ctx, "202612141600", None, Some(&m), true);
+    assert!(b.contains("창원 12.5(-)"), "{b}");
+    let c = kakao::precip_line(&mut ctx, "202612141600", None);
+    assert!(
+        c.contains("기상청 AWS 대표지점") && c.contains("창원 -"),
+        "{c}"
+    );
+}

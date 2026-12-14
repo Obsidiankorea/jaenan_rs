@@ -288,6 +288,15 @@ pub const DOT_COLOR: &str = "#466991";
 /// 꼭지 크기 — 서식 동그라미(2mm)쯤
 pub const DOT_PT: f64 = 10.0;
 
+/// 꼭지 ● 를 1쪽 동그라미와 같은 도형으로(지름 2mm · 남색 · 선 없음) — 글자 ● 는 칸을 채울 때 바꾼다(사용자 2026-12-14)
+pub fn dot() -> jaenan_hwp::Dot {
+    jaenan_hwp::Dot {
+        ch: '●',
+        mm: 2.0,
+        rgb: DOT_COLOR.into(),
+    }
+}
+
 fn piece(text: &str, bold: bool) -> ParaRun {
     ParaRun {
         text: text.into(),

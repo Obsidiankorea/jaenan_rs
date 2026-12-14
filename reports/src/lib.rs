@@ -351,7 +351,7 @@ pub fn daily_preview(
         fire::fill(&mut d, p)?;
     }
     if let Some(p) = p2 {
-        d.para_lines("예방활동", &mois::lines(p))
+        d.para_lines_with("예방활동", &mois::lines(p), Some(&mois::dot()))
             .map_err(|e| e.to_string())?;
     } else {
         d.drop_paras("예방활동", 1, false)
@@ -547,8 +547,19 @@ fn situation_date(tm: &str) -> Option<Vec<Run>> {
     let sp = "\u{2007}".repeat(if m >= 10 { 1 } else { 2 });
     let hh = tm.get(8..10)?;
     let mi = tm.get(10..12).filter(|x| !x.is_empty()).unwrap_or("00");
+    let col = match wd {
+        "토" => Some("#0000ff".to_string()),
+        "일" => Some("#ff0000".to_string()),
+        _ => None,
+    };
     Some(vec![
-        run(&format!("{m}.{sp}{day}.({wd})")),
+        run(&format!("{m}.{sp}{day}.(")),
+        Run {
+            text: wd.to_string(),
+            color: col,
+            ..Default::default()
+        },
+        run(")"),
         run("\n"),
         Run {
             text: format!("{hh}:{mi:0<2}"),
@@ -735,7 +746,7 @@ pub fn situation(
     if names.contains("예방활동") {
         match &o.page2 {
             Some(p) => {
-                doc.para_lines("예방활동", &mois::lines(p))?;
+                doc.para_lines_with("예방활동", &mois::lines(p), Some(&mois::dot()))?;
                 made.rich.push("예방활동".into());
             }
             None => {

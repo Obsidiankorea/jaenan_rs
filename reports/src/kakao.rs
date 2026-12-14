@@ -98,6 +98,10 @@ pub struct KakaoArgs {
     pub precip_start: Option<String>,
     /// 특보 규모에 '개소'까지(SHOW_PLACES, 기본 켬)
     pub show_places: bool,
+    /// 스방 평균강수량 {시군: mm} — 있으면 기상청 AWS 대신(부르는 쪽이 받아 넘긴다)
+    pub avg: Option<HashMap<String, f64>>,
+    /// 평균 옆에 기상청 AWS 를 괄호로 병기(precip_src both)
+    pub both: bool,
 }
 impl Default for KakaoArgs {
     fn default() -> Self {
@@ -105,6 +109,8 @@ impl Default for KakaoArgs {
             do_precip: true,
             precip_start: None,
             show_places: true,
+            avg: None,
+            both: false,
         }
     }
 }
@@ -475,6 +481,17 @@ pub fn current_temps(ctx: &mut Ctx, tm: &str) -> HashMap<&'static str, f64> {
 
 /// 시군 누적강수(기상청 AWS 대표지점) → 그 한 줄(get_precipitation + format_precipitation_text)
 pub fn precip_line(ctx: &mut Ctx, tm: &str, start: Option<&str>) -> String {
+    precip_line_with(ctx, tm, start, None, false)
+}
+
+/// 스방 평균강수량이 있으면 그 값으로(both 면 기상청 AWS 를 괄호로 병기). 시군이 빠지면 '-'
+pub fn precip_line_with(
+    ctx: &mut Ctx,
+    tm: &str,
+    start: Option<&str>,
+    avg: Option<&HashMap<String, f64>>,
+    both: bool,
+) -> String {
     let Some((st, en)) = rain::period(tm, start) else {
         return "▶ 시군별 누적강수량(mm) — 기상청 AWS 대표지점 : 데이터 없음".into();
     };
@@ -526,18 +543,33 @@ pub fn precip_line(ctx: &mut Ctx, tm: &str, start: Option<&str>) -> String {
                     any = true;
                 }
             }
-            format!(
-                "{c} {}",
-                if any {
-                    format!("{:.1}", f64::max(0.0, sum))
-                } else {
-                    "-".into()
+            let aws = if any {
+                format!("{:.1}", f64::max(0.0, sum))
+            } else {
+                "-".into()
+            };
+            match avg {
+                Some(m) => {
+                    let a = rain::find(m, c)
+                        .map(|v| format!("{v:.1}"))
+                        .unwrap_or_else(|| "-".into());
+                    if both {
+                        format!("{c} {a}({aws})")
+                    } else {
+                        format!("{c} {a}")
+                    }
                 }
-            )
+                None => format!("{c} {aws}"),
+            }
         })
         .collect();
+    let what = match (avg.is_some(), both) {
+        (false, _) => "기상청 AWS 대표지점",
+        (true, false) => "스방 평균강수량",
+        (true, true) => "스방 평균강수량(기상청 AWS)",
+    };
     format!(
-        "▶ 시군별 누적강수량(mm) — 기상청 AWS 대표지점{tail} : {}",
+        "▶ 시군별 누적강수량(mm) — {what}{tail} : {}",
         parts.join(", ")
     )
 }
@@ -678,7 +710,13 @@ pub fn make(
     lines.push(format!("▶ 시군별 아침기온(°C) : {tt}"));
     if a.do_precip {
         lines.push(String::new());
-        lines.push(precip_line(ctx, &tm, a.precip_start.as_deref()));
+        lines.push(precip_line_with(
+            ctx,
+            &tm,
+            a.precip_start.as_deref(),
+            a.avg.as_ref(),
+            a.both,
+        ));
     }
     let report = lines.join("\n");
     let [maxt, am, pm] = city_forecast(ctx);

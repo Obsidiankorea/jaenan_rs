@@ -366,6 +366,17 @@ pub fn md(d: NaiveDate) -> String {
     )
 }
 
+/// '…(토)' → 파랑 · '…(일)' → 빨강. 다른 요일은 None
+pub fn wd_color(s: &str) -> Option<&'static str> {
+    if s.ends_with("(토)") {
+        Some("#0000ff")
+    } else if s.ends_with("(일)") {
+        Some("#ff0000")
+    } else {
+        None
+    }
+}
+
 /// 표 한 줄(우리 꼴)
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
@@ -727,6 +738,19 @@ pub fn fill(doc: &mut jaenan_hwp::Doc, p: &Page1) -> Result<(), String> {
             &[(if first { r.kind.clone() } else { String::new() }, kind_id)],
         )?;
         doc.set_cell_para(&t, n, 1, 0, &[(r.date.clone(), date_id)])?;
+        if let Some(col) = wd_color(&r.date) {
+            // '(토)' 파랑 · '(일)' 빨강 — 괄호 안 글자만(사용자 2026-12-14)
+            let k = r.date.chars().count();
+            doc.cell_char_at(
+                &t,
+                n,
+                1,
+                0,
+                k - 2,
+                k - 1,
+                serde_json::json!({"textColor": col}),
+            )?;
+        }
         doc.set_cell_para(&t, n, 1, 1, &[(r.time.clone(), time_id)])?;
         let boxed = if r.date.is_empty() {
             String::new()

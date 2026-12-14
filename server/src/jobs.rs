@@ -1295,6 +1295,7 @@ fn pics(
                     .get("alert_show_places")
                     .and_then(Value::as_bool)
                     .unwrap_or(true),
+                ..Default::default() // 서버는 스방에 닿지 않는다 — 기상청 AWS
             };
             let (txt, png) = kakao::make(&mut ctx, &root, &ka)?;
             let stem = format!("카톡보고_{}_{}시", &tm12[..8], &tm12[8..10]);

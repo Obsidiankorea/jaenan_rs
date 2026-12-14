@@ -11,7 +11,7 @@ PANELS.opt_kakao = {
     if (BJ) h += OPT.card("강수량 기준", "", OPT.radio("precip_src", v.precip_src || "aws", [
       ["aws", "AWS 기준 강수량", "기상청 대표지점"], ["avg", "평균강수량", "스마트 통합 방재시스템"],
       ["both", "둘 다 병기", "예) 창원: 평균 12.5 / AWS 10.2"]]) + OPT.warn((d.warn || {}).precip) + OPT.hint("관측망이 달라 값이 다릅니다. 스방은 내부망에 닿아야 합니다."));
-    if (d.wait0500) h += OPT.card("05시 대기", "줄 옆 단추", OPT.sw("wait_0500", !!v.wait_0500, "05시 정시 기온·특보가 올라온 뒤 작성",
+    if (false) h += OPT.card("05시 대기", "줄 옆 단추", OPT.sw("wait_0500", !!v.wait_0500, "05시 정시 기온·특보가 올라온 뒤 작성",
       "05:59 까지 누르면 기준을 05:00 으로 맞추고, 05시 전에는 기다렸다가 30초마다 확인(최대 15분). 특보는 그 뒤에 조회해 05시 발효분까지 들어갑니다."));
     if (d.bangjae) h += OPT.card("스방 강우", "별도 프로그램", OPT.line(`<button type="button" class="btn" data-o="bangjae">스방 강우 보고서 열기</button>`, `<span class="msg" data-o-msg></span>`)
       + OPT.hint("경남 스마트 통합 방재시스템 강우 보고서(내부망 — 시군 관측망 기준). 기상청 AWS 와 관측망이 달라 값이 다릅니다."));

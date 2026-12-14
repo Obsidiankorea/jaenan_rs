@@ -1474,11 +1474,18 @@ pub fn temp6_image(cells: &[(String, Option<Vec<u8>>)], head: &str) -> Result<Ve
     let legend = cells
         .iter()
         .find_map(|(_, p)| p.as_ref().and_then(|b| image::load_from_memory(b).ok()))
-        .filter(|im| (im.width(), im.height()) == (600, 1034))
+        // 크기가 조금 달라도(비율 2% 안) 같은 자리를 비율로 — 딱 600×1034 만 받다 범례가 빠졌다(사용자 2026-12-14)
+        .filter(|im| (im.width() as f64 / im.height().max(1) as f64 - 600.0 / 1034.0).abs() < 0.02)
         .map(|im| {
+            let (w, h) = (im.width(), im.height() as f64);
             let mut out = vec![];
             let _ = im
-                .crop_imm(0, 992, 600, 42)
+                .crop_imm(
+                    0,
+                    (992.0 * h / 1034.0) as u32,
+                    w,
+                    ((42.0 * h / 1034.0) as u32).max(1),
+                )
                 .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png);
             out
         });
