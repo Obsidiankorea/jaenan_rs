@@ -42,6 +42,58 @@ pub fn center_crop(png: &[u8], ratio: f64) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// 남색 머리띠로 나뉜 묶음 그림의 마디들 — [(위 y, 아래 y)…], 위에서부터.
+/// 머리띠 = 가로 절반 넘게 남색인 줄이 4줄 넘게 이어진 곳. 마디는 머리띠에서 다음 머리띠 앞까지(끝의 흰 줄은 뺀다).
+/// 날씨해설 그림(`fax_wcmt_…_1.png`)이 '강수지역 분포도' 와 '기온 분포도' 를 한 장에 위아래로 붙여 낸다
+pub fn header_sections(png: &[u8]) -> Result<Vec<(u32, u32)>, String> {
+    let im = image::load_from_memory(png)
+        .map_err(|e| e.to_string())?
+        .to_rgb8();
+    let (w, h) = im.dimensions();
+    let row =
+        |y: u32, f: &dyn Fn([u8; 3]) -> bool| (0..w).filter(|&x| f(im.get_pixel(x, y).0)).count();
+    let navy = |p: [u8; 3]| {
+        let [r, g, b] = p.map(i32::from);
+        b > 60 && b - r > 25 && r < 80 && g < 100
+    };
+    let white = |p: [u8; 3]| p.iter().all(|&c| c > 235);
+    let mut starts = vec![];
+    let mut run = 0u32;
+    for y in 0..h {
+        if row(y, &navy) * 2 > w as usize {
+            run += 1;
+            if run == 5 {
+                starts.push(y - 4);
+            }
+        } else {
+            run = 0;
+        }
+    }
+    let ends = starts.iter().skip(1).copied().chain([h]);
+    Ok(starts
+        .iter()
+        .zip(ends)
+        .map(|(&s, e)| {
+            let mut e = e;
+            while e > s + 1 && row(e - 1, &white) == w as usize {
+                e -= 1;
+            }
+            (s, e)
+        })
+        .collect())
+}
+
+/// 그림의 y0..y1 줄만 남긴다(가로는 그대로, 위아래 2픽셀 여백)
+pub fn crop_rows(png: &[u8], y0: u32, y1: u32) -> Result<Vec<u8>, String> {
+    let im = image::load_from_memory(png).map_err(|e| e.to_string())?;
+    let (a, b) = (y0.saturating_sub(2), (y1 + 2).min(im.height()));
+    let c = im.crop_imm(0, a, im.width(), b.saturating_sub(a).max(1));
+    let mut out = vec![];
+    c.write_to(&mut Cursor::new(&mut out), image::ImageFormat::Png)
+        .map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
 /// 긴 쪽을 max 픽셀 안으로 줄인다(PIL thumbnail — 비율 유지, 키우지 않는다)
 pub fn thumbnail(png: &[u8], max: u32) -> Result<Vec<u8>, String> {
     let im = image::load_from_memory(png).map_err(|e| e.to_string())?;

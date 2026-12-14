@@ -1302,7 +1302,54 @@ pub fn winter(
     ])
 }
 
-/// 날씨누리 날씨해설(단기 전망) 맨 위 그림 — 부산청 '예상 기온 분포도'. (그림, 발표)(climate.해설그림)
+/// 날씨해설 맨 위 그림에서 '기온 분포도' 마디만 잘라 낸다.
+/// 그 그림은 여러 분포도를 남색 머리띠로 위아래 붙인 한 장이고(겨울: '모레 예상 강수지역 분포도 및 내일~모레 예상 기온 분포도'),
+/// 차례는 그림 설명(alt)의 '및' 차례다(글마다 다르다). 설명이 없으면(목록에 안 보인 앞 글) 가르지 않는다.
+/// 기온 마디를 못 찾으면 None — 강수 그림을 대신 넣지 않는다
+pub fn commentary_temp(png: &[u8], alt: Option<&str>) -> Option<Vec<u8>> {
+    let secs = match put::header_sections(png) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("상세기상전망 해설 그림을 못 읽음: {e}");
+            return None;
+        }
+    };
+    let idx = match alt {
+        Some(a) => {
+            let parts: Vec<&str> = a.split(" 및 ").collect();
+            let Some(i) = parts.iter().position(|p| p.contains("기온")) else {
+                eprintln!("상세기상전망 해설 그림에 기온 분포도가 없다: {a}");
+                return None;
+            };
+            if parts.len() == 1 && secs.len() <= 1 {
+                return Some(png.to_vec()); // 기온 분포도 한 장
+            }
+            if parts.len() != secs.len() {
+                eprintln!(
+                    "상세기상전망 해설 그림 마디 {}개 ≠ 설명 {}개({a}) — 기온 분포도를 못 가름",
+                    secs.len(),
+                    parts.len()
+                );
+                return None;
+            }
+            i
+        }
+        // 차례가 글마다 다르다(새벽: '오늘~모레 예상 기온 및 내일 예상 강수지역', 오후: '모레 예상 강수지역 및 내일~모레 예상 기온')
+        None => {
+            eprintln!(
+                "상세기상전망 해설 그림 설명이 없다(마디 {}개) — 기온 분포도를 못 가름",
+                secs.len()
+            );
+            return None;
+        }
+    };
+    let (y0, y1) = secs[idx];
+    put::crop_rows(png, y0, y1)
+        .inspect_err(|e| eprintln!("상세기상전망 기온 분포도 자르기 실패: {e}"))
+        .ok()
+}
+
+/// 날씨누리 날씨해설(단기 전망) 맨 위 그림에서 부산청 '예상 기온 분포도' 마디. (그림, 발표)(climate.해설그림)
 pub fn commentary_map(
     ctx: &mut Ctx,
     t: NaiveDateTime,
@@ -1320,12 +1367,13 @@ pub fn commentary_map(
         if at > t {
             continue;
         }
-        let url = format!(
-            "https://www.weather.go.kr/w/repositary/image/wrn_img/fax_wcmt_{}_{stn}_{}_1.png",
-            &c[1], &c[2]
-        );
+        let name = format!("fax_wcmt_{}_{stn}_{}_1.png", &c[1], &c[2]);
+        let url = format!("https://www.weather.go.kr/w/repositary/image/wrn_img/{name}");
+        let alt = regex::Regex::new(&format!(r#"{}"\s*alt="([^"]*)""#, regex::escape(&name)))
+            .ok()
+            .and_then(|r| r.captures(&h).map(|m| m[1].to_string()));
         if let Some(b) = natural::fetch_image(ctx, &url, 3000) {
-            return Some((b, at));
+            return commentary_temp(&b, alt.as_deref()).map(|p| (p, at));
         }
     }
     None
@@ -1379,9 +1427,17 @@ pub fn winter5(ctx: &mut Ctx, env: &Env, a: &TitleArgs, out: &Path) -> Result<()
             );
             Some(b)
         }
-        None => obs_map(ctx, t, "ta"),
+        None => {
+            // 현재기온 분포도(기온이다 — 강수 그림은 대신 넣지 않는다)
+            eprintln!("상세기상전망: 해설 기온 분포도를 못 받아 현재기온 분포도로 넣는다");
+            obs_map(ctx, t, "ta")
+        }
     };
-    let pics = pic("분포도", png, PicFit::Cover(Some(60.0)));
+    if png.is_none() {
+        eprintln!("상세기상전망: 기온 분포도를 못 받아 그림 칸을 비운다");
+    }
+    // 칸 안에 비율대로(자르지 않는다) — 칸은 약 170×47mm, 해설 기온 마디는 가로로 길다
+    let pics = pic("분포도", png, PicFit::Fit);
     fill(
         env,
         "template/서버/기후재난/02_상세기상전망보고.template",
