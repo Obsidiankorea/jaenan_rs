@@ -799,7 +799,8 @@ pub fn situation(
     }
     for i in 0..4 {
         let lines = &full.notice.precip[i];
-        if lines.is_empty() {
+        // 일일상황보고는 예상 강수량을 [강수량] 칸에 둔다 — 날마다 칸 아래로 나누지 않는다(사용자 2026-12-15 되돌림)
+        if lines.is_empty() || ctx.kind == Kind::Daily {
             continue;
         }
         let body = &full.notice.days[i];
@@ -907,7 +908,13 @@ pub fn situation(
     // 4. 나머지 칸 글자 — 빈 글 · 'none'(미수집) 은 빈칸 하나(빈 글이면 한글이 칸 안내문을 보인다). 서버판 서식채우기 와 같다
     let mut vals = full.v.clone();
     if ctx.kind == Kind::Daily {
-        vals.insert("강수량".into(), String::new()); // 그 칸은 줄 간격 85% 라 두 줄부터 겹친다 — 같은 내용이 오늘 · 내일 칸 아래에 있다
+        // 예상 강수량은 [강수량] 칸에 그대로(사용자 2026-12-15) — 오늘 · 내일 칸은 그날 글만
+        for (i, day) in full.notice.days.iter().enumerate().take(4) {
+            let k = format!("동네예보 통보문{}", i + 1);
+            if vals.get(&k).is_some_and(|s| s.trim().is_empty()) {
+                vals.insert(k, day.clone());
+            }
+        }
     }
     if !daw_plain.is_empty() && !o.daw_off {
         vals.insert("다우지점".into(), daw_plain);

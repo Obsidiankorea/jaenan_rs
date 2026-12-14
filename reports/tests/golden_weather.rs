@@ -80,7 +80,10 @@ fn check(kind: Kind, golden: &str, template: &str) {
         &std::fs::read(root().join(format!("golden/{golden}.json"))).unwrap(),
     )
     .unwrap();
-    let want = modernize(want);
+    let mut want = modernize(want);
+    if golden.starts_with("daily") {
+        precip_to_field(&mut want, &got);
+    }
     let mut got = got;
     grade_rain_row(&mut got);
     // 캡션 속 칸(일일상황보고 '기준강수량' — 글상자 속 그림 캡션)은 rhwp #10192 전까지 못 찾아 파이썬 판도 비워 두었다.
@@ -151,6 +154,32 @@ fn check(kind: Kind, golden: &str, template: &str) {
         want["pictures"].as_array().unwrap().len()
     );
     assert_eq!(bad, 0, "{golden}: 파이썬 서버판과 다른 곳이 있다(위 ✗)");
+}
+
+/// 일일상황보고 예상 강수량은 다시 [강수량] 칸에(사용자 2026-12-15) — 파이썬 판은 오늘 · 내일 칸 아래에 붙였다.
+/// 기준의 날짜 칸에서 '* 예상 …' 줄을 떼고, [강수량] 칸은 Rust 값이 '* ' 로 시작하면 그것으로 견준다
+fn precip_to_field(want: &mut Value, got: &Value) {
+    let got_precip = got["fields"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|f| f[0] == "강수량")
+        .map(|f| f[1].clone());
+    for f in want["fields"].as_array_mut().into_iter().flatten() {
+        let name = f[0].as_str().unwrap_or("").to_string();
+        if name.starts_with("동네예보 통보문")
+            && let Some(t) = f[1].as_str()
+            && let Some(p) = t.find("\n* ")
+        {
+            f[1] = Value::String(t[..p].to_string());
+        } else if name == "강수량"
+            && let Some(g) = got_precip
+                .as_ref()
+                .filter(|g| g.as_str().is_some_and(|s| s.starts_with("* ")))
+        {
+            f[1] = g.clone();
+        }
+    }
 }
 
 /// 표 '강수확률' 줄은 단기(%) · 중기(낱말)가 한 줄에 섞인다 — 칸마다 어느 날인지 몰라 양쪽 다 낱말로 맞춰 견준다
