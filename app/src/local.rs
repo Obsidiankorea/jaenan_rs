@@ -483,8 +483,11 @@ pub fn gather(
     }
     // 일일상황보고 — 강수량 · [다우지점] 출처(스방 선택). 스방은 기상청보다 먼저 받는다(그래야 강수량을 기상청에 물을지 안다)
     let daily = (kind == Kind::Daily).then(|| daily_plan(p, &ko.precip_start, tm12, log, bang));
-    if let Some((_, plan, _)) = &daily {
+    if let Some((o, plan, _)) = &daily {
         ko.rain = plan.rain.clone();
+        if let Some(rows) = ko.rain_rows.clone().filter(|r| r.len() > 1) {
+            ko.rain_more = crate::daily::more_rain(o, tm12, &rows, bang, log);
+        }
     }
     if kind == Kind::Daily {
         preload_wx(tm12, f, log);

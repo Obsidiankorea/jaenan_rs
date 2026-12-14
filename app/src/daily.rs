@@ -266,6 +266,59 @@ impl Report<'_> {
     }
 }
 
+/// 강수량 둘째 줄부터(N일간) — 첫 줄이 스방(강우/강풍 보고서 · 평균)이면 같은 스방으로 그 기간을 받는다.
+/// 보고서 기준인데 못 받으면 비운다(기상청으로 대신하지 않는다 — 사용자 2026-12-14). 기상청 AWS 면 None
+pub fn more_rain(
+    o: &Opts,
+    tm: &str,
+    rows: &[u32],
+    src: &mut dyn Source,
+    log: &mut Vec<String>,
+) -> Vec<Option<Given>> {
+    let mut out = vec![];
+    for &days in rows.iter().skip(1) {
+        let p = jaenan_core::rain::days_start(tm, days)
+            .and_then(|s| jaenan_core::rain::period(tm, Some(&s)));
+        let Some((st, en)) = p else {
+            out.push(None);
+            continue;
+        };
+        let g = if o.basis {
+            match src.report(st, en) {
+                Ok(r) if !r.avg.is_empty() => {
+                    log.push(format!(
+                        "[강수량 {days}일간] 스방 강우/강풍 보고서 기준(시군별 기간누적)"
+                    ));
+                    Some(Given::Avg(r.avg))
+                }
+                r => {
+                    log.push(format!(
+                        "📢 스방 강우/강풍 {days}일간({}~{})을 받지 못해 강수량 {days}일간 줄을 비웠습니다 — 스방에 자료가 올라오면 [↻ 스방 · 06시 관측 다시 받기]로 다시 받으세요{}",
+                        st.format("%m-%d %H시"),
+                        en.format("%m-%d %H시"),
+                        r.err().map(|e| format!("({e})")).unwrap_or_default()
+                    ));
+                    Some(Given::Blank)
+                }
+            }
+        } else if o.avg {
+            match src.avg(st, en) {
+                Ok(m) if !m.is_empty() => Some(Given::Avg(m)),
+                _ => {
+                    log.push(format!(
+                        "📢 스방 평균 {days}일간을 받지 못해 그 줄은 기상청 AWS 로 넣었습니다"
+                    ));
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        out.push(g);
+    }
+    out
+}
+
 /// 출처를 고른다. tm = 기준 일시, start = 강수 기간 시작(precip_start — 비면 전일 00시). 스방은 이 안에서만 부른다
 pub fn plan(o: &Opts, tm: &str, start: Option<&str>, src: &mut dyn Source) -> Plan {
     let mut log = vec![];
@@ -604,6 +657,36 @@ mod tests {
         assert!(log[0].contains("견주지 못한 곳"), "{log:?}");
         let none = KmaCheck { items: vec![], ..c };
         assert_eq!(check_lines(&none, &HashMap::new()).1, "기상청 지점 없음");
+    }
+
+    /// 강수량 둘째 줄(5일간) — 첫 줄이 스방이면 그 기간도 스방 화면으로, 못 받으면 비우고 알린다(사용자 2026-12-14)
+    #[test]
+    fn 둘째_줄도_스방_화면() {
+        let mut f = Fake {
+            report: Some(screen()),
+            ..Default::default()
+        };
+        let mut log = vec![];
+        let g = more_rain(&o(true, false, false), TM, &[1, 5], &mut f, &mut log);
+        assert_eq!(g, vec![Some(Given::Avg(screen().avg))]);
+        assert_eq!(
+            f.calls,
+            vec![("report", at("202611290000"), at("202612040700"))]
+        );
+        let mut f = Fake::default();
+        let mut log = vec![];
+        let g = more_rain(&o(true, false, false), TM, &[1, 5], &mut f, &mut log);
+        assert_eq!(g, vec![Some(Given::Blank)]);
+        assert!(
+            log.iter()
+                .any(|l| l.starts_with("📢 ") && l.contains("5일간")),
+            "{log:?}"
+        );
+        // 기상청 AWS 를 고른 때는 스방을 부르지 않는다
+        let mut f = Fake::default();
+        let g = more_rain(&o(false, false, false), TM, &[1, 5], &mut f, &mut log);
+        assert_eq!(g, vec![None]);
+        assert!(f.calls.is_empty());
     }
 
     /// test_report_basis_failure_leaves_blank_and_tells — 기상청으로 대신하지 않고 비우고 알린다(실패는 기억하지 않아 다우지점에서 한 번 더)

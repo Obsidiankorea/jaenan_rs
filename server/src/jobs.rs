@@ -849,6 +849,7 @@ fn situation(
         },
         rain: None,
         rain_rows: None,
+        rain_more: vec![], // 서버는 스방에 닿지 않는다 — 둘째 줄도 기상청 AWS
     };
     if kind == Kind::Daily {
         ko.rain_rows = jaenan_core::rain::rows_opt(

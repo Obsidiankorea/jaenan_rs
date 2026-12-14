@@ -202,7 +202,7 @@ pub fn layout_marks(v: &mut Values, rows: &[u32]) {
 }
 
 /// 둘째 줄부터 — 기상청 AWS N일간. 칸 '{n}강@{k}', 기준강수량 뒤에 ' · 5일간 12.8. ~ 13.'
-pub fn fill_more(ctx: &mut Ctx, v: &mut Values, rows: &[u32]) {
+pub fn fill_more(ctx: &mut Ctx, v: &mut Values, rows: &[u32], given: &[Option<Given>]) {
     for (k, &days) in rows.iter().enumerate().skip(1) {
         for n in 1..=18 {
             v.insert(format!("{n}강@{k}"), "none".into());
@@ -214,6 +214,30 @@ pub fn fill_more(ctx: &mut Ctx, v: &mut Values, rows: &[u32]) {
         else {
             continue;
         };
+        // 스방(첫 줄과 같은 출처) — 받은 값 그대로 · 못 받았으면 비운다(기상청으로 대신하지 않는다)
+        match given.get(k - 1).cloned().flatten() {
+            Some(Given::Avg(m)) if !m.is_empty() => {
+                for (i, sg) in crate::SIGUN.iter().enumerate() {
+                    if let Some(x) = find(&m, sg) {
+                        v.insert(format!("{}강@{k}", i + 1), format!("{x:.1}"));
+                    }
+                }
+                let range = basis_text(st, en).replace(" 기상청 AWS 지점", "");
+                let b = v.get("기준강수량").cloned().unwrap_or_default();
+                let add = format!("{days}일간 {range}");
+                v.insert(
+                    "기준강수량".into(),
+                    if b.is_empty() || b == "none" {
+                        format!("{add} 스마트통합방재시스템")
+                    } else {
+                        format!("{b} · {add}")
+                    },
+                );
+                continue;
+            }
+            Some(_) => continue, // Blank — 'none' 그대로
+            None => {}
+        }
         let range = basis_text(st, en).replace(" 기상청 AWS 지점", "");
         let b = v.get("기준강수량").cloned().unwrap_or_default();
         let nb = if b.is_empty() || b == "none" {
@@ -331,6 +355,39 @@ mod tests {
         fn get(&mut self, url: &str) -> Result<Vec<u8>, String> {
             panic!("스방 값을 주면 기상청을 부르지 않는다: {url}")
         }
+    }
+
+    /// 둘째 줄(5일간)도 스방 — 받은 값 그대로, 못 받았으면(Blank) none 그대로 · 기상청은 부르지 않는다(사용자 2026-12-14)
+    #[test]
+    fn 둘째_줄도_스방() {
+        let mut f = NoKma;
+        let mut ctx = Ctx {
+            tm: "202612140600".into(),
+            now: NaiveDateTime::default(),
+            kind: crate::Kind::Daily,
+            fetch: &mut f,
+        };
+        let m: HashMap<String, f64> = [("창원시", 12.5), ("거창", 3.0)]
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v))
+            .collect();
+        let mut v = Values::new();
+        v.insert(
+            "기준강수량".into(),
+            "12.13. ~ 14. 스마트통합방재시스템".into(),
+        );
+        fill_more(&mut ctx, &mut v, &[1, 5], &[Some(Given::Avg(m))]);
+        assert_eq!(v["1강@1"], "12.5");
+        assert_eq!(v["17강@1"], "3.0");
+        assert_eq!(v["2강@1"], "none");
+        assert!(
+            v["기준강수량"].ends_with("· 5일간 12.9. ~ 14."),
+            "{}",
+            v["기준강수량"]
+        );
+        let mut v = Values::new();
+        fill_more(&mut ctx, &mut v, &[1, 5], &[Some(Given::Blank)]);
+        assert_eq!(v["1강@1"], "none");
     }
 
     /// 스방 시군 값 — '창원시' · '거창' 꼴 모두 찾고(0.0 도 값), 없는 시군은 none · 기준강수량은 스방 문구

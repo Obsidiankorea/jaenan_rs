@@ -95,6 +95,8 @@ pub struct Opts {
     pub rain: Option<rain::Given>,
     /// 일일상황보고 강수량 줄(N일간) — None 이면 옛 한 줄, 빈 목록이면 줄을 뺀다(사용자 2026-12-13). 첫 줄은 precip_start · rain 을 쓴다
     pub rain_rows: Option<Vec<u32>>,
+    /// 둘째 줄부터의 출처(rain_rows[1..] 차례) — None 이면 기상청 AWS. 첫 줄이 스방이면 둘째 줄도 스방(사용자 2026-12-14)
+    pub rain_more: Vec<Option<rain::Given>>,
 }
 
 /// 칸 값 + 보고서를 꾸밀 거리(서버판 server/jobs._기상그림 이 쓰는 전역들)
@@ -156,7 +158,7 @@ pub fn full(ctx: &mut Ctx, o: &Opts) -> Full {
             rain::fill_with(ctx, &mut v, o.precip_start.as_deref(), o.rain.as_ref());
             if let Some(r) = r {
                 rain::layout_marks(&mut v, r);
-                rain::fill_more(ctx, &mut v, r);
+                rain::fill_more(ctx, &mut v, r, &o.rain_more);
             }
         }
     }
