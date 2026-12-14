@@ -158,7 +158,7 @@ pub fn check_lines(c: &KmaCheck, kma: &HashMap<u32, f64>) -> (Vec<String>, Strin
     let missing: Vec<String> = items
         .iter()
         .filter(|x| x.kma.is_none())
-        .map(|x| format!("{} {}({})", &x.sigun, x.name, x.stn))
+        .map(|x| format!("{} {}({})", x.sigun, x.name, x.stn))
         .collect();
     if !missing.is_empty() {
         log.push(format!(
