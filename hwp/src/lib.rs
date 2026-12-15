@@ -1163,6 +1163,49 @@ impl Doc {
             .collect())
     }
 
+    /// 한 줄 표의 `c` 칸을 글 폭(rhwp 가 그린 커서 x 로 잰 것) + 칸 안 여백 + `slack` 으로 줄이고, 줄인 만큼 `to` 칸에 더한다.
+    /// 합계 줄 '󰊱 상황처리현황 684건' 뒤 빈 곳(사용자 2026-12-15). 넓히지는 않는다
+    pub fn shrink_col_to_text(&mut self, t: &TableAt, c: u16, to: u16, slack: u32) -> Result<()> {
+        let ci = self.cell_index(t, 0, c)?;
+        let tb = self.table_ref(t)?;
+        let cell = &tb.cells[ci];
+        let len = cell
+            .paragraphs
+            .first()
+            .map_or(0, |p| p.text.chars().count());
+        let pad = cell.padding.left as u32 + cell.padding.right as u32;
+        let mut w: Vec<u32> = (0..t.cols)
+            .map(|k| {
+                tb.cells
+                    .iter()
+                    .find(|x| x.row == 0 && x.col == k)
+                    .map_or(0, |x| x.width)
+            })
+            .collect();
+        let x = |off: usize| -> Option<f64> {
+            let j: Value = serde_json::from_str(
+                &self
+                    .core
+                    .get_cursor_rect_in_cell_native(t.section, t.para, t.control, ci, 0, off)
+                    .ok()?,
+            )
+            .ok()?;
+            j["x"].as_f64()
+        };
+        let (Some(x0), Some(x1)) = (x(0), x(len)) else {
+            return Ok(());
+        };
+        let need = ((x1 - x0).max(0.0) * 75.0).ceil() as u32 + pad + slack; // 96dpi 1px = 75 HWPUNIT
+        let (ci_, ti) = (c as usize, to as usize);
+        if need >= w[ci_] || ti >= w.len() {
+            return Ok(());
+        }
+        let give = w[ci_] - need;
+        w[ci_] = need;
+        w[ti] += give;
+        self.set_col_widths(t, w)
+    }
+
     /// 한 줄 표의 `from` 칸부터 끝까지 글을 `from` 칸 하나로 잇고(빈칸 하나로) 뒤 칸들은 지운다. 표 폭 · 앞 칸 폭은 그대로, 남는 폭은 `from` 칸에.
     /// 칸마다 폭이 정해진 합계 줄 '(화재 2, 구조 75, …)' 의 간격이 숫자 자릿수에 따라 들쭉날쭉하던 것(사용자 2026-12-15)
     pub fn join_cols(&mut self, t: &TableAt, from: u16) -> Result<TableAt> {

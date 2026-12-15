@@ -730,6 +730,8 @@ async function dailyDlg(force, peek) {
         <div class="dfl dpn"><button data-q="pg"><span class="dpl">1 / 2</span><b class="dpt">다음 쪽 →</b></button></div>
         <div class="dfl dfab"><button class="btn" data-q="tmp" title="고른 것 · 옵션을 저장해 두고 창은 그대로 — 다시 열면 이어서">임시저장</button><button class="btn pri" data-q="ok">만들기</button></div>
         <button class="dx" data-q="x" title="닫기(Esc) — 만들지 않고 창을 닫습니다">✕</button>
+        <button class="dtp" data-q="tpl" title="서식(템플릿) 파일을 한글로 열어 직접 고칩니다 — 굵기 · 칸 너비 같은 것">서식 변경</button>
+        <div class="dtpm" hidden></div>
         <div class="dlp" hidden></div>
       </div></div>`;
     document.body.append(ov);
@@ -894,7 +896,8 @@ async function dailyDlg(force, peek) {
       const by = new Map();
       d.querySelectorAll("text").forEach(t => { const y = Math.round(+t.getAttribute("y") || 0); by.set(y, (by.get(y) || "") + t.textContent); });
       const ls = [...by.entries()].sort((a, b) => a[0] - b[0]).map(([y, s]) => ({ y, s: s.replace(/\s+/g, "") }));
-      const imgs = [...d.querySelectorAll("image")].map(m => ({ x: +m.getAttribute("x") || 0, y: +m.getAttribute("y") || 0, w: +m.getAttribute("width") || 0, h: +m.getAttribute("height") || 0 }));
+      // 무늬 · 정의 속 그림(x · y 없이 0,0 으로 읽힌다)은 빼고 — 로고 누름 영역이 쪽 왼쪽 위 구석에 생겨 로고를 눌러도 안 바뀌었다(사용자 2026-12-15)
+      const imgs = [...d.querySelectorAll("image")].filter(m => m.hasAttribute("x") && m.hasAttribute("y") && !m.closest("defs, pattern, clipPath, mask, symbol")).map(m => ({ x: +m.getAttribute("x") || 0, y: +m.getAttribute("y") || 0, w: +m.getAttribute("width") || 0, h: +m.getAttribute("height") || 0 }));
       return anchors[i] = { H, W: vb[2] || +sv.getAttribute("width") || 1, ls, imgs };
     };
     const yOf = (a, re, after = 0) => a.ls.find(l => l.y > after && re.test(l.s))?.y;
@@ -949,6 +952,26 @@ async function dailyDlg(force, peek) {
         zone("logo"); preview();
       };
     };
+    /* 서식 변경 — 일일상황보고 서식(템플릿) 파일을 한글로 열어 직접 고친다(굵기 · 칸 너비 …, 사용자 2026-12-15).
+       PC: 내 서식에 베껴 한글로 연다 → 저장하고 이 창으로 돌아오면 미리보기를 다시 그린다. 웹: 내려받기 · 올리기 */
+    let tplBack = false;
+    const tplMenu = b => {
+      const m = ov.querySelector(".dtpm"), ts = S.tpl || [], t = ts.find(x => x.now) || ts[0];
+      if (!m.hidden) { m.hidden = true; return; }
+      m.innerHTML = !t ? `<div class="hint">서식 정보를 못 읽었습니다</div>`
+        : WEB ? `<button data-tq="get"><b>서식 내려받기</b><small>${esc(t.name)}</small></button><button data-tq="put"><b>고친 서식 올리기</b><small>한글에서 고친 .hwp · .hwpx</small></button>${t.custom ? `<button data-tq="reset"><b>원래 서식으로 되돌리기</b></button>` : ""}`
+        : `<button data-tq="open"><b>한글로 열어 고치기</b><small>${t.custom ? "내 서식 · " : "실린 서식을 내 서식에 베껴서 · "}${esc(t.name)}</small></button>${t.custom ? `<button data-tq="reset"><b>원래 서식으로 되돌리기</b><small>고친 것은 지난 서식 폴더로</small></button>` : ""}<button data-tq="redo"><b>미리보기 다시 그리기</b><small>한글에서 저장한 뒤</small></button>`;
+      m.hidden = false;
+      m.onclick = async e => {
+        e.stopPropagation();
+        const a = e.target.closest("[data-tq]")?.dataset.tq; if (!a) return;
+        m.hidden = true;
+        if (a === "open") { tplBack = true; await openTpl(t.path); return; }
+        if (a === "redo") { zone("page"); preview(); return; }
+        await tplAct(a); if (a === "reset") { zone("page"); preview(); }
+      };
+    };
+    window.addEventListener("focus", () => { if (tplBack && ov.isConnected) { tplBack = false; zone("page"); preview(); } });
     /* 작성 중 — 왼쪽 카드에 손이 가면 오른쪽 그 자리에 테두리 + 띠지, 그 자리로 굴린다 */
     const HLN = { wx: "기상상황", rain: "현재기온 및 강수량", fire: "상황처리현황", mois: "행안부 상황" };
     let hlK = null;
@@ -1154,6 +1177,7 @@ async function dailyDlg(force, peek) {
       if (e.target.closest(".dwxbox .sw2, .dwxbox .tg[data-multi] span")) { setTimeout(preview); return; }   // 켜기 단추는 change 가 안 난다(OPT.wire 가 먼저 뒤집는다)
       if (!e.target.closest(".perp")) ov.querySelectorAll(".perp").forEach(x => x.remove());
       if (!e.target.closest(".dlp")) { const lp = ov.querySelector(".dlp"); if (lp) lp.hidden = true; }
+      if (!e.target.closest(".dtpm, .dtp")) { const tm = ov.querySelector(".dtpm"); if (tm) tm.hidden = true; }
       const per = e.target.closest(".per"); if (per) { perPop(per, +per.dataset.ri); return; }
       const rm = e.target.closest(".rm"); if (rm) { R.splice(+rm.dataset.ri, 1); rainBusy(); preview(); return; }
       if (e.target.closest(".dwt .gap")) { wxAll = true; drawWx(); return; }
@@ -1212,6 +1236,7 @@ async function dailyDlg(force, peek) {
       if (all) { all.closest(".p2g").querySelectorAll("input").forEach(i => i.checked = all.dataset.all === "1"); preview(); return; }
       const b = e.target.closest("[data-q]"), q = b?.dataset.q; if (!q) return;
       if (q === "x") return close(false);
+      if (q === "tpl") return tplMenu(b);
       const k = b.dataset.s;
       if (q === "pick" && !window.__TAURI__) {        // 웹 — 이 PC 파일을 서버에 올려 그날 것으로
         const f = await pickLocal(); if (!f) return;

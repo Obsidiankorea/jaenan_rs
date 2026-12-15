@@ -859,3 +859,12 @@ html.web .wc, html.web #folder, html.web #logdir, html.web #wiki-nav, html.web #
 /* 상태 배지 없앰 — 문서를 가렸다(사용자 2026-12-15). 걸린 시간 · 받는 중은 그 자리 막(.dz)으로만 */
 .dv3 .dpst{display:none !important}
 .dv3 .rend{font-style:normal;font-size:10.5px;font-weight:600;color:var(--warn);margin-left:3px}
+
+/* 서식 변경 단추 · 메뉴 — 닫기(✕) 왼쪽(사용자 2026-12-15) */
+.dv3 .dtp{position:absolute;top:12px;right:54px;z-index:8;height:32px;padding:0 14px;border-radius:16px;border:none;background:rgba(255,255,255,.82);backdrop-filter:blur(18px);box-shadow:0 4px 14px rgba(0,0,0,.16),0 0 0 1px rgba(0,0,0,.06);color:#55606e;font:600 12.5px var(--sans);cursor:pointer}
+.dv3 .dtp:hover{background:#fff;color:#111}
+.dv3 .dtpm{position:absolute;top:50px;right:14px;z-index:9;width:280px;background:var(--panel);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.25),0 0 0 1px var(--line);padding:6px;display:grid;gap:2px}
+.dv3 .dtpm[hidden]{display:none}
+.dv3 .dtpm button{display:grid;text-align:left;gap:2px;padding:8px 10px;border:none;border-radius:8px;background:none;cursor:pointer;font:600 13.5px var(--sans);color:var(--ink)}
+.dv3 .dtpm button:hover{background:var(--panel2)}
+.dv3 .dtpm small{font-weight:400;color:var(--ink3);font-size:12px}

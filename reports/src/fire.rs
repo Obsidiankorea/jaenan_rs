@@ -693,7 +693,9 @@ pub fn fill(doc: &mut jaenan_hwp::Doc, p: &Page1) -> Result<(), String> {
         .into_iter()
         .find(|t| t.rows == 1 && t.cols == 6 && doc.cell_text(t, 0, 1).starts_with("(화재"))
     {
-        doc.join_cols(&t, 1)?;
+        let t2 = doc.join_cols(&t, 1)?;
+        // 제목 칸('󰊱 상황처리현황 684건')은 글 끝 + 2mm 쯤까지만 — 건수 글이 바로 뒤에 온다
+        doc.shrink_col_to_text(&t2, 0, 1, 600)?;
     }
     let Some(t) = doc
         .tables()

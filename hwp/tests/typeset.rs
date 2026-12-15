@@ -55,6 +55,18 @@ fn 합계_줄_건수_칸은_한_칸으로_잇는다() {
         d.cell_text(&t2, 0, 1),
         "(화재 0, 구조 0, 구급 0, 생활안전 0, 구급상담 0)"
     );
+    let w = |d: &Doc| d.table_width(&t2).unwrap();
+    let col0 = |d: &Doc| match &d.core.document().sections[t2.section].paragraphs[t2.para].controls
+        [t2.control]
+    {
+        Control::Table(tb) => tb.cells.iter().find(|c| c.col == 0).unwrap().width,
+        _ => 0,
+    };
+    let before = col0(&d);
+    d.shrink_col_to_text(&t2, 0, 1, 600).unwrap();
+    assert_eq!(w(&d), total, "줄여도 표 폭은 그대로");
+    println!("제목 칸 {before} → {}", col0(&d));
+    assert!(col0(&d) < before, "제목 칸이 글에 맞춰 줄었다");
 }
 
 #[test]
