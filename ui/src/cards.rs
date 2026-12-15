@@ -189,6 +189,7 @@ pub fn prefs_args(
         "weather" => {
             take("wicon_weather", "wicon", p);
             take("alert_pre_weather", "alert_pre", p);
+            take("prc_days", "prc_days", p);
             common.iter().for_each(|(a, b)| take(a, b, p));
         }
         "daily" => {

@@ -95,8 +95,8 @@
    "order": 10,
    "need": "한글 · 윈도우",
    "defaults": {
-    "wicon_weather": "text",
-    "wicon_daily": "text",
+    "wicon_weather": "icon",
+    "wicon_daily": "icon",
     "wicon_mm": 8,
     "alert_pre_weather": false,
     "alert_pre_daily": false,
@@ -125,8 +125,8 @@
    "order": 20,
    "need": "한글 · 윈도우",
    "defaults": {
-    "wicon_weather": "text",
-    "wicon_daily": "text",
+    "wicon_weather": "icon",
+    "wicon_daily": "icon",
     "wicon_mm": 8,
     "alert_pre_weather": false,
     "alert_pre_daily": false

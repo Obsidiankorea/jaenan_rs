@@ -575,6 +575,41 @@ impl Doc {
     }
 
     /// 채운 문서 다듬기 — 위 규칙 전부. 쪽 수는 늘리지 않는다(여백 탓이면 되돌림)
+    /// 본문 문단 끝줄이 짧게(반 줄 이하) 넘어가면 자간 · 장평을 줄여 한 줄 덜 — 기상상황보고처럼 전체 다듬기를
+    /// 걸지 않는 서식용(사용자 2026-12-15 '…유 / 의' 한 글자 넘어감). 줄인 문단 수
+    pub fn squeeze_widows(&mut self, min_r: i32, min_s: i32) -> Result<usize> {
+        let body: Vec<Loc> = self
+            .core
+            .document()
+            .sections
+            .iter()
+            .enumerate()
+            .flat_map(|(s, sec)| (0..sec.paragraphs.len()).map(move |p| Loc::Body(s, p)))
+            .collect();
+        let mut n = 0;
+        for l in body {
+            if self.para_at(l).is_none_or(|p| p.text.trim().is_empty()) {
+                continue;
+            }
+            for (a, b) in self.chunks(l) {
+                let ls = self.lines_in(l, a, b);
+                let k = ls.len();
+                if k < 2 {
+                    continue;
+                }
+                let last = b - ls[k - 1];
+                let per = (ls[k - 1] - a) as f64 / (k - 1) as f64;
+                if per <= 0.0 || last as f64 / per > 0.5 {
+                    continue;
+                }
+                if let Some(true) = self.squeeze(l, a, b, k - 1, min_r, min_s)? {
+                    n += 1;
+                }
+            }
+        }
+        Ok(n)
+    }
+
     pub fn tidy(&mut self, o: &Tidy) -> Result<TidyLog> {
         let mut log = TidyLog::default();
         let pages0 = self.core.page_count();

@@ -168,7 +168,11 @@ pub fn specs(job: &str) -> Vec<(&'static str, Spec)> {
     ];
     let temp_src = ("temp_src", Choice(&["", "bangjae", "kma"]));
     let v: Vec<(&'static str, Spec)> = match job {
-        "weather" => hangul.iter().copied().chain([("wait1700", Bool)]).collect(),
+        "weather" => hangul
+            .iter()
+            .copied()
+            .chain([("wait1700", Bool), ("prc_days", Bool)])
+            .collect(),
         "daily" => hangul
             .iter()
             .copied()

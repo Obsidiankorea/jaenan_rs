@@ -15,6 +15,7 @@
       let h = `<section class="card2 otop ochks">`
         + OPT.chk(pk, v[pk] !== false, "예비특보 포함", { title: "특보 줄 아래에 같은 꼴로 — 예) <호우예비특보2개시군> 김해, 양산 예상 8/16 오후" })
         + OPT.chk(wk, 글자, "날씨 칸 글자로", { onv: "text", offv: "icon", title: "기본은 아이콘 — 켜면 시군 집계 글자(예: 맑음10,구름많음8)", tail: `<span class="otxt">아이콘</span>${OPT.inp("wicon_mm", v.wicon_mm ?? 8, { type: "number", w: 52, min: 3, max: 30, label: "아이콘 높이(mm)" })}<span class="otxt">mm</span>` })
+        + (task === "weather" ? OPT.chk("prc_days", v.prc_days === true || v.prc_days === "1", "날짜 칸에 예상 강수량", { title: "켜면 동네예보 통보문 1 · 2 · 3 칸 글 아래에 '* 예상 강수량' 줄도 넣는다 — 기본은 끔" }) : "")
         + OPT.chk("hwp_alert_compact", !!v.hwp_alert_compact, "특보 지역 축약", { title: "제외가 그 수 이하면 '전 시군(제외:…)'", tail: `${OPT.inp("hwp_alert_compact_threshold", v.hwp_alert_compact_threshold ?? 5, { type: "number", w: 52, min: 0, label: "제외 개수" })}<span class="otxt">개 이하 제외</span>` })
         + `<label class="ochk"><span>특보 해제 표시</span>${OPT.sel("alert_end", endSel, [["plain", "지금처럼(시각만 작게)"], ["sup", "해제 일시 전체 위첨자"], ["ruby", "덧말 — 위"], ["ruby_below", "덧말 — 아래"]], 190, "특보 해제 표시")}</label>`
         + `</section>`;

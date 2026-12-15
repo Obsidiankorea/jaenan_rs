@@ -605,6 +605,14 @@ pub fn wx_text(
     } else {
         3
     };
+    // 기상상황보고 날마다 칸(동네예보 통보문1~3) 아래 '* 예상 강수량' 줄 — 옵션 prc_days 를 켤 때만(기본 끔, 사용자 2026-12-15)
+    let on = |k: &str| {
+        p.get(k)
+            .is_some_and(|v| v.as_bool() == Some(true) || matches!(v.as_str(), Some("1" | "true")))
+    };
+    if kind == Kind::Weather && !on("prc_days") {
+        f.notice.precip.iter_mut().for_each(Vec::clear);
+    }
     // 옵션 키 — 일일상황보고 wx_* (고르기 창), 기상상황보고 wxw_* (만들 때 AI). 섞이면 아침에 다듬은 글이 저녁 보고에 들어간다
     let pre = if kind == Kind::Daily { "wx_" } else { "wxw_" };
     if p.get(&format!("{pre}mode")).and_then(|v| v.as_str()) == Some("raw") {
@@ -872,8 +880,8 @@ pub fn situation(
                 } else {
                     r.text.clone()
                 };
-                // 일일상황보고 — 특보 이름은 끝까지('<풍랑주의' → '<풍랑주의보', 사용자 2026-12-14)
-                if ctx.kind == Kind::Daily && t.starts_with('<') && t.ends_with("주의") {
+                // 특보 이름은 끝까지('<풍랑주의' → '<풍랑주의보') — 일일(사용자 2026-12-14) · 기상상황보고(2026-12-15) 둘 다
+                if t.starts_with('<') && t.ends_with("주의") {
                     t.push('보');
                 }
                 runs.push(Run {
@@ -1057,6 +1065,9 @@ pub fn situation(
         }
         // 조판 다듬기 — 단어 단위 줄 나눔 · 2.5줄→2줄 · 내어쓰기 · 문단 위 여백 · *, ※ 작은 맑은 고딕(jaenan_hwp::tidy)
         made.tidy = Some(doc.tidy(&jaenan_hwp::Tidy::default())?);
+    } else if let Err(e) = doc.squeeze_widows(85, -15) {
+        // 기상상황보고 — 끝줄에 한두 글자만 넘어간 문단은 자간 · 장평으로 한 줄로(사용자 2026-12-15)
+        made.skipped.push(format!("끝줄 끌어올리기: {e}"));
     }
     std::fs::write(out, doc.export_hwpx()?).map_err(|e| e.to_string())?;
     Ok(made)

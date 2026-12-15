@@ -44,6 +44,7 @@ pub const KEYS_WEATHER: &[&str] = &[
     "wait_1700",
     "alert_end",       // 특보 해제 표시 plain · sup · ruby
     "alert_end_below", // 덧말을 아래에
+    "prc_days",        // 날마다 칸에 예상 강수량 줄(기본 끔)
     // 기상상황보고 창 — 그날 다듬은 기상 글(wxw_*, 일일상황보고 wx_* 와 따로) · 다듬기 프롬프트(함께 씀)
     "wxw_mode",
     "wxw_day",

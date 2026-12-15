@@ -591,3 +591,38 @@ fn daily_alert_two_rows() {
     assert!(dots >= 2, "꼭지 동그라미가 줄마다: {dots}");
     jaenan_reports::live_pages(&out).unwrap();
 }
+
+/// 기상상황보고 날마다 칸의 '* 예상 강수량' 줄은 옵션 prc_days 를 켤 때만(기본 끔, 사용자 2026-12-15)
+#[test]
+fn weather_precip_in_days_is_opt_in() {
+    let mut s = String::new();
+    flate2::read::GzDecoder::new(
+        std::fs::File::open(root().join("fixtures/kma_rec_20261117.json.gz")).unwrap(),
+    )
+    .read_to_string(&mut s)
+    .unwrap();
+    let rec: Value = serde_json::from_str(&s).unwrap();
+    let mut f = Replay(
+        rec["http"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| (k.clone(), v.as_array().unwrap().clone()))
+            .collect(),
+    );
+    let tm: String = rec["tm"].as_str().unwrap().into();
+    let mut ctx = Ctx {
+        tm: tm.clone(),
+        now: chrono_now(rec["now"].as_str().unwrap()),
+        kind: Kind::Weather,
+        fetch: &mut f,
+    };
+    let mut fl = full(&mut ctx, &Opts::default());
+    fl.notice.precip[0] = vec!["* 예상 강수량(16~17일)- 경상남도: 5~30mm".into()];
+    let off = jaenan_reports::wx_text(&fl, Kind::Weather, &serde_json::Map::new(), &tm);
+    assert!(off.notice.precip.iter().all(Vec::is_empty));
+    let mut p = serde_json::Map::new();
+    p.insert("prc_days".into(), Value::Bool(true));
+    let on = jaenan_reports::wx_text(&fl, Kind::Weather, &p, &tm);
+    assert_eq!(on.notice.precip[0].len(), 1);
+}
