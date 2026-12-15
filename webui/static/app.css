@@ -879,3 +879,9 @@ html.web .wc, html.web #folder, html.web #logdir, html.web #wiki-nav, html.web #
 @keyframes daiflow{to{background-position:0 0,-300% 0}}
 @keyframes daipulse{50%{transform:scale(1.25) rotate(12deg);opacity:.7}}
 @keyframes daitext{to{background-position:-200% 0}}
+
+/* 기상상황보고 창 — 17시 발표 대기 띠 · 옵션 판은 늘 펼침(사용자 2026-12-15) */
+.dv3 .dwait{margin:2px 0 12px;padding:8px 12px;border-radius:12px;font-size:12.5px;line-height:1.5;color:#92400e;background:#fffbeb;box-shadow:0 0 0 1px #fde68a inset}
+.dv3 .dwait[hidden]{display:none}
+.dv3 .dwait .dlnk{margin-left:6px}
+.dwr .dwxo{margin-top:6px}

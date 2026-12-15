@@ -44,6 +44,15 @@ pub const KEYS_WEATHER: &[&str] = &[
     "wait_1700",
     "alert_end",       // 특보 해제 표시 plain · sup · ruby
     "alert_end_below", // 덧말을 아래에
+    // 기상상황보고 창 — 그날 다듬은 기상 글(wxw_*, 일일상황보고 wx_* 와 따로) · 다듬기 프롬프트(함께 씀)
+    "wxw_mode",
+    "wxw_day",
+    "wxw_now",
+    "wxw_d1",
+    "wxw_d2",
+    "wxw_d3",
+    "wxw_prc",
+    "wx_prompt",
 ];
 pub const KEYS_DAILY: &[&str] = &[
     "hwp_open_mode",
