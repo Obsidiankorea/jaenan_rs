@@ -1706,6 +1706,7 @@ document.addEventListener("click", e => {
   const c = e.target.closest(".card");
   // 여러 개 고르기(✓ · Ctrl+누르기)는 뺐다 — 만드는 중에 다른 ▷ 를 누르면 설정 '동시에 만들기' 수만큼 같이 만든다(사용자 2026-12-14)
   if (c && c.dataset.k === "daily" && window.__TAURI__) { make("daily"); return; }   // 일일상황보고 — 고르기 창 하나로(기상 · 1쪽 · 2쪽 · 실시간)
+  if (c && c.dataset.k === "weather" && window.__TAURI__ && window.PANELS?.opt_weather) { make("weather"); return; }   // 기상상황보고 — 실시간 창(옵션 · AI 기상 글 · 미리보기, 사용자 2026-12-15)
   if (c) openDr(c.dataset.k);
 });
 document.addEventListener("keydown", e => {
