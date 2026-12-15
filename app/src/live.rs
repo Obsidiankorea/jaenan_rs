@@ -220,7 +220,11 @@ fn wx_texts(g: &crate::local::Gathered) -> Value {
     let rule = |x: &Option<String>| x.as_deref().map(jaenan_core::notice::gn_rules);
     let same = crate::local::same_days(&g.full.notice.days);
     let (d1, d2) = (d(0), if same { None } else { d(1) });
+    // 예상 강수량([강수량] 칸) — 부산 · 울산 항목은 규칙으로 빼 둔다(사용자 2026-12-15)
+    let prc = g.full.v.get("강수량").filter(ok).cloned();
+    let prc_rule = prc.as_deref().map(jaenan_core::notice::gn_precip);
     json!({
+        "prc": prc, "prc_rule": prc_rule,
         "now": now, "now_rule": rule(&now),
         "d1": d1, "d1_rule": rule(&d1),
         "d2": d2, "d2_rule": rule(&d2),

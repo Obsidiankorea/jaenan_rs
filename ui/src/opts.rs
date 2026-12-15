@@ -84,9 +84,11 @@ pub const KEYS_DAILY: &[&str] = &[
     "wx_mode",         // 기상상황 원문(raw) · 다듬은 글(ai)
     "wx_now",          // 그날 다듬은 [기상현황]
     "wx_d1",           // 그날 다듬은 오늘 칸
-    "wx_d2",           // 그날 다듬은 내일 칸
-    "wx_day",          // 그 글의 보고일(YYYYMMDD)
-    "wx_prompt",       // ✨ 다듬기 프롬프트(⚙)
+    "wx_d2",
+    "wx_d3",
+    "wx_prc",    // 그날 다듬은 내일 칸
+    "wx_day",    // 그 글의 보고일(YYYYMMDD)
+    "wx_prompt", // ✨ 다듬기 프롬프트(⚙)
 ];
 pub const KEYS_KAKAO: &[&str] = &["do_precip", "precip_start", "precip_src", "wait_0500"];
 pub const KEYS_ALERT: &[&str] = &[

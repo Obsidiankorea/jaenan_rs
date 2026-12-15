@@ -868,3 +868,14 @@ html.web .wc, html.web #folder, html.web #logdir, html.web #wiki-nav, html.web #
 .dv3 .dtpm button{display:grid;text-align:left;gap:2px;padding:8px 10px;border:none;border-radius:8px;background:none;cursor:pointer;font:600 13.5px var(--sans);color:var(--ink)}
 .dv3 .dtpm button:hover{background:var(--panel2)}
 .dv3 .dtpm small{font-weight:400;color:var(--ink3);font-size:12px}
+
+/* 가져오는 중 알약 — [서식 변경] 왼쪽, 흐르는 보라 · 파랑 테두리(사용자 2026-12-15) */
+.dv3 .dai{position:absolute;top:12px;right:150px;z-index:8;height:32px;display:flex;align-items:center;gap:7px;padding:0 14px 0 11px;border-radius:16px;font:600 12.5px var(--sans);color:#4b3fd1;
+  background:linear-gradient(#fff,#fff) padding-box,linear-gradient(90deg,#7c5cff,#3aa0ff,#c06bff,#7c5cff) border-box;border:1.5px solid transparent;background-size:100% 100%,300% 100%;
+  box-shadow:0 4px 16px rgba(124,92,255,.22);animation:daiflow 2.4s linear infinite}
+.dv3 .dai[hidden]{display:none}
+.dv3 .dai i{font-style:normal;animation:daipulse 1.2s ease-in-out infinite}
+.dv3 .dai span{background:linear-gradient(90deg,#4b3fd1 0%,#3aa0ff 40%,#4b3fd1 80%);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:daitext 1.8s linear infinite}
+@keyframes daiflow{to{background-position:0 0,-300% 0}}
+@keyframes daipulse{50%{transform:scale(1.25) rotate(12deg);opacity:.7}}
+@keyframes daitext{to{background-position:-200% 0}}

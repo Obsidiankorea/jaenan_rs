@@ -730,6 +730,7 @@ async function dailyDlg(force, peek) {
         <div class="dfl dpn"><button data-q="pg"><span class="dpl">1 / 2</span><b class="dpt">다음 쪽 →</b></button></div>
         <div class="dfl dfab"><button class="btn" data-q="tmp" title="고른 것 · 옵션을 저장해 두고 창은 그대로 — 다시 열면 이어서">임시저장</button><button class="btn pri" data-q="ok">만들기</button></div>
         <button class="dx" data-q="x" title="닫기(Esc) — 만들지 않고 창을 닫습니다">✕</button>
+        <div class="dai" hidden><i>✨</i><span></span></div>
         <button class="dtp" data-q="tpl" title="서식(템플릿) 파일을 한글로 열어 직접 고칩니다 — 굵기 · 칸 너비 같은 것">서식 변경</button>
         <div class="dtpm" hidden></div>
         <div class="dlp" hidden></div>
@@ -737,14 +738,15 @@ async function dailyDlg(force, peek) {
     document.body.append(ov);
     const box = ov.querySelector(".ddlg"), pv = ov.querySelector(".dpp"), pst = ov.querySelector(".dpst"), cnt = document.createElement("i");
     let R = [v.rain1 ?? "1", v.rain2 ?? "0"].map(x => +x || 0).filter(x => x > 0);   // 강수량 줄 — N일간(N일 앞 00시부터)
-    const PROMPT0 = `경상남도 재난안전 일일상황 보고서의 [기상현황] · 오늘 · 내일 날씨 글을 다듬는다.
+    const PROMPT0 = `경상남도 재난안전 일일상황 보고서의 [기상현황] · 오늘 · 내일 날씨 글과 예상 강수량을 다듬는다.
 - 부산 · 울산만 해당하는 내용은 뺀다. (예: "부산, 울산 가끔 비")
 - "경남서부내륙"은 "서부내륙"으로 쓴다.
 - "경상남도"는 "도내"로 쓴다.
 - 특보 이름은 끝까지 쓴다: 풍랑주의 → 풍랑주의보
+- 예상 강수량(prc) 줄은 경남 것만 남긴다 — 지역이 부산 · 울산뿐인 항목 · 줄은 빼고, "부산, 울산, 경남"처럼 섞이면 부산 · 울산만 지운다.
 - 뜻 · 숫자 · 시각 · 날짜는 바꾸지 않고, 빠진 곳 때문에 어색해진 문장만 고친다.
 - ○ · * 머리표와 줄바꿈은 그대로 둔다.`;
-    const WX = { mode: v.wx_mode === "raw" ? "raw" : "ai", view: v.wx_mode === "raw" ? "raw" : "ai", now: v.wx_day === ymd ? v.wx_now || "" : "", d1: v.wx_day === ymd ? v.wx_d1 || "" : "", d2: v.wx_day === ymd ? v.wx_d2 || "" : "", prompt: v.wx_prompt || PROMPT0, ran: false, busy: false };
+    const WX = { mode: v.wx_mode === "raw" ? "raw" : "ai", view: v.wx_mode === "raw" ? "raw" : "ai", now: v.wx_day === ymd ? v.wx_now || "" : "", d1: v.wx_day === ymd ? v.wx_d1 || "" : "", d2: v.wx_day === ymd ? v.wx_d2 || "" : "", prc: v.wx_day === ymd ? v.wx_prc || "" : "", prompt: v.wx_prompt || PROMPT0, ran: false, busy: false };
     let dawOn = v.daw_show !== false, dawEd = false, logoSel = "", PG = 1, lastR = null, wxAll = false;
     const el = k => ov.querySelector(`section[data-src="${k}"]`);
     const picks = (k, g) => [...(el(k)?.querySelectorAll(`${g ? `.p2g[data-k="${g}"] ` : ""}input[type=checkbox]:not(.dskip):checked`) || [])].map(i => i.value);
@@ -753,7 +755,7 @@ async function dailyDlg(force, peek) {
       pick_day: ymd, pick_at: Date.now(), p1_ai: sameAI() ? ai.map(x => ({ key: x.key, body: x.body })) : [],
       p1_fire: S2.fire.skip ? skipKey : S2.fire.path, p1_pick: picks("fire"),
       rain1: String(R[0] || 0), rain2: String(R[1] || 0), daw_show: dawOn,
-      wx_mode: WX.mode, wx_day: ymd, wx_now: WX.now, wx_d1: WX.d1, wx_d2: WX.d2, ...(logoSel ? { logo: logoSel } : {}),
+      wx_mode: WX.mode, wx_day: ymd, wx_now: WX.now, wx_d1: WX.d1, wx_d2: WX.d2, wx_prc: WX.prc, ...(logoSel ? { logo: logoSel } : {}),
       ...(p2on ? { p2_mois: S2.mois.path, p2_pick_b: picks("mois", "p2_pick_b"), p2_pick_a: picks("mois", "p2_pick_a"), p2_pick_x: picks("mois", "p2_pick_x"), p2_ai: ai2 || {} } : {}),
     });
     /* 오른쪽 — 고른 대로 서식을 채워 쪽마다(늦게 온 옛 답은 버린다) */
@@ -796,27 +798,27 @@ async function dailyDlg(force, peek) {
         return `<div class="wl"><em>${이름}</em><div class="tx" data-k="${k}"${WX.view === "ai" ? ' contenteditable="true" spellcheck="false"' : ""}>${sup(body).replace(/\n/g, "<br>")}</div></div>`;
       };
       const ref = lastR.wxtext.ref ? `<details class="wref"><summary>기상전망 원문 <i>참고 — 보고서에 넣지 않음</i></summary><div>${sup(esc(lastR.wxtext.ref)).replace(/\n/g, "<br>")}</div></details>` : "";
-      const ch = ["now", "d1", "d2"].filter(k => wxRaw(k) && wxRaw(k) !== wxMine(k)).length;
-      b.innerHTML = row("now", "현황") + row("d1", `오늘 ${M}.${D}.`) + row("d2", (() => { const x = new Date(+t.slice(0, 4), M - 1, D + 1); return `내일 ${x.getMonth() + 1}.${x.getDate()}.`; })()) + (lastR.wxtext.same ? `<div class="wl"><em>내일</em><div class="tx" style="color:var(--ink3);font-size:12.5px">오늘과 같은 글(이틀 묶음) — 내일 칸은 비웁니다 · 칸 합치기는 나중에 조판 후처리에서</div></div>` : "") + ref + (WX.view === "ai" ? `<p class="dwn">${WX.now || WX.d1 || WX.d2 ? "✨ AI가 다듬은 글" : "규칙으로 다듬은 글"}${ch ? "" : " · 바뀐 곳 없음"} · 글을 눌러 바로 고칠 수 있습니다<a href="#" class="dlnk" data-q="wxai">✨ 다시 다듬기</a></p>` : WX.view === "raw" ? `<p class="dwn">원문 그대로 넣습니다</p>` : "");
+      const ch = ["now", "d1", "d2", "prc"].filter(k => wxRaw(k) && wxRaw(k) !== wxMine(k)).length;
+      b.innerHTML = row("now", "현황") + row("d1", `오늘 ${M}.${D}.`) + row("d2", (() => { const x = new Date(+t.slice(0, 4), M - 1, D + 1); return `내일 ${x.getMonth() + 1}.${x.getDate()}.`; })()) + row("prc", "강수량") + (lastR.wxtext.same ? `<div class="wl"><em>내일</em><div class="tx" style="color:var(--ink3);font-size:12.5px">오늘과 같은 글(이틀 묶음) — 내일 칸은 비웁니다 · 칸 합치기는 나중에 조판 후처리에서</div></div>` : "") + ref + (WX.view === "ai" ? `<p class="dwn">${WX.now || WX.d1 || WX.d2 ? "✨ AI가 다듬은 글" : "규칙으로 다듬은 글"}${ch ? "" : " · 바뀐 곳 없음"} · 글을 눌러 바로 고칠 수 있습니다<a href="#" class="dlnk" data-q="wxai">✨ 다시 다듬기</a></p>` : WX.view === "raw" ? `<p class="dwn">원문 그대로 넣습니다</p>` : "");
       b.querySelectorAll("[contenteditable]").forEach(d => d.onblur = () => {
         const t = d.innerText.replace(/ /g, " ").trim(); if (t === wxMine(d.dataset.k)) return;
-        WX[d.dataset.k] = t; P("저장", { wx_day: ymd, wx_now: WX.now, wx_d1: WX.d1, wx_d2: WX.d2, wx_mode: WX.mode }).catch(() => { });
+        WX[d.dataset.k] = t; P("저장", { wx_day: ymd, wx_now: WX.now, wx_d1: WX.d1, wx_d2: WX.d2, wx_prc: WX.prc, wx_mode: WX.mode }).catch(() => { });
         zone("wx"); preview();
       });
     };
     const wxAI = async auto => {
       if (WX.busy || !lastR?.wxtext) return;
-      const texts = { now: wxRaw("now"), d1: wxRaw("d1"), d2: wxRaw("d2") }; if (!texts.now && !texts.d1 && !texts.d2) return;
-      WX.busy = true; WX.ran = true; ov.querySelector(".dwxs")?.classList.add("busy");
+      const texts = { now: wxRaw("now"), d1: wxRaw("d1"), d2: wxRaw("d2"), prc: wxRaw("prc") }; if (!texts.now && !texts.d1 && !texts.d2 && !texts.prc) return;
+      WX.busy = true; WX.ran = true; ov.querySelector(".dwxs")?.classList.add("busy"); aiSay("AI가 기상 글 다듬는 중");
       try {
         const r = await P("기상다듬기", { texts, prompt: WX.prompt });
         if (r?.ok === false) throw new Error(r.error || "서버 AI 실패");
-        for (const k of ["now", "d1", "d2"]) WX[k] = String(r.texts?.[k] || "").trim();
+        for (const k of ["now", "d1", "d2", "prc"]) WX[k] = String(r.texts?.[k] || "").trim();
         WX.mode = "ai"; WX.view = "ai";
-        P("저장", { wx_day: ymd, wx_now: WX.now, wx_d1: WX.d1, wx_d2: WX.d2, wx_mode: "ai" }).catch(() => { });
+        P("저장", { wx_day: ymd, wx_now: WX.now, wx_d1: WX.d1, wx_d2: WX.d2, wx_prc: WX.prc, wx_mode: "ai" }).catch(() => { });
         zone("wx"); preview();
       } catch (er) { if (!auto) toast(`<b style="color:var(--bad)">AI 다듬기 못 함</b> ${esc(er?.message || er)} — 규칙으로 다듬은 글을 넣습니다`, 7000); }
-      finally { WX.busy = false; ov.querySelector(".dwxs")?.classList.remove("busy"); drawWxText(); }
+      finally { WX.busy = false; ov.querySelector(".dwxs")?.classList.remove("busy"); aiSay(null); drawWxText(); }
     };
     /* 현재기온 및 강수량 — 한 줄(창원 ~ 합천), 좁으면 가운데 … · 누르면 펼침 */
     const fmt = x => x == null ? "-" : (+x).toFixed(1);
@@ -999,6 +1001,8 @@ async function dailyDlg(force, peek) {
     let tick = 0, busy = false, again = false, wxReady = !LIVEP;
     /* 처음 — 견본 날씨로 서식부터 바로(기상 자료를 기다리며 빈 칸으로 두지 않는다 · 사용자 2026-12-13) */
     const quick = () => P("미리보기", values(), t).then(q => { if (!gotWx) { draw(q); if (!busy) pst.textContent = `미리보기 — ${(q.pages || []).length}쪽 · 날씨 칸은 견본`; } }).catch(() => { });
+    /* 가져오는 중 — 오른쪽 위 작은 AI 풍 알약(문서를 가리지 않게, 사용자 2026-12-15 "가져오는 건지 가만히 있는 건지") */
+    const aiSay = t => { const d = ov.querySelector(".dai"); if (!d) return; if (!t) { d.hidden = true; return; } d.querySelector("span").textContent = t; d.hidden = false; };
     const preview = () => {
       clearTimeout(tmr);
       tmr = setTimeout(async () => {
@@ -1010,12 +1014,14 @@ async function dailyDlg(force, peek) {
         if (LIVEP && (!gotWx || fresh)) {
           if (!gotWx) quick();
           const t0 = Date.now(), msg = () => `자료 받는 중 ${Math.round((Date.now() - t0) / 1000)}초`;
-          pst.textContent = msg(); tick = setInterval(() => { if (busy) pst.textContent = msg(); }, 1000);
-        } else pst.textContent = svgs.length ? "다시 그리는 중…" : "미리보기 그리는 중…";
+          const say = () => aiSay(`기상청 · 스방 자료 가져오는 중 · ${Math.round((Date.now() - t0) / 1000)}초`);
+          pst.textContent = msg(); say(); tick = setInterval(() => { if (busy) { pst.textContent = msg(); say(); } }, 1000);
+        } else { pst.textContent = svgs.length ? "다시 그리는 중…" : "미리보기 그리는 중…"; aiSay(svgs.length ? "다시 그리는 중" : "미리보기 그리는 중"); }
         clearTimeout(pst._t); pst.classList.remove("gone");
         let r, err = null;
         try { r = LIVEP ? await P("실시간", { ...wxOpts(), ...values() }, baseT(), fresh) : await P("미리보기", values(), t); } catch (e) { err = e; }
         busy = false; clearInterval(tick);
+        if (my === seq) aiSay(null);
         if (my === seq) {
           if (err) pst.textContent = "⚠ 미리보기 못 그림 — " + (err?.message || err);
           else {
@@ -1062,13 +1068,13 @@ async function dailyDlg(force, peek) {
     const runAI2 = async () => {
       const path = S2.mois.path, my = ++ai2Run;
       if (!path) return;
-      aiNote(null, "🤖 AI가 행안부 글을 다듬는 중…(10초쯤)");
+      aiNote(null, "🤖 AI가 행안부 글을 다듬는 중…(10초쯤)"); aiSay("AI가 행안부 글 다듬는 중");
       try {
         const r = await P("AI다듬기", path);
         if (my !== ai2Run || S2.mois.path !== path) return;
         ai2 = { blocks: r.blocks || [], accidents: r.accidents || [], panels: Array.isArray(r.panels) ? r.panels : null, changed: r.changed || 0 };
         aiNote(ai2.changed); panelAI(); zone("mois"); preview();
-      } catch (er) { if (my === ai2Run) aiNote(null, `<span style="color:var(--warn)">⚠ AI 다듬기 못 함 — 원문 그대로 넣습니다 (${esc(er?.message || er)})</span>`); }
+      } catch (er) { aiSay(null); if (my === ai2Run) aiNote(null, `<span style="color:var(--warn)">⚠ AI 다듬기 못 함 — 원문 그대로 넣습니다 (${esc(er?.message || er)})</span>`); }
     };
     const count = () => { };   // 고른 수는 보이지 않는다(사용자 2026-12-14)
     const fireList = (m, keep) => {

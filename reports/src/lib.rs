@@ -578,6 +578,76 @@ pub fn time_sup(t: &str) -> Vec<Run> {
     out
 }
 
+/// 오늘 · 내일 통보문이 같은 글인가(빈 글은 아님) — 이틀 묶음 항목('○ (오늘~내일, 14~15일) …')
+pub fn same_days(days: &[String]) -> bool {
+    matches!(days, [a, b, ..] if !a.trim().is_empty() && a != "none" && a.trim() == b.trim())
+}
+
+/// 기상 글 다듬기 — 일일상황보고 · 기상상황보고 공용(사용자 2026-12-15 "기상상황보고에도 다 적용").
+/// [기상현황](종합) · 날마다 통보문(일일 2일 · 기상 3일) · [강수량](예상 강수량)에 — 그날 다듬은 글(옵션 wx_now · wx_d1~3 · wx_prc,
+/// wx_day 가 그날)이 있으면 그것, 없으면 원문에 규칙(부산 · 울산 빼기 · 경남 줄여 쓰기, 강수량은 경남 것만). wx_mode 'raw' 면 원문 그대로.
+/// 일일상황보고는 [기상전망](동네예보 통보문) 칸을 비우고(참고용), 이틀 묶음이면 내일 칸도 비운다
+pub fn wx_text(
+    full: &jaenan_core::Full,
+    kind: Kind,
+    p: &serde_json::Map<String, serde_json::Value>,
+    tm12: &str,
+) -> jaenan_core::Full {
+    use jaenan_core::notice::{gn_precip, gn_rules};
+    let mut f = jaenan_core::Full::clone(full);
+    let days = if kind == Kind::Daily {
+        f.v.insert("동네예보 통보문".into(), String::new());
+        if same_days(&f.notice.days) {
+            f.notice.days[1] = "none".into();
+            f.v.insert("동네예보 통보문2".into(), String::new());
+        }
+        2
+    } else {
+        3
+    };
+    // 옵션 키 — 일일상황보고 wx_* (고르기 창), 기상상황보고 wxw_* (만들 때 AI). 섞이면 아침에 다듬은 글이 저녁 보고에 들어간다
+    let pre = if kind == Kind::Daily { "wx_" } else { "wxw_" };
+    if p.get(&format!("{pre}mode")).and_then(|v| v.as_str()) == Some("raw") {
+        return f;
+    }
+    let today = p.get(&format!("{pre}day")).and_then(|v| v.as_str()) == tm12.get(..8);
+    let mine = |key: &str| {
+        p.get(&format!("{pre}{key}"))
+            .and_then(|v| v.as_str())
+            .filter(|s| today && !s.trim().is_empty())
+            .map(String::from)
+    };
+    let ok = |s: &str| !s.trim().is_empty() && s != "none";
+    if let Some(raw) = f.v.get("종합").cloned().filter(|s| ok(s)) {
+        let t = mine("now").unwrap_or_else(|| gn_rules(&raw));
+        f.v.insert("종합".into(), t);
+    }
+    for i in 0..days.min(f.notice.days.len()) {
+        let Some(raw) = f.notice.days.get(i).cloned().filter(|s| ok(s)) else {
+            continue;
+        };
+        let t = mine(&format!("d{}", i + 1)).unwrap_or_else(|| gn_rules(&raw));
+        let k = format!("동네예보 통보문{}", i + 1);
+        if f.v.get(&k).is_some_and(|s| ok(s)) {
+            f.v.insert(k, t.clone());
+        }
+        f.notice.days[i] = t;
+    }
+    if let Some(raw) = f.v.get("강수량").cloned().filter(|s| ok(s)) {
+        // 다듬은 글에도 한 번 더 — 예전 프롬프트(강수량 규칙 없음)로 다듬은 것에 울산 · 부산이 남지 않게
+        let t = gn_precip(&mine("prc").unwrap_or(raw));
+        f.v.insert(
+            "강수량".into(),
+            if t.trim().is_empty() {
+                "none".into()
+            } else {
+                t
+            },
+        );
+    }
+    f
+}
+
 /// [다우지점] 칸 머리(kma_data_processor.다우지점_머리글)
 pub const DAW_HEAD: &str = "※다우지점 : ";
 

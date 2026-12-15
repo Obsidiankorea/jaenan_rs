@@ -329,7 +329,7 @@ pub(crate) fn page1(
 
 pub fn situation(kind: Kind, tm: &str) -> Result<(PathBuf, Vec<String>), String> {
     jaenan_core::temps::take_notes(); // 지난 작업이 남긴 것(같은 일꾼 스레드)
-    let p = home::prefs();
+    let mut p = home::prefs();
     let (name, tpl, wicon_key, pre_key) = match kind {
         Kind::Weather => (
             "기상상황보고",
@@ -372,6 +372,9 @@ pub fn situation(kind: Kind, tm: &str) -> Result<(PathBuf, Vec<String>), String>
         &mut crate::daily::Live,
         None,
     );
+    if kind == Kind::Weather {
+        wx_ai(&g, &mut p, &tm12, &mut log);
+    }
     let out_dir = home::out_dir();
     std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
     let out = crate::api::unique(
@@ -617,63 +620,78 @@ pub fn fill(
         kind,
         fetch: &mut nf,
     };
-    let full = if kind == Kind::Daily {
-        wx_text(&g.full, p, &g.tm12)
+    // 기상 글 다듬기 — 일일 · 기상상황보고 둘 다(jaenan_reports::wx_text)
+    let full = if matches!(kind, Kind::Daily | Kind::Weather) {
+        jaenan_reports::wx_text(&g.full, kind, p, &g.tm12)
     } else {
         g.full.clone()
     };
     jaenan_reports::situation(&ctx, &full, &jaenan_reports::tpl(&root, tpl), out, &o)
 }
 
-/// 일일상황보고 [기상현황](종합) · 오늘 · 내일(일자별 통보문 1 · 2) — 고르기 창에서 그날 다듬은 글(wx_now · wx_d1 · wx_d2,
-/// wx_day 가 그날)이 있으면 그것, 없으면 원문에 규칙([`jaenan_core::notice::gn_rules`]). 'wx_mode' 가 'raw' 면 원문 그대로.
-/// [기상전망](동네예보 통보문) 칸은 넣지 않는다 — 서식의 그 글은 참고용, 보고서는 오늘 · 내일만(사용자 2026-12-14)
-/// 오늘 · 내일 통보문이 같은 글인가(빈 글은 아님)
-pub fn same_days(days: &[String]) -> bool {
-    matches!(days, [a, b, ..] if !a.trim().is_empty() && a != "none" && a.trim() == b.trim())
+/// 기상상황보고 — 고르기 창이 없어 만들 때 서버 AI 로 기상 글(기상현황 · 3일 · 예상 강수량)을 한 번 다듬는다(사용자 2026-12-15).
+/// 답은 이번 만들기에만(wxw_* — 저장하지 않는다). 못 하면 규칙만(jaenan_reports::wx_text). 설정 wxw_ai=false · wxw_mode=raw · 샘플이면 안 부른다
+fn wx_ai(
+    g: &Gathered,
+    p: &mut serde_json::Map<String, serde_json::Value>,
+    tm12: &str,
+    log: &mut Vec<String>,
+) {
+    use serde_json::{Value, json};
+    if crate::sample::active()
+        || cfg!(test)
+        || p.get("wxw_ai").and_then(Value::as_bool) == Some(false)
+        || p.get("wxw_mode").and_then(Value::as_str) == Some("raw")
+    {
+        return;
+    }
+    let ok = |s: &&String| !s.trim().is_empty() && s.as_str() != "none";
+    let mut texts = serde_json::Map::new();
+    if let Some(x) = g.full.v.get("종합").filter(ok) {
+        texts.insert("now".into(), json!(x));
+    }
+    for i in 0..3 {
+        if let Some(x) = g.full.notice.days.get(i).filter(ok) {
+            texts.insert(format!("d{}", i + 1), json!(x));
+        }
+    }
+    if let Some(x) = g.full.v.get("강수량").filter(ok) {
+        texts.insert("prc".into(), json!(x));
+    }
+    if texts.is_empty() {
+        return;
+    }
+    let prompt = p
+        .get("wx_prompt")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let body = json!({"kind": "wx", "texts": texts, "prompt": prompt});
+    match tauri::async_runtime::block_on(crate::server::post_json("/api/daily-ai", &body, 90)) {
+        Ok(r) if r["texts"].is_object() => {
+            for (k, v) in r["texts"].as_object().into_iter().flatten() {
+                if let Some(s) = v.as_str().filter(|s| !s.trim().is_empty()) {
+                    p.insert(format!("wxw_{k}"), json!(s));
+                }
+            }
+            p.insert("wxw_day".into(), json!(tm12.get(..8).unwrap_or("")));
+            log.push(
+                "[기상] AI 로 기상 글을 다듬었습니다(부산 · 울산 빼기 · 경남 강수량만)".into(),
+            );
+        }
+        Ok(r) => log.push(format!(
+            "⚠️ [기상] AI 다듬기 못 함 — 규칙으로만 다듬었습니다 ({})",
+            r["error"].as_str().unwrap_or("답 없음")
+        )),
+        Err(e) => log.push(format!(
+            "⚠️ [기상] AI 다듬기 못 함 — 규칙으로만 다듬었습니다 ({e})"
+        )),
+    }
 }
 
-pub fn wx_text(
-    full: &jaenan_core::Full,
-    p: &serde_json::Map<String, serde_json::Value>,
-    tm12: &str,
-) -> jaenan_core::Full {
-    let mut f = jaenan_core::Full::clone(full);
-    f.v.insert("동네예보 통보문".into(), String::new());
-    // 이틀 묶음 항목('○ (오늘~내일, 14~15일) …')이면 두 날 글이 같다 — 내일 칸은 비운다
-    let same = same_days(&f.notice.days);
-    if same {
-        f.notice.days[1] = "none".into();
-        f.v.insert("동네예보 통보문2".into(), String::new());
-    }
-    if p.get("wx_mode").and_then(|v| v.as_str()) == Some("raw") {
-        return f;
-    }
-    let today = p.get("wx_day").and_then(|v| v.as_str()) == tm12.get(..8);
-    let mine = |key: &str| {
-        p.get(key)
-            .and_then(|v| v.as_str())
-            .filter(|s| today && !s.trim().is_empty())
-            .map(String::from)
-    };
-    let ok = |s: &str| !s.trim().is_empty() && s != "none";
-    if let Some(raw) = f.v.get("종합").cloned().filter(|s| ok(s)) {
-        let t = mine("wx_now").unwrap_or_else(|| jaenan_core::notice::gn_rules(&raw));
-        f.v.insert("종합".into(), t);
-    }
-    for i in 0..2 {
-        let Some(raw) = f.notice.days.get(i).cloned().filter(|s| ok(s)) else {
-            continue;
-        };
-        let t =
-            mine(&format!("wx_d{}", i + 1)).unwrap_or_else(|| jaenan_core::notice::gn_rules(&raw));
-        let k = format!("동네예보 통보문{}", i + 1);
-        if f.v.get(&k).is_some_and(|s| ok(s)) {
-            f.v.insert(k, t.clone());
-        }
-        f.notice.days[i] = t;
-    }
-    f
+/// 오늘 · 내일 통보문이 같은 글인가 — [`jaenan_reports::same_days`]
+pub fn same_days(days: &[String]) -> bool {
+    jaenan_reports::same_days(days)
 }
 
 /// 일일상황보고 스방 선택 → 출처(`crate::daily::plan`). 실행용 설정(`panels::run_prefs` — 스방에 못 닿으면 기상청 쪽으로 가린 값)을 쓴다.

@@ -662,6 +662,73 @@ pub fn gn_rules(t: &str) -> String {
         .join("\n")
 }
 
+/// 예상 강수량 글('* 예상 강수량(15일)- 울산: 1mm 안팎 …')에서 경남 것만 — 지역이 부산 · 울산뿐인 항목 · 줄은 뺀다,
+/// '부산, 울산, 경남: 5mm' 처럼 섞이면 부산 · 울산만 지운다(사용자 2026-12-15). 줄 나눔은 '\n' 하나로
+pub fn gn_precip(t: &str) -> String {
+    use regex::Regex;
+    use std::sync::LazyLock;
+    static CITY: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^\s*(부산|울산|부산광역시|울산광역시)\s*$").unwrap());
+    // 항목 하나 '지역: 값' — 지역은 , · ㆍ 로 여럿
+    let item = |it: &str| -> Option<String> {
+        let (reg, val) = it.split_once(':')?;
+        let keep: Vec<&str> = reg
+            .split([',', '·', 'ㆍ', '/'])
+            .map(str::trim)
+            .filter(|r| !r.is_empty() && !CITY.is_match(r))
+            .collect();
+        (!keep.is_empty()).then(|| format!("{}:{val}", keep.join(", ")))
+    };
+    t.split(['\n', '\r'])
+        .filter(|l| !l.trim().is_empty())
+        .filter_map(|line| {
+            // '* 머리- 항목- 항목' — 항목 없는 줄(머리만)은 그대로
+            let mut parts = line.split("- ");
+            let head = parts.next().unwrap_or("");
+            let items: Vec<&str> = parts.collect();
+            if items.is_empty() {
+                return if CITY.is_match(head.trim_start_matches(['*', ' ', '-'])) {
+                    None
+                } else {
+                    Some(line.to_string())
+                };
+            }
+            let kept: Vec<String> = items
+                .iter()
+                .filter_map(|it| {
+                    if it.contains(':') {
+                        item(it)
+                    } else {
+                        Some(it.to_string())
+                    }
+                })
+                .collect();
+            (!kept.is_empty()).then(|| format!("{head}- {}", kept.join("- ")))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[cfg(test)]
+mod gn_precip_tests {
+    use super::gn_precip;
+    #[test]
+    fn 예상_강수량은_경남_것만() {
+        assert_eq!(
+            gn_precip(
+                "* 예상 강수량(15일)- 울산: 1mm 안팎\r\n* 예상 강수량(16~17일)- 경상남도: 5~30mm"
+            ),
+            "* 예상 강수량(16~17일)- 경상남도: 5~30mm"
+        );
+        assert_eq!(
+            gn_precip("* 예상 강수량(16일)- 부산, 울산, 경남: 5mm- 경남서부내륙: 10mm"),
+            "* 예상 강수량(16일)- 경남: 5mm- 경남서부내륙: 10mm"
+        );
+        assert_eq!(gn_precip("* 예상 강수량(16일)- 부산·울산: 5mm"), "");
+        assert_eq!(gn_precip("예상강수량 없음"), "예상강수량 없음");
+    }
+}
+
 #[cfg(test)]
 mod gn_rules_tests {
     use super::gn_rules;

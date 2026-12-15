@@ -961,6 +961,8 @@ fn situation(
     let out = env.work.join(format!("{name}_{tm}.hwpx"));
     let tpl = jaenan_reports::template_of(job).ok_or_else(|| format!("{job} 서식이 없습니다"))?;
     jaenan_core::steps::step("한글 채우기");
+    // 기상 글 다듬기 규칙 — 부산 · 울산 빼기 · 경남 줄여 쓰기 · 예상 강수량은 경남 것만(PC 앱과 같은 jaenan_reports::wx_text, 사용자 2026-12-15)
+    let full = jaenan_reports::wx_text(&full, kind, a, &tm);
     let made = jaenan_reports::situation(&ctx, &full, &jaenan_reports::tpl(root, tpl), &out, &wo)?; // 관리자가 올린 서식이 있으면 그것(tpl.rs)
     o.log.push(format!(
         "[서버] 날씨 아이콘 {} · 지도 {} · 조각 글자 {:?}{}",
