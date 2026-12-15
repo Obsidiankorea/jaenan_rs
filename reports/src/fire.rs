@@ -405,15 +405,17 @@ impl Item {
             } else {
                 format!("{} {} 화재", self.what, self.label)
             };
-            let l2 = if self.cause.is_empty() {
+            // 대상 + 피해를 한 줄로, 원인은 맨 끝 줄에(사용자 2026-12-15 — '주택창고 32㎡ 및 우사 30㎡ 화재, 건조기 등 소실' / '원인 조사 중')
+            let l1 = if self.detail.is_empty() {
                 what
             } else {
-                format!("{what}, {}", self.cause)
+                format!("{what}, {}", self.detail)
             };
-            if self.detail.is_empty() {
-                format!(" {l2}")
+            let cause = self.cause.replace("조사중", "조사 중");
+            if cause.trim().is_empty() {
+                format!(" {l1}")
             } else {
-                format!(" {l2}\n {}", self.detail)
+                format!(" {l1}\n {}", cause.trim())
             }
         } else {
             format!(
@@ -1005,7 +1007,7 @@ mod tests {
         assert_eq!(r.tail, " (완진 : 11:38)");
         assert_eq!(
             r.body,
-            " 거주용 농막 화재, 전기적 요인(단락)\n 농막 1동 25㎡ 전소 및 TV, 냉장고 등 가재도구 소실"
+            " 거주용 농막 화재, 농막 1동 25㎡ 전소 및 TV, 냉장고 등 가재도구 소실\n 전기적 요인(단락)"
         );
         assert_eq!((r.people.as_str(), r.money.as_str()), ("-", "21,375천원"));
         // 06시 앞은 끝 날

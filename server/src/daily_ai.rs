@@ -171,7 +171,11 @@ fn check_row(it: &Item, public: &[String], internal: &[String]) -> Option<String
     if public.is_empty() || public.len() > max || internal.len() != public.len() {
         return Some("줄 수가 맞지 않음".into());
     }
-    if public.iter().any(|l| l.chars().count() > 60) {
+    // 화재 첫 줄은 대상 + 피해를 합친 글이라 길다(사용자 2026-12-15)
+    if public
+        .iter()
+        .any(|l| l.chars().count() > if fire_ { 80 } else { 60 })
+    {
         return Some("한 줄이 너무 김".into());
     }
     let src: String = [
