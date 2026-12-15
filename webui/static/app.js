@@ -730,7 +730,7 @@ async function dailyDlg(force, peek) {
         <div class="dfl dpn"><button data-q="pg"><span class="dpl">1 / 2</span><b class="dpt">다음 쪽 →</b></button></div>
         <div class="dfl dfab"><button class="btn" data-q="tmp" title="고른 것 · 옵션을 저장해 두고 창은 그대로 — 다시 열면 이어서">임시저장</button><button class="btn pri" data-q="ok">만들기</button></div>
         <button class="dx" data-q="x" title="닫기(Esc) — 만들지 않고 창을 닫습니다">✕</button>
-        <div class="dai" hidden><i>✨</i><span></span></div>
+        <div class="dload" hidden><i>✨</i><span></span></div>
         <button class="dtp" data-q="tpl" title="서식(템플릿) 파일을 한글로 열어 직접 고칩니다 — 굵기 · 칸 너비 같은 것">서식 변경</button>
         <div class="dtpm" hidden></div>
         <div class="dlp" hidden></div>
@@ -1013,7 +1013,7 @@ async function dailyDlg(force, peek) {
     /* 처음 — 견본 날씨로 서식부터 바로(기상 자료를 기다리며 빈 칸으로 두지 않는다 · 사용자 2026-12-13) */
     const quick = () => P("미리보기", values(), t).then(async q => { if (!gotWx) { await draw(q); if (!gotWx) zoneWait(); if (!busy) pst.textContent = `미리보기 — ${(q.pages || []).length}쪽 · 날씨 칸은 견본`; } }).catch(() => { });
     /* 가져오는 중 — 오른쪽 위 작은 AI 풍 알약(문서를 가리지 않게, 사용자 2026-12-15 "가져오는 건지 가만히 있는 건지") */
-    const aiSay = t => { const d = ov.querySelector(".dai"); if (!d) return; if (!t) { d.hidden = true; return; } d.querySelector("span").textContent = t; d.hidden = false; };
+    const aiSay = t => { const d = ov.querySelector(".dload"); if (!d) return; if (!t) { d.hidden = true; return; } d.querySelector("span").textContent = t; d.hidden = false; };
     const preview = () => {
       clearTimeout(tmr);
       tmr = setTimeout(async () => {
@@ -1324,7 +1324,7 @@ async function weatherDlg() {
       <div class="dr"><div class="dp"><div class="dpp"></div></div>
         <div class="dfl dfab"><button class="btn" data-q="tmp" title="옵션 · 다듬은 글을 저장해 두고 창은 그대로">임시저장</button><button class="btn pri" data-q="ok">만들기</button></div>
         <button class="dx" data-q="x" title="닫기(Esc) — 만들지 않고 창을 닫습니다">✕</button>
-        <div class="dai" hidden><i>✨</i><span></span></div>
+        <div class="dload" hidden><i>✨</i><span></span></div>
         <button class="dtp" data-q="tpl" title="서식(템플릿) 파일을 한글로 열어 직접 고칩니다">서식 변경</button>
         <div class="dtpm" hidden></div>
       </div></div>`;
@@ -1336,7 +1336,7 @@ async function weatherDlg() {
     const close = ok => { clearTimeout(tmr); clearInterval(tick); clearTimeout(waitT); document.removeEventListener("keydown", onKey); ov.remove(); done(ok); };
     const onKey = e => { if (e.key === "Escape" && !ov.querySelector(".dtpm:not([hidden])")) close(false); };
     document.addEventListener("keydown", onKey);
-    const aiSay = s => { const d = ov.querySelector(".dai"); if (!s) { d.hidden = true; return; } d.querySelector("span").textContent = s; d.hidden = false; };
+    const aiSay = s => { const d = ov.querySelector(".dload"); if (!s) { d.hidden = true; return; } d.querySelector("span").textContent = s; d.hidden = false; };
     /* 발표 시각 칸 · 17시 대기 띠 */
     const URLS = { 개황: "https://www.weather.go.kr/w/weather/forecast/short-term.do", 단기: "https://www.weather.go.kr/w/weather/forecast/short-term.do", 중기: "https://www.weather.go.kr/w/weather/forecast/mid-term.do", 특보: "https://www.weather.go.kr/w/weather/warning/status.do" };
     const showBasis = r => {
