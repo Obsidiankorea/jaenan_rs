@@ -12,6 +12,11 @@ PANELS.set_general = {
     el.innerHTML = K.card("화면", "이 PC 에 기억 — 바로 바뀐다", `<div class="row2"><div class="lab"><b>밝기</b><small>런처 화면 색</small></div>
         <div class="seg" id="g-theme" role="radiogroup" aria-label="화면 밝기"><span role="radio" tabindex="0" data-t="" class="${th ? "" : "on"}" aria-checked="${!th}">어둡게</span><span role="radio" tabindex="0" data-t="light" class="${th ? "on" : ""}" aria-checked="${!!th}">밝게</span></div></div>`)
       + K.card("공통 옵션", "모든 보고서에 걸린다", d.opts.map(opt).join(""))
+      + K.card("조판", "넘어간 글을 윗줄로 끌어올릴 때 줄일 수 있는 데까지 — 모든 보고서", `<div class="row2"><div class="lab"><b>장평 한도</b><small>50~100 — 작을수록 더 좁힌다</small></div>
+          <input class="in2" id="g-fr" type="number" min="50" max="100" style="width:70px" value="${esc(d.fit_ratio ?? 85)}" aria-label="장평 한도(%)"><span class="msg">%</span></div>
+          <div class="row2"><div class="lab"><b>자간 한도</b><small>-50~0 — 작을수록 더 붙인다</small></div>
+          <input class="in2" id="g-fs" type="number" min="-50" max="0" style="width:70px" value="${esc(d.fit_spacing ?? -15)}" aria-label="자간 한도(%)"><span class="msg">%</span></div>
+          <div class="hint">설정 파일(main_prefs.json)의 fit_min_ratio · fit_min_spacing 으로도 고칠 수 있습니다.</div>`)
       + K.card("로고", "[로고] 칸", `<div class="row2"><select class="in2" id="g-logo" style="flex:1" aria-label="로고">${d.logos.map(n => `<option ${n === d.logo ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>
           <button class="btn" id="g-add">추가…</button></div>
           <div class="hint">서식에 [로고] 칸이 있는 보고서에 높이 ${esc(d.logo_h)}mm 로 넣습니다. 더한 그림은 PNG 로 바꿔 설정 폴더의 logos 에 둡니다.</div>`)
@@ -37,7 +42,7 @@ PANELS.set_general = {
     q("#g-save").onclick = () => K.busy(q("#g-save"), async () => {
       const opts = {};
       el.querySelectorAll(".sw2[data-k]").forEach(s => { opts[s.dataset.k] = K.on(s); });
-      try { await call("저장", { opts, soon_hours: q("#g-soon").value, logo: q("#g-logo").value }); K.msg(q("#g-msg"), true, "저장했습니다"); }
+      try { await call("저장", { opts, soon_hours: q("#g-soon").value, fit_ratio: q("#g-fr").value, fit_spacing: q("#g-fs").value, logo: q("#g-logo").value }); K.msg(q("#g-msg"), true, "저장했습니다"); }
       catch (e) { K.msg(q("#g-msg"), false, e.message); }
     });
   },

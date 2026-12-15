@@ -68,6 +68,7 @@ fn check(kind: Kind, golden: &str, template: &str) {
         daw_off: false,
         alert_end: Default::default(),
         page2: None,
+        fit: jaenan_reports::FIT_DEFAULT,
         page1: None,
     };
     let made = situation(&ctx, &fl, &root().join(template), &out, &o).unwrap();
@@ -294,6 +295,7 @@ fn daily_daw_field_text() {
             etc: "교통안전 모니터링 철저".into(),
             ..Default::default()
         }),
+        fit: jaenan_reports::FIT_DEFAULT,
         page1: Some({
             let fire = jaenan_reports::fire::parse(
                 &[
@@ -443,6 +445,7 @@ fn daily_alert_end_ruby() {
             daw_off: false,
             alert_end: how,
             page2: None,
+            fit: jaenan_reports::FIT_DEFAULT,
             page1: None,
         };
         let made = situation(
@@ -555,6 +558,7 @@ fn daily_alert_two_rows() {
         daw_off: false,
         alert_end: AlertEnd::Ruby { below: false },
         page2: None,
+        fit: jaenan_reports::FIT_DEFAULT,
         page1: None,
     };
     let made = situation(
@@ -625,4 +629,16 @@ fn weather_precip_in_days_is_opt_in() {
     p.insert("prc_days".into(), Value::Bool(true));
     let on = jaenan_reports::wx_text(&fl, Kind::Weather, &p, &tm);
     assert_eq!(on.notice.precip[0].len(), 1);
+}
+
+/// 조판 장평 · 자간 한도 — 전역 설정에서, 범위 밖은 자르고 없으면 85 · -15
+#[test]
+fn fit_limits_from_prefs() {
+    let mut p = serde_json::Map::new();
+    assert_eq!(jaenan_reports::fit_from(&p), (85, -15));
+    p.insert("fit_min_ratio".into(), Value::from("70"));
+    p.insert("fit_min_spacing".into(), Value::from(-80));
+    assert_eq!(jaenan_reports::fit_from(&p), (70, -50));
+    p.insert("fit_min_ratio".into(), Value::from(120));
+    assert_eq!(jaenan_reports::fit_from(&p).0, 100);
 }

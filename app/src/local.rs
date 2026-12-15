@@ -612,6 +612,7 @@ pub fn fill(
         page1: (kind == Kind::Daily)
             .then(|| page1(p, &g.tm12, log, auto))
             .flatten(),
+        fit: jaenan_reports::fit_from(p),
     };
     let mut nf = crate::kma::JobFetch::default(); // 채우기는 묻지 않는다(ctx 는 기준 일시 · 종류만)
     let ctx = Ctx {

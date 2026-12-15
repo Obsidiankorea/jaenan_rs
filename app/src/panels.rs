@@ -393,7 +393,9 @@ fn general_read() -> Value {
             json!({"key": k, "label": o[1], "desc": o[2], "on": on})
         })
         .collect();
+    let fit = jaenan_reports::fit_from(&p);
     json!({"opts": opts, "soon_hours": p.get("alert_soon_hours").cloned().unwrap_or(json!(0)),
+           "fit_ratio": fit.0, "fit_spacing": fit.1,
            "logo": p.get("logo").filter(|v| !s(v).is_empty()).cloned().unwrap_or(SCHEMA["logo_default"].clone()),
            "logos": logos(), "logo_h": SCHEMA["logo_h"]})
 }
@@ -417,6 +419,13 @@ fn general_save(v: &Value) -> Result<Value, String> {
         .map(|x| x.max(0.0) as i64)
         .unwrap_or(0);
     ch.insert("alert_soon_hours".into(), json!(soon));
+    // 조판 한도 — 장평 50~100 · 자간 -50~0
+    let mut fv = Map::new();
+    fv.insert("fit_min_ratio".into(), v["fit_ratio"].clone());
+    fv.insert("fit_min_spacing".into(), v["fit_spacing"].clone());
+    let fit = jaenan_reports::fit_from(&fv);
+    ch.insert("fit_min_ratio".into(), json!(fit.0));
+    ch.insert("fit_min_spacing".into(), json!(fit.1));
     if !s(&v["logo"]).is_empty() {
         ch.insert("logo".into(), json!(s(&v["logo"])));
     }

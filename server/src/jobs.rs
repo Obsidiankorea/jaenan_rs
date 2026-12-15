@@ -960,6 +960,8 @@ fn situation(
             .then(|| a.get("fire_file").and_then(Value::as_str))
             .flatten()
             .and_then(|p| daily_page1(p, a.get("p1_ai"), a.get("p1_pick"), o)),
+        // 조판 장평 · 자간 한도 — PC 런처 전역 설정(fit_min_ratio · fit_min_spacing)이 보내 준 값
+        fit: jaenan_reports::fit_from(&lp),
     };
     let name = kind.name();
     let out = env.work.join(format!("{name}_{tm}.hwpx"));

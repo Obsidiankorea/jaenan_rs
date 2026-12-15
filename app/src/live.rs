@@ -30,6 +30,8 @@ const WEATHER_KEYS: &[&str] = &[
     "alert_valid_only",
     "alert_soon_hours",
     "alert_show_places",
+    "fit_min_ratio",
+    "fit_min_spacing",
     "hwp_alert_compact",
     "hwp_alert_compact_threshold",
 ];

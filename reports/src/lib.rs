@@ -240,6 +240,28 @@ pub struct WeatherOpts {
     pub page2: Option<mois::Page2>,
     /// 일일상황보고 1쪽 「재난안전 상황관리 현황」 — 소방 일일상황에서 고른 사건 · 사고와 상황처리 합계. None 이면 서식 견본 그대로
     pub page1: Option<fire::Page1>,
+    /// 조판 — 넘어간 글을 끌어올릴 때 장평 · 자간 한도(%) — 전역 설정 fit_min_ratio · fit_min_spacing(사용자 2026-12-15)
+    pub fit: (i32, i32),
+}
+
+/// [`WeatherOpts::fit`] 기본 — 장평 85% · 자간 -15%
+pub const FIT_DEFAULT: (i32, i32) = (85, -15);
+
+/// 설정에서 장평 · 자간 한도 — 장평 50~100 · 자간 -50~0 으로 자른다(숫자 · 글 모두)
+pub fn fit_from(p: &serde_json::Map<String, serde_json::Value>) -> (i32, i32) {
+    let n = |k: &str, d: i32| {
+        p.get(k)
+            .and_then(|v| {
+                v.as_f64()
+                    .or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
+            })
+            .map(|x| x.round() as i32)
+            .unwrap_or(d)
+    };
+    (
+        n("fit_min_ratio", FIT_DEFAULT.0).clamp(50, 100),
+        n("fit_min_spacing", FIT_DEFAULT.1).clamp(-50, 0),
+    )
 }
 
 /// 특보 해제 표시(사용자 2026-12-14) — 덧말은 같은 해제 시각의 해역 · 시군 글 전체 위(가운데)에 한 번
@@ -1064,8 +1086,12 @@ pub fn situation(
             made.skipped.push(format!("강수량 줄: {e}"));
         }
         // 조판 다듬기 — 단어 단위 줄 나눔 · 2.5줄→2줄 · 내어쓰기 · 문단 위 여백 · *, ※ 작은 맑은 고딕(jaenan_hwp::tidy)
-        made.tidy = Some(doc.tidy(&jaenan_hwp::Tidy::default())?);
-    } else if let Err(e) = doc.squeeze_widows(85, -15) {
+        made.tidy = Some(doc.tidy(&jaenan_hwp::Tidy {
+            fill_min_ratio: o.fit.0,
+            fill_min_spacing: o.fit.1,
+            ..Default::default()
+        })?);
+    } else if let Err(e) = doc.squeeze_widows(o.fit.0, o.fit.1) {
         // 기상상황보고 — 끝줄에 한두 글자만 넘어간 문단은 자간 · 장평으로 한 줄로(사용자 2026-12-15)
         made.skipped.push(format!("끝줄 끌어올리기: {e}"));
     }

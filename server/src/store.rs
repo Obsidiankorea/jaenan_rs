@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 /// 런처(main_prefs.json)에서 서버로 보내는 키 — 특보 지도 · 특보 표기
-pub const LAUNCHER_KEYS: [&str; 9] = [
+pub const LAUNCHER_KEYS: [&str; 11] = [
     "alert_image_wrn",
     "alert_show_pending",
     "alert_compact",
@@ -20,6 +20,8 @@ pub const LAUNCHER_KEYS: [&str; 9] = [
     "alert_valid_only",
     "alert_soon_hours",
     "alert_show_places",
+    "fit_min_ratio", // 조판 — 넘어간 글을 끌어올릴 장평 · 자간 한도(전역)
+    "fit_min_spacing",
 ];
 /// launcher_prefs.json 안에서 서버가 제 것으로 두는 열쇠(자료 받는 곳 — `jaenan_core::source`)
 const SERVER_KEYS: [&str; 3] = [

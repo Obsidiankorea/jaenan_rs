@@ -14,6 +14,8 @@
   "hwp_visible": true,
   "alert_valid_only": true,
   "alert_soon_hours": 0,
+  "fit_min_ratio": 85,
+  "fit_min_spacing": -15,
   "alert_show_places": true,
   "hwp_alert_compact": false,
   "hwp_alert_compact_threshold": 5,
@@ -407,7 +409,9 @@
   "alert_image_prelim",
   "alert_valid_only",
   "alert_soon_hours",
-  "alert_show_places"
+  "alert_show_places",
+  "fit_min_ratio",
+  "fit_min_spacing"
  ],
  "server_default": "https://report.gisang.day",
  "dashboard_default": "..\\monitoring",
