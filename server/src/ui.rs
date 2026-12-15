@@ -201,7 +201,14 @@ pub async fn call(app: &Arc<App>, name: &str, a: &[Value]) -> Result<Value, Stri
 
         // ── 처음 ──
         "init" => {
-            let (features, server) = jaenan_ui::cards::cards(&prefs(app), &[]);
+            let (features, mut server) = jaenan_ui::cards::cards(&prefs(app), &[]);
+            // 이 서버가 못 만드는 카드는 뺀다(PC 앱만 — 강우/결빙 대처상황 보고, 2026-12-16)
+            if let Some(ss) = server.as_array_mut() {
+                ss.retain(|f| {
+                    let k = f["key"].as_str().unwrap_or("");
+                    crate::jobs::JOBS.iter().any(|j| j.0 == k)
+                });
+            }
             json!({
                 "now": chrono::Local::now().format("%Y%m%d%H%M").to_string(),
                 "features": features,

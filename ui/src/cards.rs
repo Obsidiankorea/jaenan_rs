@@ -111,6 +111,7 @@ pub fn job_of(key: &str, task: &str) -> Option<(&'static str, Value)> {
                 "winter",
                 "winter5",
                 "cold",
+                "icing",
                 "snow",
             ];
             (*known.iter().find(|x| **x == k)?, json!({}))
@@ -257,7 +258,7 @@ mod tests {
     fn cards_parse() {
         let (f, sv) = cards(&Map::new(), &[]);
         assert!(f.as_array().unwrap().len() >= 6);
-        assert_eq!(sv.as_array().unwrap().len(), 9);
+        assert_eq!(sv.as_array().unwrap().len(), 10); // 강우/결빙(PC 앱만 — 서버 화면은 server/src/ui.rs 가 뺀다)
         // 이 자리에서 만들지 않으면(서버) 서버에 있는 카드는 server 표시
         let w = f
             .as_array()

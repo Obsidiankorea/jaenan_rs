@@ -37,7 +37,7 @@ fn value(d: &Doc, name: &str, k: usize) -> String {
         .unwrap_or_default()
 }
 
-/// 서버판 서식 13개가 모두 열리고, 그대로 저장 → 다시 열어도 누름틀 이름이 같다
+/// 서버판 서식 14개가 모두 열리고, 그대로 저장 → 다시 열어도 누름틀 이름이 같다
 #[test]
 fn all_server_templates_roundtrip() {
     let mut n = 0;
@@ -55,7 +55,7 @@ fn all_server_templates_roundtrip() {
             n += 1;
         }
     }
-    assert_eq!(n, 13, "서버판 서식 수");
+    assert_eq!(n, 14, "서버판 서식 수"); // 05_강우결빙대처상황보고(2026-12-16)
 }
 
 /// 누름틀 채우기 — 같은 이름 칸 모두(`연도` ×3) · 줄바꿈(`\n`, CLI 의 CRLF 함정이 없는지) · 본문/표/글상자 칸

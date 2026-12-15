@@ -192,6 +192,62 @@ fn cold() {
     );
 }
 
+/// 강우 · 결빙 — 한파 녹화로 만들어 칸을 본다(견본 없음, 새 보고서 2026-12-16). 강수량은 스방 평균(가짜 값), 특보 줄은 고를 때만
+#[test]
+fn icing() {
+    for alert in [true, false] {
+        let rec = load("cold_202611261700");
+        let mut f = Replay {
+            http: rec["http"]
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(k, v)| (k.clone(), v.as_array().unwrap().clone()))
+                .collect(),
+            missed: vec![],
+        };
+        let now = chrono::NaiveDateTime::parse_from_str(
+            rec["now"].as_str().unwrap(),
+            "%Y-%m-%dT%H:%M:%S",
+        )
+        .unwrap();
+        let mut ctx = Ctx {
+            tm: rec["tm"].as_str().unwrap().into(),
+            now,
+            kind: Kind::Weather,
+            fetch: &mut f,
+        };
+        let env = climate::Env {
+            root: root(),
+            logo: None,
+        };
+        let out = root().join(format!("target/jobs/icing_{alert}.rs.hwpx"));
+        std::fs::create_dir_all(out.parent().unwrap()).unwrap();
+        let avg: std::collections::HashMap<String, f64> =
+            [("창원시".to_string(), 2.3), ("산청군".to_string(), 5.2)].into();
+        let a = climate::IcingArgs {
+            rain: Some(jaenan_core::rain::Given::Avg(avg)),
+            daw: vec![
+                (9.0, "산청군".into(), "삼장".into()),
+                (6.0, "남해군".into(), "서상".into()),
+            ],
+            alert,
+            ..Default::default()
+        };
+        climate::icing(&mut ctx, &env, &a, &out).unwrap();
+        let snap = Doc::open_path(&out).unwrap().snapshot();
+        let all = snap.to_string();
+        assert!(all.contains("강우·결빙 대처 상황 보고"), "{all}");
+        assert!(all.contains("도로결빙 위험은"), "{all}");
+        assert!(
+            all.contains("현재기온 ") && all.contains("평균강우 3.8mm"),
+            "{all}"
+        );
+        assert!(all.contains("다우 지역"), "{all}");
+        assert_eq!(all.contains("(특보현황)"), alert, "특보 줄은 고를 때만");
+    }
+}
+
 #[test]
 fn snow() {
     check("snow_202611261700", |ctx, env, out| {

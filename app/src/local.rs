@@ -479,6 +479,7 @@ pub fn gather(
     let calls0 = f.calls;
     let mut ko = crate::kma::opts_from(p);
     ko.alerts.pre = p.get(pre_key).and_then(|v| v.as_bool()).unwrap_or(true); // 보고서 옵션 '예비특보 포함' — 기본 켬(사용자 2026-12-14)
+    ko.alerts.now = kind == Kind::Daily; // 일일 — 특보는 만드는 때 것(기온 · 강수만 06시, 사용자 2026-12-16)
     // 일일상황보고 강수량 줄(N일간 · 없음) — 첫 줄이 1일이 아니면 그 기간으로(사용자 2026-12-13)
     if kind == Kind::Daily {
         ko.rain_rows = jaenan_core::rain::rows_opt(
@@ -1006,10 +1007,11 @@ fn daily_plan(
 }
 
 /// 이 PC 에서 만드는 카드(기능 키) — 화면의 엔진 표시 · 카드 설명이 쓴다
-pub const LOCAL_JOBS: [&str; 20] = [
+pub const LOCAL_JOBS: [&str; 21] = [
     "weather",
     "daily",
     "cold",
+    "icing",
     "snow",
     "winter",
     "winter5",
@@ -1038,6 +1040,7 @@ pub fn climate(
     use jaenan_reports::climate as c;
     let name = match job {
         "cold" => "한파대처상황보고",
+        "icing" => "강우결빙대처상황보고",
         "snow" => "대설대처상황보고",
         "winter" => "기후기상전망보고",
         "winter5" => "상세기상전망보고",
@@ -1095,7 +1098,7 @@ pub fn climate(
         let t0 = std::time::Instant::now();
         let mut pre = vec![];
         // 현재기온 출처(한파 · 대설 · 기상전망) — 스방 [기온] 화면 먼저(행망), 못 받으면 기상청 AWS 대표지점(climate.현재기온)
-        if matches!(job, "cold" | "snow" | "winter") {
+        if matches!(job, "cold" | "icing" | "snow" | "winter") {
             // 고르지 않았으면(카드 ▶) 행망이면 스방, 밖이면 기상서버
             let src = if crate::sample::active() {
                 "kma".into()
@@ -1185,6 +1188,67 @@ pub fn climate(
                 &out,
             )
             .map(|b| basis = b),
+            "icing" => {
+                // 강수량 · 다우 지역은 무조건 스방(사용자 2026-12-16) — 평균강수량 · 다우지점 스방 순위 상위 셋. 못 닿으면 기상청 AWS
+                let start = dt("start")
+                    .map(|d| d.date())
+                    .unwrap_or_else(|| ctx.now.date() - chrono::Duration::days(1))
+                    .format("%Y%m%d0000")
+                    .to_string();
+                let mut bp = home::prefs();
+                for (k, v) in [
+                    ("precip_src", serde_json::json!("avg")),
+                    ("daw_src", serde_json::json!("bangjae")),
+                    ("rain_report_basis", serde_json::json!(false)),
+                    ("daw_per_sigun", serde_json::json!(1)),
+                    ("daw_total", serde_json::json!(3)),
+                ] {
+                    bp.insert(k.into(), v);
+                }
+                let mut blog = vec![];
+                let (_, plan, _) = daily_plan(
+                    &bp,
+                    &Some(start.clone()),
+                    &tm12,
+                    &mut blog,
+                    &mut crate::daily::Live,
+                );
+                pre.extend(blog);
+                let daw = match plan.daw {
+                    crate::daily::Daw::Picks(v) => v,
+                    _ => vec![],
+                };
+                pre.push(format!(
+                    "[강우·결빙] 강수량 {} · 다우 지역 {}",
+                    if matches!(plan.rain, Some(jaenan_core::rain::Given::Avg(_))) {
+                        "스방 평균강수량"
+                    } else {
+                        "기상청 AWS(스방을 못 받음)"
+                    },
+                    if daw.is_empty() {
+                        "기상청 AWS 상위"
+                    } else {
+                        "스방 순위"
+                    }
+                ));
+                c::icing(
+                    &mut ctx,
+                    &env,
+                    &c::IcingArgs {
+                        title: title.clone(),
+                        start: Some(start),
+                        rain: plan.rain,
+                        daw,
+                        alert: args.get("alert_on").is_some_and(|v| {
+                            v.as_bool() == Some(true) || matches!(v.as_str(), Some("1" | "true"))
+                        }),
+                        pics: pics.clone(),
+                        boxes: boxes.clone(),
+                    },
+                    &out,
+                )
+                .map(|b| basis = b)
+            }
             "snow" => c::snow(&mut ctx, &env, &ta, &out).map(|b| basis = b),
             "winter" => c::winter(&mut ctx, &env, &ta, &out).map(|b| basis = b),
             "winter5" => c::winter5(&mut ctx, &env, &ta, &out),

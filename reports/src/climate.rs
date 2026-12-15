@@ -705,6 +705,268 @@ pub fn cold(
     Ok(vec![temp_basis(&used), fc_basis(issue), mid_basis()])
 }
 
+/// 강우 · 결빙 대처상황 보고 인자(사용자 2026-12-16 — 한파와 따로 카드)
+#[derive(Default)]
+pub struct IcingArgs {
+    pub title: Option<String>,
+    /// 기간 시작 'YYYYMMDDHHmm'(강수량 누계 · 제목). 없으면 오늘 00시
+    pub start: Option<String>,
+    /// 시군 강수량 — 스방 평균강수량(행망 · 기본). None 이면 기상청 AWS 대표지점
+    pub rain: Option<jaenan_core::rain::Given>,
+    /// 다우 지역 [(mm, 시군, 지점)] — 스방 순위. 비면 기상청 AWS 상위
+    pub daw: Vec<(f64, String, String)>,
+    /// 특보현황 줄 넣기
+    pub alert: bool,
+    pub pics: Vec<String>,
+    pub boxes: Boxes,
+}
+
+/// 현재기온 가장 낮은 값 → 도로결빙 위험 말
+pub fn icing_risk(lo: f64) -> &'static str {
+    if lo >= 3.0 {
+        "낮음"
+    } else if lo >= 0.0 {
+        "있음(주의)"
+    } else {
+        "높음"
+    }
+}
+
+/// '12.14(월)~15(화)' · 하루면 '12.15(화)' · 달이 바뀌면 '12.31(목)~1.1(금)'
+pub fn icing_days(a: NaiveDate, b: NaiveDate) -> String {
+    let one = |d: NaiveDate| format!("{}.{}({})", d.month(), d.day(), wd(d));
+    if a >= b {
+        one(b)
+    } else if a.month() == b.month() {
+        format!("{}~{}({})", one(a), b.day(), wd(b))
+    } else {
+        format!("{}~{}", one(a), one(b))
+    }
+}
+
+/// 통보문 예상 강수량 글 → '※ 예상강수량 : 16~17일 도내 5~30mm'
+pub fn icing_precip(pr: &str) -> String {
+    let mut head = String::new();
+    let mut items = vec![];
+    for l in pr.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        if l.starts_with('*') {
+            if let (Some(a), Some(b)) = (l.find('('), l.find(')')) {
+                head = l[a + 1..b].to_string();
+            }
+            let rest = l[l.find(')').map(|i| i + 1).unwrap_or(l.len())..]
+                .trim_start_matches(['-', ' '])
+                .trim();
+            if !rest.is_empty() {
+                items.push(rest.replace(": ", " ").replace(':', " "));
+            }
+        } else {
+            items.push(
+                l.trim_start_matches(['-', ' '])
+                    .replace(": ", " ")
+                    .replace(':', " "),
+            );
+        }
+    }
+    if items.is_empty() {
+        return String::new();
+    }
+    let body = items.join(", ");
+    if head.is_empty() {
+        format!("※ 예상강수량 : {body}")
+    } else {
+        format!("※ 예상강수량 : {head} {body}")
+    }
+}
+
+/// 강우 · 결빙 — 기상상황(통보문) · 특보현황(고르면) · 현재기온 · 내일 최저 · 적설량 · 강수량(스방 평균) 표 · 다우 지역 · 결빙 위험 · 그림 셋
+pub fn icing(
+    ctx: &mut Ctx,
+    env: &Env,
+    a: &IcingArgs,
+    out: &Path,
+) -> Result<Vec<crate::Basis>, String> {
+    let t = base_time(ctx);
+    let start = a
+        .start
+        .as_deref()
+        .and_then(|s| NaiveDateTime::parse_from_str(&format!("{s:0<12}"), "%Y%m%d%H%M").ok())
+        .unwrap_or_else(|| t.date().and_hms_opt(0, 0, 0).unwrap_or(t));
+    let start12 = start.format("%Y%m%d%H%M").to_string();
+    let mut g: BTreeMap<String, String> = BTreeMap::new();
+    g.insert(
+        "제목".into(),
+        a.title.clone().unwrap_or_else(|| {
+            format!(
+                "{} 강우·결빙 대처 상황 보고",
+                icing_days(start.date(), t.date())
+            )
+        }),
+    );
+    g.insert("기준".into(), basis_text(t));
+    // 기상상황 — 통보문(일일 · 기상상황보고와 같은 규칙: 부산 · 울산 빼기 · 경남 줄여 쓰기)
+    let (mut sum, mut fc, mut pr, _) = crate::kakao::situation(ctx).unwrap_or_default();
+    crate::kakao::wx_tidy(&mut sum, &mut fc, &mut pr, None);
+    let days: Vec<String> = fc
+        .split('○')
+        .map(|x| x.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|x| !x.is_empty())
+        .collect();
+    g.insert(
+        "기상1".into(),
+        days.first().cloned().unwrap_or_else(|| sum.clone()),
+    );
+    g.insert("기상2".into(), days.get(1).cloned().unwrap_or_default());
+    g.insert("예상".into(), icing_precip(&pr));
+    // 특보현황(고르면)
+    let st = alert_status(ctx, t);
+    let line = alert_line(&st, t);
+    g.insert(
+        "특보".into(),
+        format!(
+            "(특보현황) {}",
+            if line == "해당없음" {
+                "발효 중인 특보 없음".to_string()
+            } else {
+                line
+            }
+        ),
+    );
+    // 현재기온 · 내일 최저 · 적설량 · 강수량
+    let (fcst, issue) = forecast_temps(ctx);
+    let (now_t, used) = current_temps(ctx);
+    let cur: Vec<Option<f64>> = SIGUN
+        .iter()
+        .map(|s| now_t.iter().find(|x| x.0 == *s).map(|x| x.1))
+        .collect();
+    row("현재", &cur, 1, &mut g);
+    let d1 = t.date() + Duration::days(1);
+    g.insert("날1".into(), format!("{}일", d1.day()));
+    let mins: Vec<Option<f64>> = SIGUN
+        .iter()
+        .map(|s| fcst.get(&(d1, "min")).and_then(|m| m.get(s).copied()))
+        .collect();
+    row("가", &mins, 0, &mut g);
+    let snow = new_snow(ctx, &env.root, t).unwrap_or_default();
+    for (i, s) in SIGUN.iter().enumerate() {
+        g.insert(
+            format!("적설{}", i + 1),
+            snow.get(*s)
+                .map(|x| format!("{:.1}", x.0))
+                .unwrap_or_else(|| "-".into()),
+        );
+    }
+    let kind = ctx.kind;
+    ctx.kind = jaenan_core::Kind::Daily; // 시군 강수량은 일일상황보고 길(기상상황보고 종류는 건너뛴다)
+    let mut v = jaenan_core::Values::new();
+    jaenan_core::rain::fill_with(ctx, &mut v, Some(&start12), a.rain.as_ref());
+    ctx.kind = kind;
+    let rain: Vec<Option<f64>> = (1..=18)
+        .map(|n| v.get(&format!("{n}강")).and_then(|x| x.parse::<f64>().ok()))
+        .collect();
+    for (i, r) in rain.iter().enumerate() {
+        g.insert(
+            format!("강수{}", i + 1),
+            r.map(|x| format!("{x:.1}")).unwrap_or_else(|| "-".into()),
+        );
+    }
+    let tv: Vec<f64> = cur.iter().flatten().copied().collect();
+    let rv: Vec<f64> = rain.iter().flatten().copied().collect();
+    let (lo, hi) = (
+        tv.iter().copied().fold(f64::INFINITY, f64::min),
+        tv.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+    );
+    let trange = if tv.is_empty() {
+        "-".to_string()
+    } else {
+        format!("{lo:.1}~{hi:.1}℃")
+    };
+    let avg = if rv.is_empty() {
+        "-".to_string()
+    } else {
+        format!("{:.1}mm", rv.iter().sum::<f64>() / rv.len() as f64)
+    };
+    g.insert(
+        "기온강수".into(),
+        format!("현재기온 {trange}  평균강우 {avg}"),
+    );
+    g.insert(
+        "기온기준".into(),
+        format!(
+            "{}.{}.({}) {}시 기준 / ℃",
+            t.month(),
+            t.day(),
+            wd(t.date()),
+            used.as_deref()
+                .unwrap_or(&t.format("%Y%m%d%H%M").to_string())
+                .get(8..10)
+                .unwrap_or("")
+        ),
+    );
+    g.insert(
+        "결빙".into(),
+        if tv.is_empty() {
+            "※ 현재기온을 받지 못했습니다".into()
+        } else {
+            format!("※ 현재기온 {trange}로 도로결빙 위험은 {}", icing_risk(lo))
+        },
+    );
+    // 다우 지역 — 상위 셋, 지점 이름은 윗첨자(서식 견본처럼 '산청^삼장^ 9.0mm')
+    let daw: Vec<(f64, String, String)> = if a.daw.is_empty() {
+        crate::daily_daw_kma(ctx, &env.root, 1, 3)
+    } else {
+        a.daw.clone()
+    };
+    let mut runs = vec![Run {
+        text: "※ 다우 지역 : ".into(),
+        ..Default::default()
+    }];
+    for (i, (mm, sg, stn)) in daw.iter().take(3).enumerate() {
+        if i > 0 {
+            runs.push(Run {
+                text: ", ".into(),
+                ..Default::default()
+            });
+        }
+        let sg = sg.trim_end_matches(['시', '군']);
+        runs.push(Run {
+            text: sg.to_string(),
+            ..Default::default()
+        });
+        runs.push(Run {
+            text: stn.trim_start_matches(sg).to_string(),
+            superscript: true,
+            ..Default::default()
+        });
+        runs.push(Run {
+            text: format!(" {mm:.1}mm"),
+            ..Default::default()
+        });
+    }
+    let rich = if daw.is_empty() {
+        g.insert("다우".into(), "※ 다우 지역 : -".into());
+        vec![]
+    } else {
+        vec![("다우".to_string(), runs)]
+    };
+    let pics = slots(ctx, t, &a.pics, ["alert", "radar", "sat"], &a.boxes);
+    let drops = if a.alert {
+        vec![]
+    } else {
+        vec![("특보".to_string(), 0, false)]
+    };
+    fill_with(
+        env,
+        "template/서버/기후재난/05_강우결빙대처상황보고.template",
+        g,
+        pics,
+        rich,
+        drops,
+        |_, _| {},
+        out,
+    )?;
+    Ok(vec![temp_basis(&used), fc_basis(issue)])
+}
+
 /// 현재기온 기준 — '현재기온(기상청 AWS)' · '11.26. 09시 정시'(바꿔 넣은 값이면 스방 · 기상서버)
 fn temp_basis(used: &Option<String>) -> crate::Basis {
     let src = if TEMP_OVERRIDE.with(|t| t.borrow().is_some()) {

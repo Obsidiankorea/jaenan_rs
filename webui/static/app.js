@@ -98,7 +98,7 @@ const dailyT = () => { const t = baseT(); if (+t.slice(8, 10) >= 4) return t.sli
 const nowT = () => { const d = new Date(); return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}${pad(d.getHours())}${pad(d.getMinutes())}`; };
 
 /* 실제 보고서 첫 쪽 — 자연재난과 보고서 서식 견본 한글 파일의 미리보기(PrvImage)를 뽑아 둔 것 */
-const REAL = new Set(["weather", "daily", "emergency", "outlook", "rainfc", "meeting", "nature", "typhoon", "typhoon_brief", "winter", "winter5", "snow", "cold",
+const REAL = new Set(["weather", "daily", "emergency", "outlook", "rainfc", "meeting", "nature", "typhoon", "typhoon_brief", "winter", "winter5", "snow", "cold", "icing",
   "kakao", "alertimg", "combo", "gif", "rain", "forecast"]);   // typhoon_brief = 샘플 브리핑 화면 · 그림 카드 = 지난 호우(07.19 21:17 저장본)로 실제 만든 그림
 function thumb(r) {
   if (REAL.has(r.key)) return `<div class="real"><img src="thumbs/${r.key}.${r.key === "gif" ? "gif" : "jpg"}" alt="" loading="lazy"></div>`;   // 움짤은 움직이는 그대로
