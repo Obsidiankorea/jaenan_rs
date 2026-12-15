@@ -885,3 +885,16 @@ html.web .wc, html.web #folder, html.web #logdir, html.web #wiki-nav, html.web #
 .dv3 .dwait[hidden]{display:none}
 .dv3 .dwait .dlnk{margin-left:6px}
 .dwr .dwxo{margin-top:6px}
+
+/* 자료 받는 중 막 — 보라 · 파랑 흐르는 글씨(사용자 2026-12-15) */
+.dv3 .dz.ai{background:rgba(250,248,255,.72);box-shadow:0 0 0 2px rgba(124,92,255,.35) inset}
+.dv3 .dz.ai::before{background:linear-gradient(100deg,transparent 25%,rgba(124,92,255,.16) 45%,rgba(58,160,255,.16) 55%,transparent 75%)}
+.dv3 .dz.ai span{font-size:13.5px;padding:7px 16px;color:#4b3fd1;box-shadow:0 4px 18px rgba(124,92,255,.25)}
+.dv3 .dz.ai span i{font-style:normal;animation:daipulse 1.2s ease-in-out infinite}
+/* 기상상황보고 창 — 첫 자료 받는 동안 미리보기 자리 카드 */
+.dv3 .dwload{margin:22vh auto 0;max-width:360px;display:grid;justify-items:center;gap:8px;padding:28px 24px;border-radius:18px;text-align:center;
+  background:linear-gradient(#fff,#fff) padding-box,linear-gradient(90deg,#7c5cff,#3aa0ff,#c06bff,#7c5cff) border-box;border:1.5px solid transparent;background-size:100% 100%,300% 100%;
+  box-shadow:0 10px 30px rgba(124,92,255,.18);animation:daiflow 2.4s linear infinite}
+.dv3 .dwload i{font-style:normal;font-size:26px;animation:daipulse 1.2s ease-in-out infinite}
+.dv3 .dwload b{font:700 15px var(--sans);background:linear-gradient(90deg,#4b3fd1 0%,#3aa0ff 40%,#4b3fd1 80%);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:daitext 1.8s linear infinite}
+.dv3 .dwload small{color:var(--ink3);font-size:12px}

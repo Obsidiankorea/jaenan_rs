@@ -908,6 +908,7 @@ async function dailyDlg(force, peek) {
       rain: a => { const y = yOf(a, /현재기온/); return [y, yOf(a, /재난안전상황관리|상황처리현황/, y || 0)]; },
       fire: a => [yOf(a, /상황처리현황/), a.H],
       page: a => [0, a.H],
+      wxall: a => { const y = yOf(a, /기상상황/); return [y, yOf(a, /재난안전상황관리|상황처리현황/, y || 0)]; },   // 기상 상자 전체(기상상황 ~ 현재기온 · 강수량)
     };
     const rect = (k, pg) => {                                   // 그 자리 — 쪽 높이에 대한 % [위, 높이]
       const a = lines(pg - 1);
@@ -922,6 +923,16 @@ async function dailyDlg(force, peek) {
       const z = document.createElement("div"); z.className = "dz on";
       z.style.top = `${top.toFixed(2)}%`; z.style.height = `${hgt.toFixed(2)}%`;
       z.innerHTML = `<span><i class="spin"></i>${esc(label || { wx: "기상상황", rain: "강수량", fire: "사건", mois: "2쪽", logo: "로고" }[k] || "")} 다시 그리는 중</span>`;
+      el.append(z);
+    };
+    /* 자료 받는 중 — 미리보기 기상 자리에 AI 풍 막(견본이 보이는 동안 '가만히 있나' 헷갈리지 않게, 사용자 2026-12-15) */
+    const zoneWait = () => {
+      const el = pgEls()[0]; if (!el || !svgs[0]) return;
+      const [top, hgt] = rect("wxall", 1);
+      el.querySelectorAll(".dz").forEach(z => z.remove());
+      const z = document.createElement("div"); z.className = "dz on ai";
+      z.style.top = `${top.toFixed(2)}%`; z.style.height = `${hgt.toFixed(2)}%`;
+      z.innerHTML = `<span><i>✨</i>기상청 · 스방 자료 가져오는 중</span>`;
       el.append(z);
     };
     ZONES.logo = a => { const m = a.imgs.filter(m => m.y < a.H * .15).sort((p, q) => p.y - q.y)[0]; return m ? [m.y, m.y + m.h] : [0, a.H * .06]; };
@@ -1000,7 +1011,7 @@ async function dailyDlg(force, peek) {
     };
     let tick = 0, busy = false, again = false, wxReady = !LIVEP;
     /* 처음 — 견본 날씨로 서식부터 바로(기상 자료를 기다리며 빈 칸으로 두지 않는다 · 사용자 2026-12-13) */
-    const quick = () => P("미리보기", values(), t).then(q => { if (!gotWx) { draw(q); if (!busy) pst.textContent = `미리보기 — ${(q.pages || []).length}쪽 · 날씨 칸은 견본`; } }).catch(() => { });
+    const quick = () => P("미리보기", values(), t).then(async q => { if (!gotWx) { await draw(q); if (!gotWx) zoneWait(); if (!busy) pst.textContent = `미리보기 — ${(q.pages || []).length}쪽 · 날씨 칸은 견본`; } }).catch(() => { });
     /* 가져오는 중 — 오른쪽 위 작은 AI 풍 알약(문서를 가리지 않게, 사용자 2026-12-15 "가져오는 건지 가만히 있는 건지") */
     const aiSay = t => { const d = ov.querySelector(".dai"); if (!d) return; if (!t) { d.hidden = true; return; } d.querySelector("span").textContent = t; d.hidden = false; };
     const preview = () => {
@@ -1015,6 +1026,7 @@ async function dailyDlg(force, peek) {
           if (!gotWx) quick();
           const t0 = Date.now(), msg = () => `자료 받는 중 ${Math.round((Date.now() - t0) / 1000)}초`;
           const say = () => aiSay(`기상청 · 스방 자료 가져오는 중 · ${Math.round((Date.now() - t0) / 1000)}초`);
+          zoneWait();
           pst.textContent = msg(); say(); tick = setInterval(() => { if (busy) { pst.textContent = msg(); say(); } }, 1000);
         } else { pst.textContent = svgs.length ? "다시 그리는 중…" : "미리보기 그리는 중…"; aiSay(svgs.length ? "다시 그리는 중" : "미리보기 그리는 중"); }
         clearTimeout(pst._t); pst.classList.remove("gone");
@@ -1411,13 +1423,20 @@ async function weatherDlg() {
         if (busy || !wxReady) { again = true; return; }
         const fresh = wantFresh || !gotWx; wantFresh = false; busy = true;
         clearInterval(tick);
-        if (fresh) { const t0 = Date.now(), say = () => aiSay(`기상청 자료 가져오는 중 · ${Math.round((Date.now() - t0) / 1000)}초`); say(); tick = setInterval(say, 1000); }
+        if (fresh) {
+          const t0 = Date.now(), say = () => aiSay(`기상청 자료 가져오는 중 · ${Math.round((Date.now() - t0) / 1000)}초`); say(); tick = setInterval(say, 1000);
+          // 미리보기 자리에도 — 처음엔 빈 자리에 카드, 다시 받을 때는 쪽 위에 막(사용자 2026-12-15)
+          const pg = pv.querySelector(".dpg");
+          if (!pg) pv.innerHTML = `<div class="dwload"><i>✨</i><b>기상청 자료 가져오는 중</b><small>특보 · 예보 · 관측을 받아 보고서를 그립니다</small></div>`;
+          else if (!pg.querySelector(".dz")) { const z = document.createElement("div"); z.className = "dz on ai"; z.style.top = "0"; z.style.height = "100%"; z.innerHTML = `<span><i>✨</i>기상청 자료 가져오는 중</span>`; pg.append(z); }
+        }
         else aiSay(svgs.length ? "다시 그리는 중" : "미리보기 그리는 중");
         let r = null, err = null;
         try { r = await P("실시간", { ...wxOpts(), ...wxVals() }, t, fresh); } catch (e) { err = e; }
         busy = false; clearInterval(tick); aiSay(null);
         if (err) toast(`<b style="color:var(--bad)">미리보기 못 그림</b> ${esc(err?.message || err)}`, 6000);
-        else { gotWx = true; showBasis(r); await draw(r); }
+        else { gotWx = true; showBasis(r); pv.querySelector(".dwload")?.remove(); await draw(r); }
+        pv.querySelectorAll(".dz").forEach(z => z.remove());
         if (again) { again = false; preview(); }
       }, 300);
     };
