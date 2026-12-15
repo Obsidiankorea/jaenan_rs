@@ -5,6 +5,33 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "
 // 스방 서버에 닿지 않는 PC(일반 인터넷, init.bangjae=false) — 스방 선택지를 숨긴다. 내부망이면 보인다
 window.BJ = true;
 const S = { all: [], view: "all", tab: "all", q: "", jobs: {}, alerts: [], cur: null, eng: { engine: "pyhwpx", pc: [] }, pick: new Set() };
+/* 기상 글 ✨ 다듬기 프롬프트 — 일일 · 기상상황보고 · 카톡보고 · 상황판단회의가 하나를 같이 쓴다(저장 키 wx_prompt, 사용자 2026-12-16 '프롬프트는 통일').
+   서버 기본값(server/src/daily_ai.rs PROMPT_WX)과 같은 글. 예전 창마다의 기본 글이 저장돼 있으면 새 기본으로 본다 */
+const WX_PROMPT0 = `경상남도 재난안전 보고서(일일상황보고 · 기상상황보고 · 카톡보고 · 상황판단회의)의 기상 글 — 현황 · 날씨 전망 · 예상 강수량을 다듬는다.
+- 부산 · 울산만 해당하는 내용은 뺀다. (예: "부산, 울산 가끔 비")
+- "경남서부내륙"은 "서부내륙"으로 쓴다.
+- "경상남도"는 "도내"로 쓴다.
+- 특보 이름은 끝까지 쓴다: 풍랑주의 → 풍랑주의보, 강풍주의 → 강풍주의보
+- 예상 강수량(prc) 줄은 경남 것만 남긴다 — 지역이 부산 · 울산뿐인 항목 · 줄은 빼고, "부산, 울산, 경남"처럼 섞이면 부산 · 울산만 지운다.
+- 부산 · 울산 부분만 빼고, 남는 경남 부분의 강도(빗방울 · 0.1mm 미만 · 한때 비 · 가끔 비)와 때(오전까지 · 저녁까지 · 오후~모레)는 원문 글자 그대로 쓴다. 다른 지역의 강도나 때를 경남에 옮겨 붙이지 않는다.
+  예: "오늘 오전까지 울산 가끔 비, 부산, 경상남도 빗방울" → "오늘 오전까지 도내 빗방울"("가끔 비" 는 울산 것이라 함께 빠진다).
+- 날씨 현상(빗방울 · 비 · 소나기 · 눈 · 안개 …)은 원문 낱말 그대로 쓴다 — 0.1mm 미만 빗방울을 소나기로 바꾸는 식으로 바꾸지 않는다.
+- "부울경" 은 경남이 들어 있으니 빼지 않고 "도내" 로 쓴다.
+- 원문에 없는 내용 · 지역 · 때 · 강도를 만들지 않는다. 확실하지 않으면 원문 그대로 둔다.
+- 뜻 · 숫자 · 시각 · 날짜는 바꾸지 않고, 빠진 곳 때문에 어색해진 문장만 고친다.
+- ○ · * 머리표와 줄바꿈은 그대로 둔다.`;
+const WX_PROMPT_OLD = `- 부산 · 울산만 해당하는 내용은 뺀다. (예: "부산, 울산 가끔 비")
+- "경남서부내륙"은 "서부내륙"으로 쓴다.
+- "경상남도"는 "도내"로 쓴다.
+- 특보 이름은 끝까지 쓴다: 풍랑주의 → 풍랑주의보
+- 예상 강수량(prc) 줄은 경남 것만 남긴다 — 지역이 부산 · 울산뿐인 항목 · 줄은 빼고, "부산, 울산, 경남"처럼 섞이면 부산 · 울산만 지운다.
+- 부산 · 울산 부분만 빼고, 남는 경남 부분의 강도(빗방울 · 0.1mm 미만 · 한때 비 · 가끔 비)와 때(오전까지 · 저녁까지 · 오후~모레)는 원문 글자 그대로 쓴다. 다른 지역의 강도나 때를 경남에 옮겨 붙이지 않는다.
+  예: "오늘 오전까지 울산 가끔 비, 부산, 경상남도 빗방울" → "오늘 오전까지 도내 빗방울"("가끔 비" 는 울산 것이라 함께 빠진다).
+- "부울경" 은 경남이 들어 있으니 빼지 않고 "도내" 로 쓴다.
+- 원문에 없는 내용 · 때 · 강도를 만들지 않는다. 확실하지 않으면 원문 그대로 둔다.
+- 뜻 · 숫자 · 시각 · 날짜는 바꾸지 않고, 빠진 곳 때문에 어색해진 문장만 고친다.
+- ○ · * 머리표와 줄바꿈은 그대로 둔다.`;
+const wxPrompt = s => !s || s.split("\n").slice(1).join("\n").trim() === WX_PROMPT_OLD ? WX_PROMPT0 : s;
 let GROUPS = ["재난상황과", "풍수해", "기후재난", "그림 · 움짤"];   // 서식 폴더를 새로 만들면 boot 가 탭을 더한다
 
 /* 가짜 자료(브라우저 미리보기) — 파이썬이 없을 때만 */
@@ -738,19 +765,8 @@ async function dailyDlg(force, peek) {
     document.body.append(ov);
     const box = ov.querySelector(".ddlg"), pv = ov.querySelector(".dpp"), pst = ov.querySelector(".dpst"), cnt = document.createElement("i");
     let R = [v.rain1 ?? "1", v.rain2 ?? "0"].map(x => +x || 0).filter(x => x > 0);   // 강수량 줄 — N일간(N일 앞 00시부터)
-    const PROMPT0 = `경상남도 재난안전 일일상황 보고서의 [기상현황] · 오늘 · 내일 날씨 글과 예상 강수량을 다듬는다.
-- 부산 · 울산만 해당하는 내용은 뺀다. (예: "부산, 울산 가끔 비")
-- "경남서부내륙"은 "서부내륙"으로 쓴다.
-- "경상남도"는 "도내"로 쓴다.
-- 특보 이름은 끝까지 쓴다: 풍랑주의 → 풍랑주의보
-- 예상 강수량(prc) 줄은 경남 것만 남긴다 — 지역이 부산 · 울산뿐인 항목 · 줄은 빼고, "부산, 울산, 경남"처럼 섞이면 부산 · 울산만 지운다.
-- 부산 · 울산 부분만 빼고, 남는 경남 부분의 강도(빗방울 · 0.1mm 미만 · 한때 비 · 가끔 비)와 때(오전까지 · 저녁까지 · 오후~모레)는 원문 글자 그대로 쓴다. 다른 지역의 강도나 때를 경남에 옮겨 붙이지 않는다.
-  예: "오늘 오전까지 울산 가끔 비, 부산, 경상남도 빗방울" → "오늘 오전까지 도내 빗방울"("가끔 비" 는 울산 것이라 함께 빠진다).
-- "부울경" 은 경남이 들어 있으니 빼지 않고 "도내" 로 쓴다.
-- 원문에 없는 내용 · 때 · 강도를 만들지 않는다. 확실하지 않으면 원문 그대로 둔다.
-- 뜻 · 숫자 · 시각 · 날짜는 바꾸지 않고, 빠진 곳 때문에 어색해진 문장만 고친다.
-- ○ · * 머리표와 줄바꿈은 그대로 둔다.`;
-    const WX = { mode: v.wx_mode === "raw" ? "raw" : "ai", view: v.wx_mode === "raw" ? "raw" : "ai", now: v.wx_day === ymd ? v.wx_now || "" : "", d1: v.wx_day === ymd ? v.wx_d1 || "" : "", d2: v.wx_day === ymd ? v.wx_d2 || "" : "", prc: v.wx_day === ymd ? v.wx_prc || "" : "", prompt: v.wx_prompt || PROMPT0, ran: false, busy: false, src: v.wx_day === ymd && v.wx_src && typeof v.wx_src === "object" ? v.wx_src : {} };
+    const PROMPT0 = WX_PROMPT0;
+    const WX = { mode: v.wx_mode === "raw" ? "raw" : "ai", view: v.wx_mode === "raw" ? "raw" : "ai", now: v.wx_day === ymd ? v.wx_now || "" : "", d1: v.wx_day === ymd ? v.wx_d1 || "" : "", d2: v.wx_day === ymd ? v.wx_d2 || "" : "", prc: v.wx_day === ymd ? v.wx_prc || "" : "", prompt: wxPrompt(v.wx_prompt), ran: false, busy: false, src: v.wx_day === ymd && v.wx_src && typeof v.wx_src === "object" ? v.wx_src : {} };
     let dawOn = v.daw_show !== false, dawEd = false, logoSel = "", PG = 1, lastR = null, wxAll = false;
     const el = k => ov.querySelector(`section[data-src="${k}"]`);
     const picks = (k, g) => [...(el(k)?.querySelectorAll(`${g ? `.p2g[data-k="${g}"] ` : ""}input[type=checkbox]:not(.dskip):checked`) || [])].map(i => i.value);
@@ -1304,21 +1320,10 @@ async function weatherDlg() {
   const t = baseT(), ymd = t.slice(0, 8), M = +t.slice(4, 6), D = +t.slice(6, 8), HH = t.slice(8, 10);
   const 요일 = "일월화수목금토"[new Date(+t.slice(0, 4), M - 1, D).getDay()];
   const dayL = n => { const x = new Date(+t.slice(0, 4), M - 1, D + n); return `${x.getMonth() + 1}.${x.getDate()}.`; };
-  const PROMPT0 = `경상남도 재난안전 기상상황보고의 [기상현황] · 오늘 · 내일 · 모레 날씨 글과 예상 강수량을 다듬는다.
-- 부산 · 울산만 해당하는 내용은 뺀다. (예: "부산, 울산 가끔 비")
-- "경남서부내륙"은 "서부내륙"으로 쓴다.
-- "경상남도"는 "도내"로 쓴다.
-- 특보 이름은 끝까지 쓴다: 풍랑주의 → 풍랑주의보
-- 예상 강수량(prc) 줄은 경남 것만 남긴다 — 지역이 부산 · 울산뿐인 항목 · 줄은 빼고, "부산, 울산, 경남"처럼 섞이면 부산 · 울산만 지운다.
-- 부산 · 울산 부분만 빼고, 남는 경남 부분의 강도(빗방울 · 0.1mm 미만 · 한때 비 · 가끔 비)와 때(오전까지 · 저녁까지 · 오후~모레)는 원문 글자 그대로 쓴다. 다른 지역의 강도나 때를 경남에 옮겨 붙이지 않는다.
-  예: "오늘 오전까지 울산 가끔 비, 부산, 경상남도 빗방울" → "오늘 오전까지 도내 빗방울"("가끔 비" 는 울산 것이라 함께 빠진다).
-- "부울경" 은 경남이 들어 있으니 빼지 않고 "도내" 로 쓴다.
-- 원문에 없는 내용 · 때 · 강도를 만들지 않는다. 확실하지 않으면 원문 그대로 둔다.
-- 뜻 · 숫자 · 시각 · 날짜는 바꾸지 않고, 빠진 곳 때문에 어색해진 문장만 고친다.
-- ○ · * 머리표와 줄바꿈은 그대로 둔다.`;
+  const PROMPT0 = WX_PROMPT0;
   const K = ["now", "d1", "d2", "d3", "prc"];
   const mineDay = v.wxw_day === ymd;
-  const WX = { mode: v.wxw_mode === "raw" ? "raw" : "ai", view: v.wxw_mode === "raw" ? "raw" : "ai", prompt: v.wx_prompt || PROMPT0, ran: false, busy: false };
+  const WX = { mode: v.wxw_mode === "raw" ? "raw" : "ai", view: v.wxw_mode === "raw" ? "raw" : "ai", prompt: wxPrompt(v.wx_prompt), ran: false, busy: false };
   K.forEach(k => WX[k] = mineDay ? v["wxw_" + k] || "" : "");
   WX.src = mineDay && v.wxw_src && typeof v.wxw_src === "object" ? v.wxw_src : {};   // 다듬을 때의 원문 — 지금 원문과 다르면 버린다
   return new Promise(done => {
@@ -1511,21 +1516,10 @@ async function kakaoDlg() {
   let v = {}; try { v = (await P("읽기"))?.v || {}; } catch { }
   const t = baseT(), ymd = t.slice(0, 8), M = +t.slice(4, 6), D = +t.slice(6, 8), HH = t.slice(8, 10);
   const 요일 = "일월화수목금토"[new Date(+t.slice(0, 4), M - 1, D).getDay()];
-  const PROMPT0 = `경상남도 재난안전 기상상황보고의 [기상현황] · 오늘 · 내일 · 모레 날씨 글과 예상 강수량을 다듬는다.
-- 부산 · 울산만 해당하는 내용은 뺀다. (예: "부산, 울산 가끔 비")
-- "경남서부내륙"은 "서부내륙"으로 쓴다.
-- "경상남도"는 "도내"로 쓴다.
-- 특보 이름은 끝까지 쓴다: 풍랑주의 → 풍랑주의보
-- 예상 강수량(prc) 줄은 경남 것만 남긴다 — 지역이 부산 · 울산뿐인 항목 · 줄은 빼고, "부산, 울산, 경남"처럼 섞이면 부산 · 울산만 지운다.
-- 부산 · 울산 부분만 빼고, 남는 경남 부분의 강도(빗방울 · 0.1mm 미만 · 한때 비 · 가끔 비)와 때(오전까지 · 저녁까지 · 오후~모레)는 원문 글자 그대로 쓴다. 다른 지역의 강도나 때를 경남에 옮겨 붙이지 않는다.
-  예: "오늘 오전까지 울산 가끔 비, 부산, 경상남도 빗방울" → "오늘 오전까지 도내 빗방울"("가끔 비" 는 울산 것이라 함께 빠진다).
-- "부울경" 은 경남이 들어 있으니 빼지 않고 "도내" 로 쓴다.
-- 원문에 없는 내용 · 때 · 강도를 만들지 않는다. 확실하지 않으면 원문 그대로 둔다.
-- 뜻 · 숫자 · 시각 · 날짜는 바꾸지 않고, 빠진 곳 때문에 어색해진 문장만 고친다.
-- ○ · * 머리표와 줄바꿈은 그대로 둔다.`;
+  const PROMPT0 = WX_PROMPT0;
   const K = ["now", "d1", "prc"];
   const mineDay = v.kkw_day === ymd;
-  const WX = { mode: v.kkw_mode === "raw" ? "raw" : "ai", view: v.kkw_mode === "raw" ? "raw" : "ai", prompt: v.wx_prompt || PROMPT0, ran: false, busy: false };
+  const WX = { mode: v.kkw_mode === "raw" ? "raw" : "ai", view: v.kkw_mode === "raw" ? "raw" : "ai", prompt: wxPrompt(v.wx_prompt), ran: false, busy: false };
   K.forEach(k => WX[k] = mineDay ? v["kkw_" + k] || "" : "");
   WX.src = mineDay && v.kkw_src && typeof v.kkw_src === "object" ? v.kkw_src : {};
   return new Promise(done => {

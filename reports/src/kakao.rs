@@ -280,6 +280,12 @@ pub fn alert_text(al: &Option<Alerts>, show_places: bool) -> String {
             .iter()
             .filter(|r| SIGUN.contains(&r.as_str()))
             .count();
+        // 특보 이름은 끝까지('풍랑주의' → '풍랑주의보') — 일일 · 기상상황보고와 같게(사용자 2026-12-16)
+        let t = if t.ends_with("주의") {
+            format!("{t}보")
+        } else {
+            t.clone()
+        };
         let mut line = format!(
             " - <{t}/{}> {}",
             count_label(ns, regs.len(), ns == 0, show_places),
