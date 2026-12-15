@@ -84,7 +84,12 @@ pub struct TidyLog {
 enum Loc {
     Body(usize, usize),
     Cell(usize, usize, usize, usize, usize),
+    /// 글상자 · 표 안 표 속 칸 문단 — (구역, 본문 문단, 경로[깊이], 깊이). 경로 하나 = (개체, 칸, 문단), 마지막 문단이 그 문단
+    Deep(usize, usize, [(usize, usize, usize); DEEP], usize),
 }
+
+/// 깊은 칸 경로 최대 깊이(글상자 → 표 → 표 안 표 → 칸)
+const DEEP: usize = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Class {
@@ -158,6 +163,19 @@ impl Doc {
                     _ => None,
                 }
             }
+            Loc::Deep(s, p, path, n) => {
+                let mut par = d.sections.get(s)?.paragraphs.get(p)?;
+                for &(k, c, cp) in &path[..n] {
+                    par = match par.controls.get(k)? {
+                        Control::Table(t) => t.cells.get(c)?.paragraphs.get(cp)?,
+                        Control::Shape(sh) => {
+                            sh.drawing()?.text_box.as_ref()?.paragraphs.get(cp)?
+                        }
+                        _ => return None,
+                    };
+                }
+                Some(par)
+            }
         }
     }
 
@@ -183,6 +201,10 @@ impl Doc {
             Loc::Cell(s, p, k, c, cp) => self
                 .core
                 .get_cell_char_properties_at_native(s, p, k, c, cp, off),
+            Loc::Deep(s, p, path, n) => {
+                // 경로로 읽는 것이 &mut 라 문서를 건드리지 않게 글자 모양 번호로 직접 꾸린다
+                return self.deep_char_props(s, p, &path[..n], off);
+            }
         };
         r.ok()
             .and_then(|j| serde_json::from_str(&j).ok())
@@ -194,6 +216,10 @@ impl Doc {
             Loc::Body(s, p) => self.core.get_para_properties_at_native(s, p),
             Loc::Cell(s, p, k, c, cp) => {
                 self.core.get_cell_para_properties_at_native(s, p, k, c, cp)
+            }
+            Loc::Deep(s, p, path, n) => {
+                self.core
+                    .get_cell_para_properties_at_by_path(s, p, &path[..n])
             }
         };
         r.ok()
@@ -208,6 +234,10 @@ impl Doc {
             Loc::Cell(s, p, k, c, cp) => self
                 .core
                 .apply_para_format_in_cell_native(s, p, k, c, cp, &j)
+                .map(|_| ()),
+            Loc::Deep(s, p, path, n) => self
+                .core
+                .apply_para_format_in_cell_by_path(s, p, &path[..n], &j)
                 .map(|_| ()),
         }
         .map_err(e)
@@ -226,6 +256,10 @@ impl Doc {
             Loc::Cell(s, p, k, c, cp) => self
                 .core
                 .apply_char_format_in_cell_native(s, p, k, c, cp, a, b, &j)
+                .map(|_| ()),
+            Loc::Deep(s, p, path, n) => self
+                .core
+                .apply_char_format_in_cell_by_path(s, p, &path[..n], a, b, &j)
                 .map(|_| ()),
         }
         .map_err(e)
@@ -360,6 +394,77 @@ impl Doc {
     }
 
     /// 본문 표(맨 위 문단의 표) 칸 문단들
+    /// 글상자 · 표 안 표 속 칸 문단들(본문 최상위 표 칸은 [`Loc::Cell`] 로 따로)
+    fn deep_locs(&self) -> Vec<Loc> {
+        fn walk(
+            par: &Paragraph,
+            s: usize,
+            p: usize,
+            path: &mut Vec<(usize, usize, usize)>,
+            out: &mut Vec<Loc>,
+        ) {
+            if path.len() >= DEEP {
+                return;
+            }
+            for (k, c) in par.controls.iter().enumerate() {
+                let kids: Vec<(usize, &Vec<Paragraph>)> = match c {
+                    // 본문 최상위 표는 Loc::Cell 이 맡는다 — 그 안 표만(경로가 이미 있을 때)
+                    Control::Table(t) => t
+                        .cells
+                        .iter()
+                        .enumerate()
+                        .map(|(ci, cell)| (ci, &cell.paragraphs))
+                        .collect(),
+                    Control::Shape(sh) => match sh.drawing().and_then(|d| d.text_box.as_ref()) {
+                        Some(tb) => vec![(0, &tb.paragraphs)],
+                        None => vec![],
+                    },
+                    _ => vec![],
+                };
+                let top_table = path.is_empty() && matches!(c, Control::Table(_));
+                for (ci, paras) in kids {
+                    for (cp, q) in paras.iter().enumerate() {
+                        path.push((k, ci, cp));
+                        if !path.is_empty() && !top_table && matches!(c, Control::Table(_)) {
+                            let mut arr = [(0, 0, 0); DEEP];
+                            arr[..path.len()].copy_from_slice(path);
+                            out.push(Loc::Deep(s, p, arr, path.len()));
+                        }
+                        walk(q, s, p, path, out);
+                        path.pop();
+                    }
+                }
+            }
+        }
+        let mut v = vec![];
+        for (s, sec) in self.core.document().sections.iter().enumerate() {
+            for (p, par) in sec.paragraphs.iter().enumerate() {
+                walk(par, s, p, &mut vec![], &mut v);
+            }
+        }
+        v
+    }
+
+    /// 깊은 칸 문단의 글자 모양(장평 · 자간 · 크기) — [`Doc::char_props`] 의 `ratios` · `spacings` · `fontSize` 꼴
+    fn deep_char_props(
+        &self,
+        s: usize,
+        p: usize,
+        path: &[(usize, usize, usize)],
+        off: usize,
+    ) -> Value {
+        let mut arr = [(0, 0, 0); DEEP];
+        arr[..path.len()].copy_from_slice(path);
+        let Some(par) = self.para_at(Loc::Deep(s, p, arr, path.len())) else {
+            return Value::Null;
+        };
+        let id = par.char_shape_id_at(off).unwrap_or(0) as usize;
+        let Some(cs) = self.core.document().doc_info.char_shapes.get(id) else {
+            return Value::Null;
+        };
+        json!({"ratios": cs.ratios, "spacings": cs.spacings, "fontSize": cs.base_size})
+    }
+
     fn cell_locs(&self) -> Vec<Loc> {
         let mut v = vec![];
         for (s, sec) in self.core.document().sections.iter().enumerate() {
@@ -427,8 +532,10 @@ impl Doc {
                 }
             }
         }
-        // 1. 표 칸 — 단어 단위 · 2.5줄
-        for l in self.cell_locs() {
+        // 1. 표 칸 — 단어 단위 · 2.5줄. 글상자 · 표 안 표 속 칸도(일일상황보고 기상 상자 — 특보 · 오늘 · 내일, 사용자 2026-12-15)
+        let mut cells = self.cell_locs();
+        cells.extend(self.deep_locs());
+        for l in cells {
             let t = self.para_at(l).map(|p| p.text.clone()).unwrap_or_default();
             if t.trim().is_empty() {
                 continue;

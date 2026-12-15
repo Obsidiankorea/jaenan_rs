@@ -901,20 +901,6 @@ pub fn situation(
             Err(e) => made.skipped.push(format!("{cell}: {e}")),
         }
     }
-    if ctx.kind == Kind::Daily {
-        // 낱말 가운데서 줄이 끊기지 않게('서/부내륙') — 오늘 · 내일 · 종합 칸은 한글 줄 나눔을 어절로
-        for k in [
-            "종합",
-            "동네예보 통보문1",
-            "동네예보 통보문2",
-            "동네예보 통보문3",
-            "동네예보 통보문4",
-        ] {
-            if let Err(er) = doc.keep_words(k) {
-                made.skipped.push(format!("{k} 어절 줄 나눔: {er}"));
-            }
-        }
-    }
     // 특보 둘째 줄부터 — 표에 줄을 더해 꼭지와 함께(못 더하면 첫 줄 칸 끝에 줄바꿈으로 이어 붙인다)
     let mut alert_locs: Vec<(jaenan_hwp::CellLoc, usize)> = vec![];
     if !alert_rows.is_empty() {

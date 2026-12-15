@@ -11,15 +11,32 @@ fn daily() -> Doc {
 }
 
 #[test]
-fn 오늘_칸은_어절로_줄을_나눈다() {
+fn 다듬기는_글상자_속_칸도_어절로_나눈다() {
     let mut d = daily();
-    let n = d.keep_words("동네예보 통보문1").unwrap();
-    assert!(n > 0, "바꾼 문단이 있다");
-    // 이미 어절이면 다시 바꾸지 않는다(모양을 또 복제하지 않는다)
-    let shapes = d.core.document().doc_info.para_shapes.len();
-    assert_eq!(d.keep_words("동네예보 통보문1").unwrap(), 0);
-    assert_eq!(d.core.document().doc_info.para_shapes.len(), shapes);
-    assert_eq!(d.keep_words("없는 칸").unwrap(), 0);
+    // 오늘 칸 문단 모양 — 서식은 '글자' 단위(KEEP_WORD, bit7 = 1)
+    let bit = |d: &Doc| -> Vec<u32> {
+        let doc = d.core.document();
+        let f = d
+            .fields()
+            .into_iter()
+            .find(|f| f.name == "동네예보 통보문1")
+            .unwrap();
+        let ps = &doc.doc_info.para_shapes;
+        let mut par = &doc.sections[f.location.section_index].paragraphs[f.location.para_index];
+        for &(k, c, cp) in &f.location.cell_path() {
+            par = match &par.controls[k] {
+                Control::Table(t) => &t.cells[c].paragraphs[cp],
+                Control::Shape(sh) => {
+                    &sh.drawing().unwrap().text_box.as_ref().unwrap().paragraphs[cp]
+                }
+                _ => unreachable!(),
+            };
+        }
+        vec![(ps[par.para_shape_id as usize].attr1 >> 7) & 1]
+    };
+    assert_eq!(bit(&d), vec![1], "서식은 글자 단위");
+    d.tidy(&jaenan_hwp::Tidy::default()).unwrap();
+    assert_eq!(bit(&d), vec![0], "다듬은 뒤 어절 단위");
 }
 
 #[test]
