@@ -687,13 +687,13 @@ pub fn fill(doc: &mut jaenan_hwp::Doc, p: &Page1) -> Result<(), String> {
         "상황처리현황 0건",
         &format!("상황처리현황 {}건", p.fire.total()),
     )?;
-    // 합계 줄은 1×6 표 — 칸 폭이 정해져 있어 '화재 2,' 처럼 짧으면 뒤가 벌어진다. 건수 칸을 글에 맞추고 남는 폭은 제목 칸에(사용자 2026-12-15)
+    // 합계 줄은 1×6 표 — 칸 폭이 정해져 있어 숫자 자릿수에 따라 간격이 들쭉날쭉했다. 건수 다섯 칸을 한 칸으로 이어 쓴다(사용자 2026-12-15)
     if let Some(t) = doc
         .tables()
         .into_iter()
         .find(|t| t.rows == 1 && t.cols == 6 && doc.cell_text(t, 0, 1).starts_with("(화재"))
     {
-        doc.fit_cols(&t, &[1, 2, 3, 4, 5], 0, 300)?;
+        doc.join_cols(&t, 1)?;
     }
     let Some(t) = doc
         .tables()

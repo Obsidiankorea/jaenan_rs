@@ -40,7 +40,7 @@ fn 다듬기는_글상자_속_칸도_어절로_나눈다() {
 }
 
 #[test]
-fn 합계_줄_건수_칸은_글에_맞춘다() {
+fn 합계_줄_건수_칸은_한_칸으로_잇는다() {
     let mut d = daily();
     let t = d
         .tables()
@@ -48,11 +48,13 @@ fn 합계_줄_건수_칸은_글에_맞춘다() {
         .find(|t| t.rows == 1 && t.cols == 6 && d.cell_text(t, 0, 1).starts_with("(화재"))
         .expect("합계 줄 표");
     let total = d.table_width(&t).unwrap();
-    d.fit_cols(&t, &[1, 2, 3, 4, 5], 0, 300).unwrap();
-    assert_eq!(d.table_width(&t).unwrap(), total, "표 폭은 그대로");
-    let w1 = d.cell_text_width(&t, 0, 1).unwrap();
-    let w4 = d.cell_text_width(&t, 0, 4).unwrap();
-    assert!(w4 > w1, "'생활안전 0,' 이 '(화재 0,' 보다 길다: {w1} {w4}");
+    let t2 = d.join_cols(&t, 1).unwrap();
+    assert_eq!(t2.cols, 2);
+    assert_eq!(d.table_width(&t2).unwrap(), total, "표 폭은 그대로");
+    assert_eq!(
+        d.cell_text(&t2, 0, 1),
+        "(화재 0, 구조 0, 구급 0, 생활안전 0, 구급상담 0)"
+    );
 }
 
 #[test]

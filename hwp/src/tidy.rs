@@ -39,6 +39,8 @@ pub struct Tidy {
     pub note_min_spacing: i32,
     /// 이 글이 든 본문 문단은 무조건 한 줄 — 자간 · 장평을 한글 한계(장평 50% · 자간 -50%)까지(사용자 2026-12-13 PS-LTE 줄)
     pub one_line: Vec<String>,
+    /// 본문 문단 양쪽 정렬 + 오른쪽을 비우고 넘어간 낱말을 자간 · 장평으로 끌어올리기(사용자 2026-12-15 "꽉차게")
+    pub fill: bool,
 }
 
 impl Default for Tidy {
@@ -55,6 +57,7 @@ impl Default for Tidy {
             note_min_ratio: 86,
             note_min_spacing: -14,
             one_line: vec!["(PS-LTE)".into()],
+            fill: true,
         }
     }
 }
@@ -78,6 +81,8 @@ pub struct TidyLog {
     pub spread: i32,
     /// `*` · `※` 문단
     pub notes: usize,
+    /// 다음 줄 첫 낱말을 윗줄로 끌어올린 수(자간 · 장평)
+    pub pulled: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -294,6 +299,87 @@ impl Doc {
         let mut v: Vec<usize> = st.into_iter().filter(|&x| x > a && x < b).collect();
         v.insert(0, a);
         v
+    }
+
+    /// [a, b) 자간 · 장평을 2%씩 번갈아 줄여 `done` 이 참이 될 때까지. 한도까지 못 되면 처음 값으로 되돌리고 false
+    fn squeeze_until(
+        &mut self,
+        l: Loc,
+        a: usize,
+        b: usize,
+        min_r: i32,
+        min_s: i32,
+        done: &dyn Fn(&Self) -> bool,
+    ) -> Result<bool> {
+        let cp = self.char_props(l, a);
+        let r0 = cp["ratios"][0].as_i64().unwrap_or(100) as i32;
+        let s0 = cp["spacings"][0].as_i64().unwrap_or(0) as i32;
+        let (mut r, mut sp) = (r0, s0);
+        let mut turn = 0;
+        loop {
+            let can_s = sp - 2 >= min_s.min(s0);
+            let can_r = r - 2 >= min_r.min(r0);
+            if !can_s && !can_r {
+                break;
+            }
+            if (turn % 2 == 0 && can_s) || !can_r {
+                sp -= 2;
+            } else {
+                r -= 2;
+            }
+            turn += 1;
+            self.set_char(
+                l,
+                a,
+                b,
+                &json!({"ratios": vec![r; 7], "spacings": vec![sp; 7]}),
+            )?;
+            if done(self) {
+                return Ok(true);
+            }
+        }
+        self.set_char(
+            l,
+            a,
+            b,
+            &json!({"ratios": vec![r0; 7], "spacings": vec![s0; 7]}),
+        )?;
+        Ok(false)
+    }
+
+    /// 줄마다 — 다음 줄 첫 낱말(8글자 안)이 윗줄 오른쪽 빈 곳 때문에 넘어갔으면, 윗줄 + 그 낱말을 좁혀 끌어올린다
+    fn pull_up(&mut self, l: Loc, min_r: i32, min_s: i32) -> Result<usize> {
+        let chars: Vec<char> = self
+            .para_at(l)
+            .map(|p| p.text.chars().collect())
+            .unwrap_or_default();
+        let mut n = 0;
+        let mut k = 0;
+        loop {
+            let st = self.line_starts(l);
+            if k + 1 >= st.len() {
+                break;
+            }
+            let (a, nx) = (st[k], st[k + 1]);
+            k += 1;
+            if nx == 0 || nx > chars.len() || chars[nx - 1] == '\n' {
+                continue;
+            }
+            let mut w = nx;
+            while w < chars.len() && !chars[w].is_whitespace() {
+                w += 1;
+            }
+            if w == nx || w - nx > 8 {
+                continue;
+            }
+            let line = k; // 다음 줄 차례
+            if self.squeeze_until(l, a, w, min_r, min_s, &|d: &Self| {
+                d.line_starts(l).get(line).is_none_or(|&x| x >= w)
+            })? {
+                n += 1;
+            }
+        }
+        Ok(n)
     }
 
     /// [a, b) 를 `want` 줄 안으로 — 자간 · 장평을 한 단계(2%)씩 번갈아 줄인다. 못 되면 처음 값으로 되돌림
@@ -610,6 +696,21 @@ impl Doc {
                 }
             } else {
                 self.tidy_lines(l, o, note, &mut log)?;
+            }
+            // 양쪽 정렬 · 넘어간 낱말 끌어올리기 — 제목 · 가운데 · 오른쪽 정렬 문단은 그대로
+            if o.fill
+                && cls != Class::Head
+                && !matches!(pp["alignment"].as_str(), Some("center") | Some("right"))
+            {
+                if pp["alignment"].as_str() != Some("justify") {
+                    self.set_para(l, &json!({"alignment": "justify"}))?;
+                }
+                let (min_r, min_s) = if note {
+                    (o.note_min_ratio, o.note_min_spacing)
+                } else {
+                    (o.min_ratio, o.min_spacing)
+                };
+                log.pulled += self.pull_up(l, min_r, min_s)?;
             }
             // 문단 위 여백 — 새 항목(제목 5pt · ● · - 4pt), 앞 문단이 비지 않았고 지금 여백이 없을 때
             let g = match cls {

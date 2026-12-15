@@ -543,6 +543,26 @@ impl Doc {
             }
             at += len;
         }
+        // 글 속 '\n' 은 칸 문단 나누기로 — 한글은 글자 '\n' 을 줄 바꿈으로 그리지만 rhwp 미리보기는 한 줄로 그었다
+        // (특보 둘째 줄의 '※ 12/15 7시 완화 예정 …', 사용자 2026-12-15). 뒤에서부터 나눠 앞 자리가 밀리지 않게.
+        // 돌려주는 길이는 첫 문단 것(덧말 자리 찾기는 첫 문단 안에서)
+        let breaks: Vec<usize> = text
+            .chars()
+            .enumerate()
+            .filter(|(_, c)| *c == '\n')
+            .map(|(i, _)| i)
+            .collect();
+        if !breaks.is_empty() && !path.is_empty() {
+            for &i in breaks.iter().rev() {
+                self.core
+                    .delete_text_in_cell_by_path(s, p, path, i, 1)
+                    .map_err(e)?;
+                self.core
+                    .split_paragraph_in_cell_by_path(s, p, path, i, None)
+                    .map_err(e)?;
+            }
+            return Ok(breaks[0]);
+        }
         Ok(text.chars().count())
     }
 
@@ -1143,51 +1163,42 @@ impl Doc {
             .collect())
     }
 
-    /// 칸(r, c) 글이 차지할 폭 어림(HWPUNIT, 칸 안 여백 포함) — 글자 모양의 크기 · 장평 · 자간으로 센다.
-    /// 한글 · 한자 · 기호는 크기만큼, 숫자 · 영문 · 빈칸 · 문장부호는 반. 가장 긴 문단 기준
-    pub fn cell_text_width(&self, t: &TableAt, r: u16, c: u16) -> Result<u32> {
-        let ci = self.cell_index(t, r, c)?;
-        let cell = &self.table_ref(t)?.cells[ci];
-        let shapes = &self.core.document().doc_info.char_shapes;
-        let mut best = 0f64;
-        for p in &cell.paragraphs {
-            let mut w = 0f64;
-            for (i, ch) in p.text.chars().enumerate() {
-                let id = p
-                    .char_shapes
-                    .iter()
-                    .rev()
-                    .find(|x| x.start_pos as usize <= i)
-                    .map(|x| x.char_shape_id as usize)
-                    .unwrap_or(0);
-                let Some(cs) = shapes.get(id) else { continue };
-                let wide = !(ch.is_ascii() || ch == '\u{2007}');
-                let lang = if wide { 0 } else { 1 };
-                let size = cs.base_size as f64 * cs.relative_sizes[lang].max(1) as f64 / 100.0;
-                let adv =
-                    size * if wide { 1.0 } else { 0.5 } * cs.ratios[lang].max(1) as f64 / 100.0;
-                w += adv + size * cs.spacings[lang] as f64 / 100.0;
-            }
-            best = best.max(w);
-        }
-        Ok(best.ceil() as u32 + cell.padding.left as u32 + cell.padding.right as u32)
-    }
-
-    /// 한 줄 표의 칸 폭을 글에 맞춘다 — `fit` 칸들은 글 폭 + `pad`, 남는 폭은 `rest` 칸에. 표 전체 폭은 그대로.
-    /// 남는 폭이 모자라면(글이 넘치면) 바꾸지 않는다
-    pub fn fit_cols(&mut self, t: &TableAt, fit: &[u16], rest: u16, pad: u32) -> Result<()> {
+    /// 한 줄 표의 `from` 칸부터 끝까지 글을 `from` 칸 하나로 잇고(빈칸 하나로) 뒤 칸들은 지운다. 표 폭 · 앞 칸 폭은 그대로, 남는 폭은 `from` 칸에.
+    /// 칸마다 폭이 정해진 합계 줄 '(화재 2, 구조 75, …)' 의 간격이 숫자 자릿수에 따라 들쭉날쭉하던 것(사용자 2026-12-15)
+    pub fn join_cols(&mut self, t: &TableAt, from: u16) -> Result<TableAt> {
         let total = self.table_width(t)?;
-        let mut w = vec![0u32; t.cols as usize];
-        for &c in fit {
-            w[c as usize] = self.cell_text_width(t, 0, c)? + pad;
+        let tb = self.table_ref(t)?;
+        let head: u32 = tb
+            .cells
+            .iter()
+            .filter(|c| c.row == 0 && c.col < from)
+            .map(|c| c.width)
+            .sum();
+        let keep: Vec<u32> = (0..from)
+            .map(|c| {
+                tb.cells
+                    .iter()
+                    .find(|x| x.row == 0 && x.col == c)
+                    .map_or(0, |x| x.width)
+            })
+            .collect();
+        let text = (from..t.cols)
+            .map(|c| self.cell_text(t, 0, c).trim().to_string())
+            .filter(|x| !x.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        self.set_cell_text(t, 0, from, &text)?;
+        for c in (from + 1..t.cols).rev() {
+            self.delete_col(t, c)?;
         }
-        let rest_min = self.cell_text_width(t, 0, rest)?;
-        let used: u32 = w.iter().sum();
-        if used + rest_min > total {
-            return Ok(());
-        }
-        w[rest as usize] = total - used;
-        self.set_col_widths(t, w)
+        let t2 = TableAt {
+            cols: from + 1,
+            ..*t
+        };
+        let mut w = keep;
+        w.push(total.saturating_sub(head));
+        self.set_col_widths(&t2, w)?;
+        Ok(t2)
     }
 
     /// 구역 수

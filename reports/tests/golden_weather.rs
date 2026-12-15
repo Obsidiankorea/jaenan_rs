@@ -531,12 +531,18 @@ fn daily_alert_two_rows() {
             "남해동부바깥먼바다, 남해동부안쪽먼바다",
             "15일 밤(21~24)",
         ),
-        line(
-            "풍랑주의",
-            "2개소",
-            "거제시동부앞바다, 남해동부안쪽먼바다",
-            "16일 새벽(00~03)",
-        ),
+        {
+            // 둘째 줄 아래 ※ 줄 — 칸 안 문단을 나눠 미리보기에서도 줄이 바뀐다(사용자 2026-12-15)
+            let mut l = line(
+                "풍랑주의",
+                "2개소",
+                "거제시동부앞바다, 남해동부안쪽먼바다",
+                "16일 새벽(00~03)",
+            );
+            l.push(AR::plain("\n"));
+            l.push(AR::plain("※ 12/15 7시 완화 예정 : 남해동부바깥먼바다"));
+            l
+        },
     ];
     let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/daily_alert_rows.hwpx");
     let o = WeatherOpts {
@@ -575,6 +581,11 @@ fn daily_alert_two_rows() {
         !all.iter()
             .any(|l| l.contains("<풍랑경보") && l.contains("<풍랑주의보")),
         "한 칸에 몰지 않는다"
+    );
+    assert!(
+        all.iter()
+            .any(|l| l.trim_start().starts_with("※ 12/15 7시 완화 예정")),
+        "※ 줄은 제 문단: {all:?}"
     );
     let dots = d.ellipse_count();
     assert!(dots >= 2, "꼭지 동그라미가 줄마다: {dots}");

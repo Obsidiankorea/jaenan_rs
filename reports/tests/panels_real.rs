@@ -41,7 +41,8 @@ fn 실제_행안부_상자() {
             .any(|l| l.contains(mois::BOX_MARK) || l.contains(mois::CAP_MARK)),
         "표시 글자가 남지 않는다"
     );
-    d.tidy(&jaenan_hwp::Tidy::default()).unwrap();
+    let log = d.tidy(&jaenan_hwp::Tidy::default()).unwrap();
+    println!("다듬기 {log:?}");
     if let Ok(o) = std::env::var("OUT") {
         std::fs::write(&o, d.export_hwpx().unwrap()).unwrap();
         for i in 0..d.page_count() {
