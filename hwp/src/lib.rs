@@ -24,6 +24,25 @@ fn e<E: std::fmt::Display>(x: E) -> String {
     x.to_string()
 }
 
+/// 다른 문서에서 떼어 온 문단 조각(원본 서식 그대로 붙이기용) — [`Doc::fragment`]
+#[derive(Clone, Default)]
+pub struct Frag(pub Option<std::sync::Arc<rhwp::model::document::Document>>);
+impl std::fmt::Debug for Frag {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Frag({})",
+            if self.0.is_some() { "있음" } else { "없음" }
+        )
+    }
+}
+/// 견줄 때는 있나 없나만
+impl PartialEq for Frag {
+    fn eq(&self, o: &Self) -> bool {
+        self.0.is_some() == o.0.is_some()
+    }
+}
+
 /// 꼭지 동그라미 — 글 속 `ch` 를 지름 `mm` · 색 `rgb`('#rrggbb') 동그라미 도형으로
 #[derive(Debug, Clone)]
 pub struct Dot {
@@ -32,6 +51,9 @@ pub struct Dot {
     pub rgb: String,
     /// 바닥선에서 띄울 높이(mm) — 0 이면 바닥선에 앉는다
     pub lift_mm: f64,
+    /// 꼭지 앞 · 뒤 간격(mm, 도형 바깥 여백) — 빈칸 글자 대신. 한글 · rhwp 가 빈칸 폭을 달리 잡아 내어쓰기가 어긋났다(사용자 2026-12-15)
+    pub left_mm: f64,
+    pub gap_mm: f64,
 }
 
 /// '#rrggbb' → 한글 색 값(0x00BBGGRR)
@@ -728,6 +750,13 @@ impl Doc {
         if let Some(d) = dot {
             for (p, off) in marks.into_iter().rev() {
                 self.circle_at(s, p, off, d)?;
+                // 줄 첫머리 꼭지 — 둘째 줄부터 글 시작에 맞게 내어쓰기(앞 여백 + 지름 + 뒤 여백, mm 로 딱 — 재지 않는다)
+                if off == a && d.left_mm + d.gap_mm > 0.0 {
+                    let hang = 2 * mm(d.left_mm + d.mm + d.gap_mm) as i64; // 문단 모양 값 = HWPUNIT 의 두 배(1px = 150)
+                    self.core
+                        .apply_para_format_native(s, p, &json!({"indent": -hang}).to_string())
+                        .map_err(e)?;
+                }
             }
         }
         Ok(())
@@ -781,7 +810,10 @@ impl Doc {
             .and_then(|x| x.paragraphs.get_mut(pi))
             .and_then(|x| x.controls.get_mut(ci))
         {
-            sh.common_mut().margin.bottom = mm(d.lift_mm) as _;
+            let m = &mut sh.common_mut().margin;
+            m.bottom = mm(d.lift_mm) as _;
+            m.left = mm(d.left_mm) as _;
+            m.right = mm(d.gap_mm) as _;
         }
         Ok(())
     }
@@ -1876,6 +1908,64 @@ impl Doc {
                 (p.text.clone(), tables)
             })
             .collect()
+    }
+
+    /// 본문 문단 몇 개(본문 전체를 이은 차례 — [`Doc::body_items`] 와 같은 번호)만 떼어 낸 조각 문서 — 글자 모양 · 테두리 · 글꼴 표는 통째로 들고 간다.
+    /// 다른 문서에 [`Doc::paste_frags_at_marks`] 로 원본 그대로 붙인다(행안부 상자, 사용자 2026-12-15 "그대로 복붙이 이쁘다")
+    pub fn fragment(&self, flat: &[usize]) -> Frag {
+        let doc = self.core.document();
+        let mut at: Vec<(usize, usize)> = vec![];
+        let mut n = 0;
+        for (s, sec) in doc.sections.iter().enumerate() {
+            for p in 0..sec.paragraphs.len() {
+                if flat.contains(&n) {
+                    at.push((s, p));
+                }
+                n += 1;
+            }
+        }
+        let Some(&(s0, _)) = at.first() else {
+            return Frag(None);
+        };
+        let mut d = doc.clone();
+        let sec = d.sections.swap_remove(s0);
+        let paras = at
+            .iter()
+            .filter(|(s, _)| *s == s0)
+            .filter_map(|(_, p)| sec.paragraphs.get(*p).cloned())
+            .collect();
+        d.sections = vec![rhwp::model::document::Section {
+            paragraphs: paras,
+            raw_stream: None,
+            ..sec
+        }];
+        Frag(Some(std::sync::Arc::new(d)))
+    }
+
+    /// 글이 `mark` + 번호 하나뿐인 본문 문단 자리에 `frags[번호]` 조각을 원본 그대로 붙인다(조각이 없는 번호는 남겨 둔다). 붙인 수
+    pub fn paste_frags_at_marks(&mut self, mark: char, frags: &[Frag]) -> Result<usize> {
+        let mut ps = self.marked_paras(mark);
+        ps.reverse();
+        let mut n = 0;
+        for (s, p, text) in ps {
+            let Some(doc) = text[mark.len_utf8()..]
+                .trim()
+                .parse::<usize>()
+                .ok()
+                .and_then(|i| frags.get(i))
+                .and_then(|f| f.0.clone())
+            else {
+                continue;
+            };
+            self.core
+                .delete_text_native(s, p, 0, text.chars().count())
+                .map_err(e)?;
+            self.core
+                .paste_foreign_document_native(s, p, 0, (*doc).clone())
+                .map_err(e)?;
+            n += 1;
+        }
+        Ok(n)
     }
 
     /// 본문에서 글이 `mark` 로 시작하는 문단 — (구역, 문단, 글)

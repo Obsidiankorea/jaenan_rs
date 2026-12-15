@@ -33,6 +33,9 @@ pub struct Panel {
     pub block: String,
     pub caption: String,
     pub lines: Vec<String>,
+    /// 원본의 '< 제목 >' 문단 · 표 문단 번호(본문 이은 차례) · 그 둘을 떼어 낸 조각 — 있으면 2쪽에 원본 그대로 붙인다
+    pub at: Vec<usize>,
+    pub frag: jaenan_hwp::Frag,
 }
 
 /// 상자를 처음(고른 적 없을 때 · AI 답 전) 넣을지 — 한랭 · 온열질환, 경남 관련(회의 · 조치)만. 전력수급 같은 전국 일반 표는 뺀다(사용자 2026-12-15)
@@ -51,8 +54,8 @@ pub fn panels(items: &[(String, Vec<Vec<String>>)]) -> Vec<Panel> {
         .unwrap_or(0);
     let mut out = vec![];
     let mut block = String::new();
-    let mut cap: Option<String> = None;
-    for (l, tables) in &items[start.min(items.len())..] {
+    let mut cap: Option<(String, usize)> = None;
+    for (i, (l, tables)) in items.iter().enumerate().skip(start) {
         let l = norm(l);
         let s = t(&l);
         if s.starts_with("참고") {
@@ -64,16 +67,18 @@ pub fn panels(items: &[(String, Vec<Vec<String>>)]) -> Vec<Panel> {
             continue;
         }
         if s.starts_with('<') && s.ends_with('>') {
-            cap = Some(t(&s[1..s.len() - 1]).to_string());
+            cap = Some((t(&s[1..s.len() - 1]).to_string(), i));
         } else if !s.is_empty() && tables.is_empty() {
             cap = None;
         }
         if let Some(tb) = tables.iter().find(|x| !x.is_empty())
-            && let Some(c) = cap.take()
+            && let Some((c, ci)) = cap.take()
         {
             out.push(Panel {
                 block: block.clone(),
                 caption: c,
+                at: vec![ci, i],
+                frag: Default::default(),
                 // 칸 안 줄 바꿈은 살린다(원문 상자 꼴 그대로) — 탭 · 고정폭 빈칸만 보통 빈칸으로
                 lines: tb
                     .iter()
@@ -119,10 +124,16 @@ pub fn put_panels(doc: &mut Doc, p: &Page2) -> Result<usize, String> {
     if p.panels.is_empty() {
         return Ok(0);
     }
-    let boxes: Vec<Vec<String>> = p.panels.iter().map(|x| x.lines.clone()).collect();
-    let n = doc
-        .boxes_at_marks(BOX_MARK, &boxes, FONT, BOX_PT)
+    // 원본 조각부터(서식 그대로) — 남은 자리(조각 없음)는 새 1칸 표로
+    let frags: Vec<jaenan_hwp::Frag> = p.panels.iter().map(|x| x.frag.clone()).collect();
+    let pasted = doc
+        .paste_frags_at_marks(BOX_MARK, &frags)
         .map_err(|e| e.to_string())?;
+    let boxes: Vec<Vec<String>> = p.panels.iter().map(|x| x.lines.clone()).collect();
+    let n = pasted
+        + doc
+            .boxes_at_marks(BOX_MARK, &boxes, FONT, BOX_PT)
+            .map_err(|e| e.to_string())?;
     doc.center_marks(CAP_MARK).map_err(|e| e.to_string())?;
     Ok(n)
 }
@@ -132,6 +143,9 @@ pub fn read(path: &std::path::Path) -> Result<Mois, String> {
     let doc = Doc::open_path(path)?;
     let mut m = parse(&doc.body_lines());
     m.panels = panels(&doc.body_items());
+    for x in &mut m.panels {
+        x.frag = doc.fragment(&x.at); // 원본 그대로 붙일 조각
+    }
     Ok(m)
 }
 
@@ -420,6 +434,8 @@ pub fn dot() -> jaenan_hwp::Dot {
         mm: 2.0,
         rgb: DOT_COLOR.into(),
         lift_mm: 0.8, // 13pt 글 가운데쯤(사용자 2026-12-15 "꼭지가 좀 아래에")
+        left_mm: 1.0,
+        gap_mm: 1.5,
     }
 }
 
@@ -440,7 +456,8 @@ fn styled(l: &str, dot: bool) -> Vec<ParaRun> {
     let mut out = vec![];
     let lead: String = l.chars().take_while(|c| c.is_whitespace()).collect();
     let mut rest = &l[lead.len()..];
-    if !lead.is_empty() {
+    // 꼭지 줄은 앞 · 뒤 빈칸 글자 없이 — 간격은 꼭지 도형 바깥 여백(dot() left_mm · gap_mm), 내어쓰기도 그 mm 로
+    if !lead.is_empty() && !dot {
         out.push(piece(&lead, false));
     }
     if dot {
@@ -449,7 +466,6 @@ fn styled(l: &str, dot: bool) -> Vec<ParaRun> {
             pt: Some(DOT_PT),
             ..piece(DOT, false)
         });
-        out.push(piece(" ", false));
     }
     // 줄 앞 괄호 이름 — 괄호가 짝이 맞는 데까지(안에 괄호가 또 있어도)
     if rest.starts_with('(') {
@@ -547,8 +563,11 @@ pub fn lines(p: &Page2) -> Vec<Vec<ParaRun>> {
     if !p.etc.trim().is_empty() {
         out.push(styled(&format!(" (기타 조치사항) {}", p.etc.trim()), true));
     }
+    // 조각이 있으면 자리 표시 한 줄(원본 '< 제목 >' · 표를 그대로 붙인다), 없으면 제목 줄 + 새 표
     let panel = |out: &mut Vec<Vec<ParaRun>>, i: usize, x: &Panel| {
-        out.push(vec![piece(&format!("{CAP_MARK}< {} >", x.caption), true)]);
+        if x.frag.0.is_none() {
+            out.push(vec![piece(&format!("{CAP_MARK}< {} >", x.caption), true)]);
+        }
         out.push(vec![piece(&format!("{BOX_MARK}{i}"), false)]);
     };
     for b in &p.blocks {
@@ -830,12 +849,13 @@ mod tests {
         );
         assert!(txt[2].contains("(12. 10.(목)16:00)"));
         assert!(txt[3].starts_with('\u{F02B2}'));
-        assert_eq!(txt[4], " ● (기타 조치사항) 교통안전 모니터링 철저");
+        // 꼭지 줄은 앞 · 뒤 빈칸 글자 없이(간격은 꼭지 도형 바깥 여백)
+        assert_eq!(txt[4], "●(기타 조치사항) 교통안전 모니터링 철저");
         assert!(txt[5].starts_with("\u{F02B3} 구제역"));
         assert!(txt[9].starts_with("\u{F02B4} 국내 주요 사고"));
         assert_eq!(
             txt[10],
-            " ● (화재)12.10.(목)08:09경/서울광진구광장동/연기발생(완진10:08)/인명피해없음"
+            "●(화재)12.10.(목)08:09경/서울광진구광장동/연기발생(완진10:08)/인명피해없음"
         );
         // 글꼴 — ※ · * 만 돋움체 12pt, 나머지는 휴먼명조 13pt. 꼭지는 파란색, 줄 앞 괄호 이름은 굵게
         let all: Vec<ParaRun> = lines(&p).into_iter().flatten().collect();
@@ -880,9 +900,7 @@ mod tests {
         assert_eq!(
             ts,
             vec![
-                (" ", false),
                 ("●", false),
-                (" ", false),
                 ("(통제상황)", true),
                 (" 05시 (여객선) 1척 ", false),
                 ("※ 기상악화", false)
@@ -972,11 +990,13 @@ mod tests {
                     block: "대설 등 대처상황".into(),
                     caption: "한랭질환".into(),
                     lines: vec!["▪1명".into()],
+                    ..Default::default()
                 },
                 Panel {
                     block: "주요 사고".into(),
                     caption: "경남도 회의".into(),
                     lines: vec!["▪점검".into()],
+                    ..Default::default()
                 },
             ],
             ..Default::default()

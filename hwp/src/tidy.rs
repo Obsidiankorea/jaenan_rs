@@ -39,8 +39,11 @@ pub struct Tidy {
     pub note_min_spacing: i32,
     /// 이 글이 든 본문 문단은 무조건 한 줄 — 자간 · 장평을 한글 한계(장평 50% · 자간 -50%)까지(사용자 2026-12-13 PS-LTE 줄)
     pub one_line: Vec<String>,
-    /// 본문 문단 양쪽 정렬 + 오른쪽을 비우고 넘어간 낱말을 자간 · 장평으로 끌어올리기(사용자 2026-12-15 "꽉차게")
+    /// 본문 문단 왼쪽 정렬 + 오른쪽을 비우고 넘어간 낱말을 자간 · 장평으로 끌어올리기(사용자 2026-12-15 "꽉차게" —
+    /// 양쪽 정렬은 왼쪽 줄 · 세로 칸이 어긋나 왼쪽으로). 끌어올리기 한도 — 장평 · 자간(%)
     pub fill: bool,
+    pub fill_min_ratio: i32,
+    pub fill_min_spacing: i32,
 }
 
 impl Default for Tidy {
@@ -58,6 +61,8 @@ impl Default for Tidy {
             note_min_spacing: -14,
             one_line: vec!["(PS-LTE)".into()],
             fill: true,
+            fill_min_ratio: 85,
+            fill_min_spacing: -15,
         }
     }
 }
@@ -702,13 +707,16 @@ impl Doc {
                 && cls != Class::Head
                 && !matches!(pp["alignment"].as_str(), Some("center") | Some("right"))
             {
-                if pp["alignment"].as_str() != Some("justify") {
-                    self.set_para(l, &json!({"alignment": "justify"}))?;
+                if pp["alignment"].as_str() != Some("left") {
+                    self.set_para(l, &json!({"alignment": "left"}))?;
                 }
                 let (min_r, min_s) = if note {
-                    (o.note_min_ratio, o.note_min_spacing)
+                    (
+                        o.note_min_ratio.min(o.fill_min_ratio),
+                        o.note_min_spacing.min(o.fill_min_spacing),
+                    )
                 } else {
-                    (o.min_ratio, o.min_spacing)
+                    (o.fill_min_ratio, o.fill_min_spacing)
                 };
                 log.pulled += self.pull_up(l, min_r, min_s)?;
             }
