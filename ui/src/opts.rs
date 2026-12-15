@@ -71,6 +71,7 @@ pub const KEYS_DAILY: &[&str] = &[
     "p2_pick_b",
     "p2_ai",
     "p2_pick_a",
+    "p2_pick_x", // 행안부 상자(한랭질환 · 회의 …) 고른 제목들
     "p1_fire",
     "p1_pick",
     "p1_ai",

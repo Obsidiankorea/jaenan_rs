@@ -184,7 +184,7 @@ fn preview(conf: &crate::conf::Conf, p: &Map<String, Value>, tm: &str) -> Result
             &f2,
             tm,
             &lp,
-            (p.get("p2_pick_b"), p.get("p2_pick_a")),
+            (p.get("p2_pick_b"), p.get("p2_pick_a"), p.get("p2_pick_x")),
             &mut o,
         )
     };
@@ -297,7 +297,7 @@ pub fn args(config: &Path, p: &Map<String, Value>, dt: &str, a: &mut Map<String,
         let f2 = st("p2_mois");
         if (for_day(Src::Mois, &f2, day) || picked) && inside(config, Path::new(&f2)) {
             a.insert("mois_file".into(), json!(f2));
-            for k in ["p2_pick_b", "p2_pick_a"] {
+            for k in ["p2_pick_b", "p2_pick_a", "p2_pick_x"] {
                 if let Some(x) = p.get(k).filter(|x| x.is_array()) {
                     a.insert(k.into(), x.clone());
                 }

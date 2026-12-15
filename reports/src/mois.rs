@@ -23,12 +23,116 @@ pub struct Block {
 pub struct Mois {
     pub blocks: Vec<Block>,
     pub accidents: Vec<Block>,
+    /// '< 제목 >' 뒤 상자(1칸 표)들 — 한랭질환 응급실감시 · 전력수급 · 회의 …(사용자 2026-12-15 골라 넣기)
+    pub panels: Vec<Panel>,
+}
+
+/// 행안부 상자 하나 — 어느 묶음(`□` 제목) 아래인지 · 제목('<' '>' 뗀 것) · 칸 글 줄
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Panel {
+    pub block: String,
+    pub caption: String,
+    pub lines: Vec<String>,
+}
+
+/// 상자를 처음(고른 적 없을 때 · AI 답 전) 넣을지 — 한랭 · 온열질환, 경남 관련(회의 · 조치)만. 전력수급 같은 전국 일반 표는 뺀다(사용자 2026-12-15)
+pub fn panel_default(caption: &str) -> bool {
+    ["한랭", "온열", "경남", "경상남도"]
+        .iter()
+        .any(|k| caption.contains(k))
+}
+
+/// 본문 문단(글, 표 글 줄들) → 상자들. '2. 주요 재난안전' 아래부터 '참고' 전까지
+pub fn panels(items: &[(String, Vec<Vec<String>>)]) -> Vec<Panel> {
+    let start = items
+        .iter()
+        .position(|(l, _)| t(l).starts_with("2.") && t(l).contains("주요 재난안전"))
+        .map(|i| i + 1)
+        .unwrap_or(0);
+    let mut out = vec![];
+    let mut block = String::new();
+    let mut cap: Option<String> = None;
+    for (l, tables) in &items[start.min(items.len())..] {
+        let l = norm(l);
+        let s = t(&l);
+        if s.starts_with("참고") {
+            break;
+        }
+        if let Some(title) = s.strip_prefix('□') {
+            block = t(title).to_string();
+            cap = None;
+            continue;
+        }
+        if s.starts_with('<') && s.ends_with('>') {
+            cap = Some(t(&s[1..s.len() - 1]).to_string());
+        } else if !s.is_empty() && tables.is_empty() {
+            cap = None;
+        }
+        if let Some(tb) = tables.iter().find(|x| !x.is_empty())
+            && let Some(c) = cap.take()
+        {
+            out.push(Panel {
+                block: block.clone(),
+                caption: c,
+                // 칸 안 줄 바꿈은 살린다(원문 상자 꼴 그대로) — 탭 · 고정폭 빈칸만 보통 빈칸으로
+                lines: tb
+                    .iter()
+                    .flat_map(|x| x.split(['\n', '\r']))
+                    .map(|x| x.replace(['\t', '\u{2007}'], " ").trim_end().to_string())
+                    .filter(|x| !x.trim().is_empty())
+                    .collect(),
+            });
+        }
+    }
+    out
+}
+
+/// 2쪽 줄 속 상자 제목 줄 표시(가운데 정렬로 바꾼 뒤 지운다) · 상자 자리 표시(+ 번호, 1칸 표로 바꾼다)
+pub const CAP_MARK: char = '\u{E310}';
+pub const BOX_MARK: char = '\u{E311}';
+/// 상자 글꼴 · 크기
+pub const BOX_PT: f64 = 12.0;
+
+/// 넣을 상자 고르기 — 고른 목록(제목들)이 있으면 그것, 없으면 AI 답(`p2_ai.panels` 제목들), 그것도 없으면 [`panel_default`]
+pub fn pick_panels(
+    all: Vec<Panel>,
+    saved: Option<&serde_json::Value>,
+    ai: Option<&serde_json::Value>,
+) -> Vec<Panel> {
+    let has = |v: &serde_json::Value, c: &str| {
+        v.as_array()
+            .is_some_and(|a| a.iter().any(|x| x.as_str() == Some(c)))
+    };
+    all.into_iter()
+        .filter(
+            |x| match (saved.filter(|v| v.is_array()), ai.filter(|v| v.is_array())) {
+                (Some(s), _) => has(s, &x.caption),
+                (None, Some(a)) => has(a, &x.caption),
+                _ => panel_default(&x.caption),
+            },
+        )
+        .collect()
+}
+
+/// 2쪽을 채운 뒤 — 상자 자리 표시를 표로, 제목 줄을 가운데로
+pub fn put_panels(doc: &mut Doc, p: &Page2) -> Result<usize, String> {
+    if p.panels.is_empty() {
+        return Ok(0);
+    }
+    let boxes: Vec<Vec<String>> = p.panels.iter().map(|x| x.lines.clone()).collect();
+    let n = doc
+        .boxes_at_marks(BOX_MARK, &boxes, FONT, BOX_PT)
+        .map_err(|e| e.to_string())?;
+    doc.center_marks(CAP_MARK).map_err(|e| e.to_string())?;
+    Ok(n)
 }
 
 /// 행안부 hwpx(hwp) 를 열어 나눈다
 pub fn read(path: &std::path::Path) -> Result<Mois, String> {
     let doc = Doc::open_path(path)?;
-    Ok(parse(&doc.body_lines()))
+    let mut m = parse(&doc.body_lines());
+    m.panels = panels(&doc.body_items());
+    Ok(m)
 }
 
 fn t(l: &str) -> &str {
@@ -244,6 +348,8 @@ pub struct Page2 {
     pub etc: String,
     pub blocks: Vec<Block>,
     pub accidents: Vec<Block>,
+    /// 고른 상자 — 묶음 아래(그 묶음을 안 골랐으면 대처상황 끝에)
+    pub panels: Vec<Panel>,
 }
 
 /// NDMS 도 주관 정기 훈련 — 요일마다 3개 시군(우리 보고서 11.13.~12.12. 차례, 30일 가운데 28일 맞음). 일요일은 없다(월요일 보고에 줄 없음)
@@ -441,12 +547,32 @@ pub fn lines(p: &Page2) -> Vec<Vec<ParaRun>> {
     if !p.etc.trim().is_empty() {
         out.push(styled(&format!(" (기타 조치사항) {}", p.etc.trim()), true));
     }
+    let panel = |out: &mut Vec<Vec<ParaRun>>, i: usize, x: &Panel| {
+        out.push(vec![piece(&format!("{CAP_MARK}< {} >", x.caption), true)]);
+        out.push(vec![piece(&format!("{BOX_MARK}{i}"), false)]);
+    };
     for b in &p.blocks {
         head(&mut out, &b.title);
         for l in &b.lines {
             // ○ 줄이 꼭지 — 파란 동그라미
             out.push(styled(&block_line(l, day), t(l).starts_with('○')));
         }
+        for (i, x) in p
+            .panels
+            .iter()
+            .enumerate()
+            .filter(|(_, x)| x.block == b.title)
+        {
+            panel(&mut out, i, x);
+        }
+    }
+    for (i, x) in p
+        .panels
+        .iter()
+        .enumerate()
+        .filter(|(_, x)| !p.blocks.iter().any(|b| b.title == x.block))
+    {
+        panel(&mut out, i, x);
     }
     head(&mut out, "국내 주요 사고");
     if p.accidents.is_empty() {
@@ -565,6 +691,7 @@ mod tests {
                 title: "○(화재) x".into(),
                 lines: vec!["○(화재) 12.12. 3명 부상".into()],
             }],
+            panels: vec![],
         };
         let ai = serde_json::json!({
             "blocks": [{"key": "AI 대처상황", "lines": ["○(발생현황) 12.10. 2건, 방역 중", "이동제한 실시"]}],
@@ -582,6 +709,7 @@ mod tests {
                 lines: vec!["  ○ (화재) 불".into(), "  * 주".into()],
             }],
             accidents: vec![],
+            panels: vec![],
         };
         let same = serde_json::json!({"blocks": [{"key": "t", "lines": ["○(화재) 불", "*주"]}]});
         assert_eq!(polish(&mut m3, &same), 0);
@@ -767,5 +895,103 @@ mod tests {
                 .any(|x| x.text == "*" && x.font.as_deref() == Some(MARK_FONT))
         );
         assert!(!r.iter().any(|x| x.text == DOT));
+    }
+
+    #[test]
+    fn 상자는_제목_뒤_표를_읽고_한랭_경남만_기본() {
+        let it = |t: &str, tb: &[&str]| -> (String, Vec<Vec<String>>) {
+            (
+                t.into(),
+                if tb.is_empty() {
+                    vec![]
+                } else {
+                    vec![tb.iter().map(|x| x.to_string()).collect()]
+                },
+            )
+        };
+        let items = vec![
+            it("1. 기상 현황", &[]),
+            it("< 앞쪽 표 >", &[]),
+            it("", &["앞 — 읽지 않음"]),
+            it("2. 주요 재난안전 관리상황", &[]),
+            it("□ 대설 등 대처상황", &[]),
+            it("○ 통제상황: 여객선", &[]),
+            it("< 한랭질환 응급실감시체계 운영 현황 >", &[]),
+            it("", &["▪한랭질환 1명\n** 12.13. 청주", "  ※ 누계 24명"]),
+            it("< 일일 전력수급 전망: 안정적 >", &[]),
+            it("", &["▪(전력수요) 80.6GW"]),
+            it("○ 다른 줄", &[]),
+            it("", &["제목 없는 표 — 상자 아님"]),
+            it("□ 주요 사고", &[]),
+            it("< 경남도 대책회의 >", &[]),
+            it("", &["▪점검"]),
+            it("참고 1", &[]),
+            it("< 참고 뒤 >", &[]),
+            it("", &["읽지 않음"]),
+        ];
+        let ps = panels(&items);
+        let caps: Vec<&str> = ps.iter().map(|x| x.caption.as_str()).collect();
+        assert_eq!(
+            caps,
+            [
+                "한랭질환 응급실감시체계 운영 현황",
+                "일일 전력수급 전망: 안정적",
+                "경남도 대책회의"
+            ]
+        );
+        assert_eq!(ps[0].block, "대설 등 대처상황");
+        assert_eq!(
+            ps[0].lines,
+            ["▪한랭질환 1명", "** 12.13. 청주", "  ※ 누계 24명"]
+        );
+        assert_eq!(ps[2].block, "주요 사고");
+        // 고르기 — 저장 > AI > 기본 규칙
+        let names = |v: Vec<Panel>| v.into_iter().map(|x| x.caption).collect::<Vec<_>>();
+        assert_eq!(
+            names(pick_panels(ps.clone(), None, None)),
+            ["한랭질환 응급실감시체계 운영 현황", "경남도 대책회의"]
+        );
+        let ai = serde_json::json!(["일일 전력수급 전망: 안정적"]);
+        assert_eq!(
+            names(pick_panels(ps.clone(), None, Some(&ai))),
+            ["일일 전력수급 전망: 안정적"]
+        );
+        let saved = serde_json::json!([]);
+        assert!(pick_panels(ps.clone(), Some(&saved), Some(&ai)).is_empty());
+    }
+
+    #[test]
+    fn 고른_상자는_묶음_아래_표시_줄로() {
+        let p = Page2 {
+            blocks: vec![Block {
+                title: "대설 등 대처상황".into(),
+                lines: vec!["○ 통제상황: 여객선".into()],
+            }],
+            panels: vec![
+                Panel {
+                    block: "대설 등 대처상황".into(),
+                    caption: "한랭질환".into(),
+                    lines: vec!["▪1명".into()],
+                },
+                Panel {
+                    block: "주요 사고".into(),
+                    caption: "경남도 회의".into(),
+                    lines: vec!["▪점검".into()],
+                },
+            ],
+            ..Default::default()
+        };
+        let txt: Vec<String> = lines(&p)
+            .iter()
+            .map(|r| r.iter().map(|x| x.text.as_str()).collect())
+            .collect();
+        let at = |s: &str| txt.iter().position(|l| l.contains(s)).unwrap();
+        assert!(at("통제상황") < at("< 한랭질환 >"));
+        assert_eq!(txt[at("< 한랭질환 >") + 1], format!("{BOX_MARK}0"));
+        assert!(
+            at("< 경남도 회의 >") < at("국내 주요 사고"),
+            "묶음이 없으면 대처상황 끝에"
+        );
+        assert_eq!(txt[at("< 경남도 회의 >") + 1], format!("{BOX_MARK}1"));
     }
 }

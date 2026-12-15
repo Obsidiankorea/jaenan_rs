@@ -752,7 +752,7 @@ async function dailyDlg(force, peek) {
       p1_fire: S2.fire.skip ? skipKey : S2.fire.path, p1_pick: picks("fire"),
       rain1: String(R[0] || 0), rain2: String(R[1] || 0), daw_show: dawOn,
       wx_mode: WX.mode, wx_day: ymd, wx_now: WX.now, wx_d1: WX.d1, wx_d2: WX.d2, ...(logoSel ? { logo: logoSel } : {}),
-      ...(p2on ? { p2_mois: S2.mois.path, p2_pick_b: picks("mois", "p2_pick_b"), p2_pick_a: picks("mois", "p2_pick_a"), p2_ai: ai2 || {} } : {}),
+      ...(p2on ? { p2_mois: S2.mois.path, p2_pick_b: picks("mois", "p2_pick_b"), p2_pick_a: picks("mois", "p2_pick_a"), p2_pick_x: picks("mois", "p2_pick_x"), p2_ai: ai2 || {} } : {}),
     });
     /* 오른쪽 — 고른 대로 서식을 채워 쪽마다(늦게 온 옛 답은 버린다) */
     let seq = 0, tmr = 0, urls = [], wxEl = null, gotWx = false, wantFresh = false;
@@ -1043,8 +1043,8 @@ async function dailyDlg(force, peek) {
       try {
         const r = await P("AI다듬기", path);
         if (my !== ai2Run || S2.mois.path !== path) return;
-        ai2 = { blocks: r.blocks || [], accidents: r.accidents || [], changed: r.changed || 0 };
-        aiNote(ai2.changed); zone("mois"); preview();
+        ai2 = { blocks: r.blocks || [], accidents: r.accidents || [], panels: Array.isArray(r.panels) ? r.panels : null, changed: r.changed || 0 };
+        aiNote(ai2.changed); panelAI(); zone("mois"); preview();
       } catch (er) { if (my === ai2Run) aiNote(null, `<span style="color:var(--warn)">⚠ AI 다듬기 못 함 — 원문 그대로 넣습니다 (${esc(er?.message || er)})</span>`); }
     };
     const count = () => { };   // 고른 수는 보이지 않는다(사용자 2026-12-14)
@@ -1058,13 +1058,32 @@ async function dailyDlg(force, peek) {
         return h + `<label class="p2i" title="${esc(x.raw.map(l => l.trim()).join("\n"))}"><input type="checkbox" value="${esc(x.id)}"${on ? " checked" : ""}><span style="min-width:0;flex:1"><b>[${esc(x.kind)}] ${esc(x.head)}</b><small>${esc(x.body.replace(/\s*\n\s*/g, " · "))}</small></span><small class="hint" style="flex:none;text-align:right">(인명) ${esc(x.people)}${x.who ? " " + esc(x.who) : ""}<br>(재산) ${esc(x.money)}</small></label>`;
       }).join("") : `<div class="hint">사건 · 사고가 없습니다 — 표에는 '특이사항 없음' 한 줄을 넣습니다</div>`;
     };
+    /* 행안부 상자('< 한랭질환 … >' 표) — 고른 것만 2쪽 그 묶음 아래 표로. 처음엔 🤖 AI 가 고르고, 답 전엔 한랭 · 온열 · 경남만(사용자 2026-12-15) */
+    const panelOn = (x, keep) => {
+      const sel = keep && Array.isArray(v.p2_pick_x) ? v.p2_pick_x : null;
+      if (sel) return sel.includes(x.caption);
+      if (ai2 && Array.isArray(ai2.panels)) return ai2.panels.includes(x.caption);
+      return !!x.auto;
+    };
+    const panelList = (m, keep) => {
+      const xs = m.panels || []; if (!xs.length) return "";
+      return `<div class="p2g" data-k="p2_pick_x" style="display:grid;gap:5px"><div class="row" style="margin-top:4px"><b>상자</b><small class="hint">${xs.length}개 · 고른 것만 표로</small><span style="flex:1"></span><small class="hint p2xn"></small></div>
+        ${xs.map(x => `<label class="p2i" title="${esc(x.lines.join("\n"))}"><input type="checkbox" value="${esc(x.caption)}"${panelOn(x, keep) ? " checked" : ""}><span style="min-width:0"><b>&lt; ${esc(x.caption)} &gt;</b><small>${esc(x.block)} · ${esc(x.lines.slice(0, 2).join(" · "))}</small></span></label>`).join("")}</div>`;
+    };
+    /* AI 답이 오면 — 이 파일로 상자를 고른 적이 없을 때만 체크를 AI 대로 */
+    const panelAI = () => {
+      const g = el("mois")?.querySelector('.p2g[data-k="p2_pick_x"]'); if (!g || !ai2 || !Array.isArray(ai2.panels)) return;
+      if (S2.mois.keep && Array.isArray(v.p2_pick_x)) return;
+      g.querySelectorAll("input").forEach(i => i.checked = ai2.panels.includes(i.value));
+      const n = g.querySelector(".p2xn"); if (n) n.textContent = `🤖 AI가 ${ai2.panels.length}개 고름`;
+    };
     const moisList = (m, keep) => {
       const grp = (k, 제목, xs, acc) => {
         const sel = keep && Array.isArray(v[k]) ? v[k] : null;
         return `<div class="p2g" data-k="${k}" style="display:grid;gap:5px"><div class="row" style="margin-top:4px"><b>${esc(제목)}</b><small class="hint">${xs.length}개</small><span style="flex:1"></span>${xs.length ? `<button class="btn sm" data-all="1">모두 체크</button><button class="btn sm" data-all="0">모두 해제</button>` : ""}</div>
           ${xs.length ? xs.map(x => `<label class="p2i" title="${esc(x.lines.map(l => l.trim()).join("\n"))}"><input type="checkbox" value="${esc(x.title)}"${!sel || sel.includes(x.title) ? " checked" : ""}><span style="min-width:0"><b>${esc(x.title.replace(/^○\s*/, ""))}</b><small>${esc(x.lines.slice(acc ? 1 : 0, acc ? 3 : 2).map(l => l.trim()).join(" · "))}</small></span></label>`).join("") : `<div class="hint">없음</div>`}</div>`;
       };
-      return grp("p2_pick_b", "③ 대처상황", m.blocks, false) + grp("p2_pick_a", "국내 주요 사고", m.accidents, true);
+      return grp("p2_pick_b", "③ 대처상황", m.blocks, false) + panelList(m, keep) + grp("p2_pick_a", "국내 주요 사고", m.accidents, true);
     };
     /* 그날 원자료가 아직 없다 — 어제 것은 단추로만(새벽엔 아직 안 올라왔다, 사용자 2026-12-15) */
     const 아직 = (이름, why) => `<b style="color:var(--warn)">${esc(날)} ${이름} 자료 아직 없음</b>${why ? ` <span title="${esc(String(why))}">ⓘ</span>` : ""} · 보통 06시 조금 넘어 올라옵니다 <span class="dlnk dprev" data-q="prev">어제 것 가져오기</span>`;

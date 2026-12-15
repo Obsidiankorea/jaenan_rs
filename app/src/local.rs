@@ -181,6 +181,13 @@ pub(crate) fn page2(
                 .into_iter()
                 .filter(|b| picked("p2_pick_a", &b.title))
                 .collect();
+            pg.panels = mois::pick_panels(
+                m.panels,
+                p.get("p2_pick_x").filter(|_| keep),
+                p.get("p2_ai")
+                    .filter(|_| keep)
+                    .and_then(|v| v.get("panels")),
+            );
             log.push(format!(
                 "[행안부] {name} — 대처상황 {}개 · 주요 사고 {}건",
                 pg.blocks.len(),

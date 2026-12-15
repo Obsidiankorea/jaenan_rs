@@ -190,6 +190,7 @@ pub fn specs(job: &str) -> Vec<(&'static str, Spec)> {
                 ("p1_pick", Json(8_000)),
                 ("p2_pick_b", Json(16_000)),
                 ("p2_pick_a", Json(16_000)),
+                ("p2_pick_x", Json(16_000)),
                 ("p2_ai", Json(60_000)),
                 ("p2_ndms_kind", Text(20)),
                 ("p2_ndms_time", Text(10)),
@@ -702,7 +703,7 @@ pub(crate) fn daily_page2(
     path: &str,
     tm: &str,
     lp: &Map<String, Value>,
-    picks: (Option<&Value>, Option<&Value>),
+    picks: (Option<&Value>, Option<&Value>, Option<&Value>),
     o: &mut Outcome,
 ) -> Option<jaenan_reports::mois::Page2> {
     use jaenan_reports::mois;
@@ -749,6 +750,11 @@ pub(crate) fn daily_page2(
                 .into_iter()
                 .filter(|b| keep(picks.1, &b.title))
                 .collect();
+            pg.panels = mois::pick_panels(
+                m.panels,
+                picks.2,
+                lp.get("p2_ai").and_then(|v| v.get("panels")),
+            );
             o.log.push(format!(
                 "[행안부] {name} — 대처상황 {}개 · 주요 사고 {}건",
                 pg.blocks.len(),
@@ -937,7 +943,15 @@ fn situation(
         page2: (kind == Kind::Daily)
             .then(|| a.get("mois_file").and_then(Value::as_str))
             .flatten()
-            .and_then(|p| daily_page2(p, &tm, &lp, (a.get("p2_pick_b"), a.get("p2_pick_a")), o)),
+            .and_then(|p| {
+                daily_page2(
+                    p,
+                    &tm,
+                    &lp,
+                    (a.get("p2_pick_b"), a.get("p2_pick_a"), a.get("p2_pick_x")),
+                    o,
+                )
+            }),
         page1: (kind == Kind::Daily)
             .then(|| a.get("fire_file").and_then(Value::as_str))
             .flatten()

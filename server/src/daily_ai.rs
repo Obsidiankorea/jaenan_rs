@@ -373,13 +373,20 @@ const PROMPT_MOIS: &str = "당신은 경상남도 재난안전상황실의 「�
 - 원문은 대부분 이미 잘 정리된 공문이다. **거의 그대로 둔다** — 대부분의 줄은 입력과 똑같이 돌려준다(사용자 2026-12-13 \"크게 만지지 마\").\n\
 - 고치는 것은 이것뿐: 뚜렷한 오타 · 띄어쓰기, 같은 말이 두 번 겹친 곳, 끝맺음이 문장형('~하였음/~하고 있음')인 곳 → '~함/~중'.\n\
 - 낱말을 바꿔 쓰거나 줄이거나 문장을 다시 짜지 않는다. 사실 · 꾸밈말도 빼지 않는다. 개인 이름 · 전화번호는 넣지 않는다.\n\
-- 앞 칸(들여쓰기)은 쓰지 않는다 — 코드가 원문 그대로 붙인다.";
+- 앞 칸(들여쓰기)은 쓰지 않는다 — 코드가 원문 그대로 붙인다.\n\
+\n\
+상자 고르기(입력 `panels` — 행안부 문서의 '< 제목 >' 상자들, id · 어느 묶음 아래인지 · 제목 · 글):\n\
+- 도 보고서 2쪽에 넣을 상자의 id 만 `panels` 로 돌려준다. 글은 고치지 않는다.\n\
+- 넣는다: 한랭질환 · 온열질환 현황, 경상남도(경남) · 도내 시군이 나오는 회의 · 조치 · 점검.\n\
+- 뺀다: 전력수급 전망처럼 경남과 상관없는 전국 일반 표, 다른 시도만의 회의 · 조치.\n\
+- 애매하면 뺀다.";
 
 fn schema_mois() -> Value {
     json!({
         "type": "object", "additionalProperties": false,
-        "required": ["items"],
-        "properties": {"items": {"type": "array", "items": {
+        "required": ["items", "panels"],
+        "properties": {"panels": {"type": "array", "items": {"type": "integer"}},
+            "items": {"type": "array", "items": {
             "type": "object", "additionalProperties": false,
             "required": ["id", "lines"],
             "properties": {
@@ -406,9 +413,15 @@ pub async fn polish_mois_file(app: &App, path: &std::path::Path) -> Result<Value
         .map(|b| ("대처상황", b))
         .chain(m.accidents.iter().map(|b| ("주요사고", b)))
         .collect();
-    if all.is_empty() {
+    if all.is_empty() && m.panels.is_empty() {
         return Ok(json!({"blocks": [], "accidents": [], "changed": 0, "usage": {}}));
     }
+    let panels: Vec<Value> = m
+        .panels
+        .iter()
+        .enumerate()
+        .map(|(n, x)| json!({"id": n, "block": x.block, "caption": x.caption, "lines": x.lines}))
+        .collect();
     let items: Vec<Value> = all
         .iter()
         .enumerate()
@@ -419,7 +432,7 @@ pub async fn polish_mois_file(app: &App, path: &std::path::Path) -> Result<Value
     let (text, usage) = crate::wiki_ai::call_with(
         app,
         system,
-        &json!({"items": items}).to_string(),
+        &json!({"items": items, "panels": panels}).to_string(),
         json!({"effort": "low", "format": {"type": "json_schema", "schema": schema_mois()}}),
         &model(),
         16000,
@@ -439,7 +452,15 @@ pub async fn polish_mois_file(app: &App, path: &std::path::Path) -> Result<Value
             ac.push(e)
         }
     }
-    let mut out = json!({"blocks": bs, "accidents": ac});
+    // 넣을 상자 — 제목들(창 · 만들기는 제목으로 고른다)
+    let picked: Vec<&str> = v["panels"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|i| i.as_u64().and_then(|i| m.panels.get(i as usize)))
+        .map(|x| x.caption.as_str())
+        .collect();
+    let mut out = json!({"blocks": bs, "accidents": ac, "panels": picked});
     // 얼마나 바뀌나(검사 거친 뒤) — 창에 보일 수
     let mut m2 = m.clone();
     out["changed"] = json!(mois::polish(&mut m2, &out));

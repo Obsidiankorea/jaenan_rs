@@ -360,7 +360,8 @@ pub fn daily_mois_json(f: &std::path::Path) -> std::result::Result<serde_json::V
             .collect()
     };
     Ok(
-        serde_json::json!({"name": file_name_shown(f), "blocks": b(m.blocks), "accidents": b(m.accidents)}),
+        serde_json::json!({"name": file_name_shown(f), "blocks": b(m.blocks), "accidents": b(m.accidents),
+            "panels": m.panels.iter().map(|x| serde_json::json!({"block": x.block, "caption": x.caption, "lines": x.lines, "auto": mois::panel_default(&x.caption)})).collect::<Vec<_>>()}),
     )
 }
 
@@ -439,6 +440,7 @@ pub fn daily_preview(
     if let Some(p) = p2 {
         d.para_lines_with("예방활동", &mois::lines(p), Some(&mois::dot()))
             .map_err(|e| e.to_string())?;
+        mois::put_panels(&mut d, p)?;
     } else {
         d.drop_paras("예방활동", 1, false)
             .map_err(|e| e.to_string())?;
@@ -939,6 +941,9 @@ pub fn situation(
             Some(p) => {
                 doc.para_lines_with("예방활동", &mois::lines(p), Some(&mois::dot()))?;
                 made.rich.push("예방활동".into());
+                if let Err(er) = mois::put_panels(&mut doc, p) {
+                    made.skipped.push(format!("행안부 상자: {er}"));
+                }
             }
             None => {
                 doc.drop_paras("예방활동", 1, false)?;

@@ -1796,6 +1796,138 @@ impl Doc {
             .collect()
     }
 
+    /// 본문 문단마다 (글, 그 문단에 든 표들의 글 줄) — 표 글 줄은 칸 차례 · 칸 안 문단 차례로(빈 줄 뺌).
+    /// 행안부 문서의 '< 제목 >' 뒤 상자(1칸 표)를 읽으려고(사용자 2026-12-15)
+    pub fn body_items(&self) -> Vec<(String, Vec<Vec<String>>)> {
+        let doc = self.core.document();
+        doc.sections
+            .iter()
+            .flat_map(|s| s.paragraphs.iter())
+            .map(|p| {
+                let tables = p
+                    .controls
+                    .iter()
+                    .filter_map(|c| match c {
+                        Control::Table(t) => Some(
+                            t.cells
+                                .iter()
+                                .flat_map(|cell| cell.paragraphs.iter())
+                                .map(|q| q.text.trim_end().to_string())
+                                .filter(|x| !x.trim().is_empty())
+                                .collect::<Vec<_>>(),
+                        ),
+                        _ => None,
+                    })
+                    .collect();
+                (p.text.clone(), tables)
+            })
+            .collect()
+    }
+
+    /// 본문에서 글이 `mark` 로 시작하는 문단 — (구역, 문단, 글)
+    fn marked_paras(&self, mark: char) -> Vec<(usize, usize, String)> {
+        let mut v = vec![];
+        for (s, sec) in self.core.document().sections.iter().enumerate() {
+            for (p, par) in sec.paragraphs.iter().enumerate() {
+                if par.text.starts_with(mark) {
+                    v.push((s, p, par.text.clone()));
+                }
+            }
+        }
+        v
+    }
+
+    /// `mark` 로 시작하는 본문 문단 — 표시 글자를 지우고 가운데 정렬(상자 제목 '< … >' 줄)
+    pub fn center_marks(&mut self, mark: char) -> Result<usize> {
+        let ps = self.marked_paras(mark);
+        for (s, p, _) in &ps {
+            self.core.delete_text_native(*s, *p, 0, 1).map_err(e)?;
+            self.core
+                .apply_para_format_native(
+                    *s,
+                    *p,
+                    &json!({"alignment": "center", "indent": 0}).to_string(),
+                )
+                .map_err(e)?;
+        }
+        Ok(ps.len())
+    }
+
+    /// 글이 `mark` + 번호 하나뿐인 본문 문단을 1칸 표(상자)로 — 칸 안은 `boxes[번호]` 줄들(줄마다 문단, 글꼴 · 크기).
+    /// 뒤 문단부터(앞 문단 번호가 밀리지 않게). 넣은 상자 수
+    pub fn boxes_at_marks(
+        &mut self,
+        mark: char,
+        boxes: &[Vec<String>],
+        font: &str,
+        pt: f64,
+    ) -> Result<usize> {
+        use rhwp::document_core::{TableColumnWidths, TableCreationOptions};
+        let mut ps = self.marked_paras(mark);
+        ps.reverse();
+        let mut n = 0;
+        let font_id = self.core.find_or_create_font_id_native(font);
+        for (s, p, text) in ps {
+            let Some(lines) = text[mark.len_utf8()..]
+                .trim()
+                .parse::<usize>()
+                .ok()
+                .and_then(|i| boxes.get(i))
+            else {
+                continue;
+            };
+            self.core
+                .delete_text_native(s, p, 0, text.chars().count())
+                .map_err(e)?;
+            self.core
+                .apply_para_format_native(
+                    s,
+                    p,
+                    &json!({"alignment": "center", "indent": 0, "marginLeft": 0}).to_string(),
+                )
+                .map_err(e)?;
+            let opts = TableCreationOptions {
+                column_widths: Some(TableColumnWidths::Percent(vec![100.0])),
+                column_alignments: Some(vec![rhwp::model::style::Alignment::Left]),
+                ..Default::default()
+            };
+            let r: Value = serde_json::from_str(
+                &self
+                    .core
+                    .create_table_with_options_native(s, p, 0, 1, 1, &opts)
+                    .map_err(e)?,
+            )
+            .map_err(e)?;
+            let (Some(tp), Some(ci)) = (r["paraIdx"].as_u64(), r["controlIdx"].as_u64()) else {
+                return Err("새 상자 표 좌표가 없다".into());
+            };
+            let (tp, ci) = (tp as usize, ci as usize);
+            let props =
+                json!({"fontId": font_id, "fontSize": (pt * 100.0).round() as i64}).to_string();
+            for (i, l) in lines.iter().enumerate() {
+                if i > 0 {
+                    let prev = [(ci, 0usize, i - 1)];
+                    let len = lines[i - 1].chars().count();
+                    self.core
+                        .split_paragraph_in_cell_by_path(s, tp, &prev, len, None)
+                        .map_err(e)?;
+                }
+                let path = [(ci, 0usize, i)];
+                self.core
+                    .insert_text_in_cell_by_path(s, tp, &path, 0, l)
+                    .map_err(e)?;
+                let len = l.chars().count();
+                if len > 0 {
+                    self.core
+                        .apply_char_format_in_cell_by_path(s, tp, &path, 0, len, &props)
+                        .map_err(e)?;
+                }
+            }
+            n += 1;
+        }
+        Ok(n)
+    }
+
     /// 기준 자료(골든) — 누름틀 값(문서 차례, 같은 이름은 차례로) · 본문 최상위 표 글자 · 그림 수/크기(mm, 0.1 단위).
     /// 파이썬 판이 만든 hwp 와 Rust 판이 만든 hwp 를 이 꼴로 뽑아 견준다(docs/Rust 리빌드 계획.md 0단계).
     /// 그림은 바이트가 아니라 개수 · 크기만 — 그림 파일 자체의 비교는 4단계(그림)에서 눈으로.
