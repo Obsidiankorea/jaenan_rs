@@ -102,7 +102,20 @@ pub const KEYS_DAILY: &[&str] = &[
     "wx_day", // 그 글의 보고일(YYYYMMDD)
     "wx_prompt", // ✨ 다듬기 프롬프트(⚙)
 ];
-pub const KEYS_KAKAO: &[&str] = &["do_precip", "precip_start", "precip_src", "wait_0500"];
+pub const KEYS_KAKAO: &[&str] = &[
+    "do_precip",
+    "precip_start",
+    "precip_src",
+    "wait_0500",
+    // 카톡보고 창 — 그날 다듬은 기상 글(kkw_*: 종합 now · 전망 d1 · 예상 강수 prc) · 다듬기 프롬프트(일일 · 기상상황보고와 함께 씀)
+    "kkw_mode",
+    "kkw_day",
+    "kkw_now",
+    "kkw_d1",
+    "kkw_prc",
+    "kkw_src",
+    "wx_prompt",
+];
 pub const KEYS_ALERT: &[&str] = &[
     "alert_image_wrn",
     "alert_only_active",

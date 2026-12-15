@@ -101,7 +101,15 @@ fn save(name: &str, py: &[u8], rs: &[u8]) {
 #[test]
 fn kakao() {
     let (rec, r) = run("kakao_202611261700", |ctx| {
-        kakao::make(ctx, &root(), &kakao::KakaoArgs::default())
+        kakao::make(
+            ctx,
+            &root(),
+            // 파이썬 판엔 글 다듬기가 없다 — 다듬기는 kakao::tidy_tests 가 본다
+            &kakao::KakaoArgs {
+                tidy: false,
+                ..Default::default()
+            },
+        )
     });
     let (txt, png) = r.unwrap();
     let want = file(&rec, ".txt");

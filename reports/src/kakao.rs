@@ -7,7 +7,7 @@
 
 use chrono::{Datelike, NaiveDateTime};
 use jaenan_core::{Ctx, REP_STN, SIGUN, alerts, kma, rain};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 const API: &str = "https://apihub-pub.kma.go.kr/api";
 const WD: [&str; 7] = ["월", "화", "수", "목", "금", "토", "일"];
@@ -102,6 +102,12 @@ pub struct KakaoArgs {
     pub avg: Option<HashMap<String, f64>>,
     /// 평균 옆에 기상청 AWS 를 괄호로 병기(precip_src both)
     pub both: bool,
+    /// 종합 · 전망 · 예상 강수 글 다듬기 — 일일 · 기상상황보고 · 상황판단회의와 같은 규칙(부산 · 울산 빼기 · 경남 줄여 쓰기 · 강수량은 경남만). 기본 켬
+    pub tidy: bool,
+    /// 규칙 다음 AI 다듬기(PC — 보고서 서버 /api/daily-ai wx). None 이면 규칙만
+    pub polish: Option<crate::nature::WxPolish>,
+    /// 카톡보고 창에서 다듬은(손으로 고친) 글 — (그때 원문 {now · d1 · prc}, 글). 원문이 지금과 같을 때만 쓴다(새 발표면 다시 다듬기)
+    pub fixed: Option<(BTreeMap<String, String>, BTreeMap<String, String>)>,
 }
 impl Default for KakaoArgs {
     fn default() -> Self {
@@ -111,6 +117,9 @@ impl Default for KakaoArgs {
             show_places: true,
             avg: None,
             both: false,
+            tidy: true,
+            polish: None,
+            fixed: None,
         }
     }
 }
@@ -642,9 +651,26 @@ pub fn city_forecast(ctx: &mut Ctx) -> [HashMap<&'static str, f64>; 3] {
 /// 카톡 글(BOM · CRLF 없이 — [`file_text`] 가 붙인다) · 그림
 pub fn make(
     ctx: &mut Ctx,
-    _root: &std::path::Path,
+    root: &std::path::Path,
     a: &KakaoArgs,
 ) -> Result<(String, Vec<u8>), String> {
+    make_ex(ctx, root, a).map(|m| (m.text, m.png))
+}
+
+/// 만든 것 — 글 · 그림 · 기상 글 원문과 규칙 글(카톡보고 창이 원문 · 다듬은 글 · 비교로 보인다)
+pub struct Made {
+    pub text: String,
+    pub png: Vec<u8>,
+    /// 통보문 원문 {now: 종합, d1: 전망, prc: 예상 강수} — 빈 것은 없음
+    pub raw: BTreeMap<String, String>,
+    /// 규칙으로 다듬은 글(같은 키)
+    pub rule: BTreeMap<String, String>,
+    /// 기상 글을 무엇으로 — raw(원문) · rule(규칙) · ai(규칙 다음 AI) · fixed(창에서 다듬은 글)
+    pub used: &'static str,
+}
+
+/// [`make`] 에 기상 글 원문 · 규칙 글을 함께
+pub fn make_ex(ctx: &mut Ctx, _root: &std::path::Path, a: &KakaoArgs) -> Result<Made, String> {
     let tm: String = ctx.tm.chars().take(12).collect();
     let t = NaiveDateTime::parse_from_str(&format!("{:0<12}", tm), "%Y%m%d%H%M")
         .map_err(|e| e.to_string())?;
@@ -664,7 +690,40 @@ pub fn make(
         alert_text(&al, a.show_places),
         String::new(),
     ];
-    let (sum, fc, pr, tmfc) = sit.unwrap_or_default();
+    let (sum0, fc0, pr0, tmfc) = sit.unwrap_or_default();
+    let raw: BTreeMap<String, String> = [("now", &sum0), ("d1", &fc0), ("prc", &pr0)]
+        .into_iter()
+        .filter(|(_, v)| !v.trim().is_empty())
+        .map(|(k, v)| (k.to_string(), v.clone()))
+        .collect();
+    let (mut sum, mut fc, mut pr) = (sum0.clone(), fc0.clone(), pr0.clone());
+    let mut rule = BTreeMap::new();
+    let mut used = "raw";
+    if a.tidy && !raw.is_empty() {
+        let (mut s, mut f, mut p) = (sum0.clone(), fc0.clone(), pr0.clone());
+        wx_tidy(&mut s, &mut f, &mut p, None);
+        for (k, v) in [("now", &s), ("d1", &f), ("prc", &p)] {
+            if raw.contains_key(k) {
+                rule.insert(k.to_string(), v.clone());
+            }
+        }
+        if let Some((_, t)) = a.fixed.as_ref().filter(|(src, _)| *src == raw) {
+            let pick = |k: &str, d: &String| {
+                t.get(k)
+                    .filter(|x| raw.contains_key(k) && !x.trim().is_empty())
+                    .cloned()
+                    .unwrap_or_else(|| d.clone())
+            };
+            (sum, fc, pr) = (pick("now", &s), pick("d1", &f), pick("prc", &p));
+            used = "fixed";
+        } else if a.polish.is_some() {
+            wx_tidy(&mut sum, &mut fc, &mut pr, a.polish);
+            used = "ai";
+        } else {
+            (sum, fc, pr) = (s, f, p);
+            used = "rule";
+        }
+    }
     let shown = alert_time(&tmfc);
     lines.push(if shown.is_empty() {
         "▶ 기상 현황 및 전망".into()
@@ -728,7 +787,35 @@ pub fn make(
         alerts: &al,
         t,
     })?;
-    Ok((report, png))
+    Ok(Made {
+        text: report,
+        png,
+        raw,
+        rule,
+        used,
+    })
+}
+
+/// 통보문 글 다듬기 — 상황판단회의 [`crate::nature::wx_polish`] 와 같은 길(종합 → now · 전망 → d1 · 예상 강수 → prc).
+/// 빈 글은 그대로 둔다(종합이 비면 기온으로 채우는 줄 · '데이터 없음')
+pub fn wx_tidy(
+    sum: &mut String,
+    fc: &mut String,
+    pr: &mut String,
+    ai: Option<crate::nature::WxPolish>,
+) {
+    let mut g = std::collections::BTreeMap::new();
+    for (k, v) in [("종합", &*sum), ("기상전망1", &*fc), ("예상강수량", &*pr)] {
+        if !v.trim().is_empty() {
+            g.insert(k.to_string(), v.clone());
+        }
+    }
+    crate::nature::wx_polish(&mut g, ai);
+    for (k, v) in [("종합", sum), ("기상전망1", fc), ("예상강수량", pr)] {
+        if let Some(t) = g.get(k) {
+            *v = t.trim_end().to_string();
+        }
+    }
 }
 
 /// 파일에 쓸 바이트 — BOM + CRLF, 끝에 줄바꿈 하나(파일로두기)
@@ -1469,4 +1556,39 @@ fn figure(f: &Fig) -> Result<Vec<u8>, String> {
         }
     }
     cv.png()
+}
+
+#[cfg(test)]
+mod tidy_tests {
+    use super::*;
+
+    fn fake(t: &BTreeMap<String, String>) -> Option<BTreeMap<String, String>> {
+        let mut o = t.clone();
+        o.insert("now".into(), "AI 종합".into());
+        Some(o)
+    }
+
+    #[test]
+    fn 카톡_기상_글은_규칙_다음_ai() {
+        let mut sum =
+            "내일까지 낮과 밤의 기온차 큼. 모레 울산서부, 경남내륙 비 또는 눈. 모레 강한 바람"
+                .to_string();
+        let mut fc = "○ (모레, 28일) 경남서부내륙 오후 가끔 비, 울산서부, 경남내륙(제외 경남서부내륙) 오후 한때 비".to_string();
+        let mut pr = "* 예상 강수량(28일)\n- 경남서부내륙: 5mm 미만\n- 울산: 1mm 안팎".to_string();
+        wx_tidy(&mut sum, &mut fc, &mut pr, None);
+        assert!(
+            !sum.contains("울산") && sum.contains("모레 내륙 비 또는 눈"),
+            "{sum}"
+        );
+        assert!(!fc.contains("울산") && fc.contains("서부내륙"), "{fc}");
+        assert!(
+            !pr.contains("울산") && pr.contains("서부내륙: 5mm 미만"),
+            "{pr}"
+        );
+        let mut sum2 = "경상남도 맑음".to_string();
+        let (mut e1, mut e2) = (String::new(), String::new());
+        wx_tidy(&mut sum2, &mut e1, &mut e2, Some(fake));
+        assert_eq!(sum2, "AI 종합");
+        assert!(e1.is_empty() && e2.is_empty(), "빈 글은 그대로");
+    }
 }

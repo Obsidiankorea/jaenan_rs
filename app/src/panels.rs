@@ -194,10 +194,19 @@ pub async fn call(app: &tauri::AppHandle, ns: &str, f: &str, a: &[Value]) -> Res
             crate::server::post_json("/api/daily-ai", &body, 180).await
         }
         // ✨ 기상상황 다듬기 — 원문 · 프롬프트를 서버 AI 로(열쇠는 서버에만)
-        ("opt_daily" | "opt_weather", "기상다듬기") => {
+        ("opt_daily" | "opt_weather" | "opt_kakao", "기상다듬기") => {
             let a = arg(0);
             let body = json!({"kind": "wx", "texts": a["texts"], "prompt": a["prompt"]});
             crate::server::post_json("/api/daily-ai", &body, 180).await
+        }
+        // 카톡보고 창 실시간 미리보기 — 받은 자료를 기억해 두고 옵션 · 글만 바뀌면 다시 그린다. 인자 0 옵션 · 1 기준 일시 · 2 새로 받기
+        ("opt_kakao", "실시간") => {
+            let (over, tm, fresh) = (arg(0), s(&arg(1)), arg(2).as_bool().unwrap_or(false));
+            tauri::async_runtime::spawn_blocking(move || {
+                crate::local::kakao_live(&tm, &over, fresh)
+            })
+            .await
+            .map_err(|e| e.to_string())?
         }
         ("opt_daily", "행안부") => jaenan_reports::daily_mois_json(&PathBuf::from(s(&arg(0)))),
         ("set_source", "저장") => source_save(&arg(0)),

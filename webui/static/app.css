@@ -914,3 +914,9 @@ html.web .wc, html.web #folder, html.web #logdir, html.web #wiki-nav, html.web #
 .dv3 .dwload i{font-style:normal;font-size:26px;animation:daipulse 1.2s ease-in-out infinite}
 .dv3 .dwload b{font:700 15px var(--sans);background:linear-gradient(90deg,#4b3fd1 0%,#3aa0ff 40%,#4b3fd1 80%);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:daitext 1.8s linear infinite}
 .dv3 .dwload small{color:var(--ink3);font-size:12px}
+/* 카톡보고 창 — 오른쪽 미리보기는 글(카톡 말풍선 꼴) · 그림 */
+.dkk .kkp{display:grid;gap:14px;align-content:start}
+.dkk .kkb,.dkk .kki{position:relative;background:var(--card,#fff);border-radius:10px;box-shadow:0 1px 4px rgba(0,0,0,.12);padding:28px 14px 14px}
+.dkk .kkb pre{margin:0;white-space:pre-wrap;word-break:keep-all;font:13px/1.6 var(--font,inherit);color:var(--fg,inherit)}
+.dkk .kki img{display:block;width:100%;height:auto;border-radius:6px}
+.dkk .kkb .dpgb,.dkk .kki .dpgb{position:absolute;left:10px;top:6px}

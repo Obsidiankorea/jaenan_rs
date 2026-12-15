@@ -372,8 +372,8 @@ pub fn situation(kind: Kind, tm: &str) -> Result<(PathBuf, Vec<String>), String>
         &mut crate::daily::Live,
         None,
     );
-    if kind == Kind::Weather {
-        wx_ai(&g, &mut p, &tm12, &mut log);
+    if matches!(kind, Kind::Weather | Kind::Daily) {
+        wx_ai(&g, kind, &mut p, &tm12, &mut log);
     }
     let out_dir = home::out_dir();
     std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
@@ -634,15 +634,19 @@ pub fn fill(
 /// 답은 이번 만들기에만(wxw_* — 저장하지 않는다). 못 하면 규칙만(jaenan_reports::wx_text). 설정 wxw_ai=false · wxw_mode=raw · 샘플이면 안 부른다
 fn wx_ai(
     g: &Gathered,
+    kind: Kind,
     p: &mut serde_json::Map<String, serde_json::Value>,
     tm12: &str,
     log: &mut Vec<String>,
 ) {
     use serde_json::{Value, json};
+    // 키 — 기상상황보고 wxw_*, 일일상황보고 wx_*(고르기 창에서 다듬은 글. ▶ 바로 만들기면 창이 없어 여기서, 사용자 2026-12-15)
+    let pre = if kind == Kind::Daily { "wx_" } else { "wxw_" };
+    let days = if kind == Kind::Daily { 2 } else { 3 };
     if crate::sample::active()
         || cfg!(test)
-        || p.get("wxw_ai").and_then(Value::as_bool) == Some(false)
-        || p.get("wxw_mode").and_then(Value::as_str) == Some("raw")
+        || p.get(&format!("{pre}ai")).and_then(Value::as_bool) == Some(false)
+        || p.get(&format!("{pre}mode")).and_then(Value::as_str) == Some("raw")
     {
         return;
     }
@@ -651,7 +655,7 @@ fn wx_ai(
     if let Some(x) = g.full.v.get("종합").filter(ok) {
         texts.insert("now".into(), json!(x));
     }
-    for i in 0..3 {
+    for i in 0..days {
         if let Some(x) = g.full.notice.days.get(i).filter(ok) {
             texts.insert(format!("d{}", i + 1), json!(x));
         }
@@ -664,11 +668,34 @@ fn wx_ai(
     }
     // 기상상황보고 창에서 그날 · 같은 원문으로 다듬어 둔(또는 손으로 고친) 글이 있으면 그것 — 다시 부르지 않는다.
     // 원문이 바뀌었으면(새 발표) 다시 다듬는다(사용자 2026-12-15)
-    if p.get("wxw_day").and_then(Value::as_str) == tm12.get(..8)
-        && p.get("wxw_src").and_then(Value::as_object) == Some(&texts)
-    {
+    // 칸마다 본다 — 창에서 같은 원문으로 다듬은(손으로 고친) 칸은 그대로 두고, 나머지 칸만 AI 로(고친 글을 덮지 않게)
+    let today = p.get(&format!("{pre}day")).and_then(Value::as_str) == tm12.get(..8);
+    let mut src = p
+        .get(&format!("{pre}src"))
+        .and_then(Value::as_object)
+        .filter(|_| today)
+        .cloned()
+        .unwrap_or_default();
+    let done = |k: &str, raw: &Value| {
+        src.get(k).and_then(Value::as_str) == raw.as_str()
+            && p.get(&format!("{pre}{k}"))
+                .and_then(Value::as_str)
+                .is_some_and(|s| !s.trim().is_empty())
+    };
+    let had = texts.len();
+    texts.retain(|k, v| !done(k, v));
+    if texts.is_empty() {
         log.push("[기상] 창에서 다듬은 기상 글을 씁니다".into());
         return;
+    }
+    if !today {
+        src.clear(); // 다른 날 원문 기록은 버린다
+    } else if texts.len() < had {
+        log.push(format!(
+            "[기상] 창에서 다듬은 {}칸은 그대로, 나머지 {}칸만 AI 로",
+            had - texts.len(),
+            texts.len()
+        ));
     }
     let prompt = p
         .get("wx_prompt")
@@ -680,11 +707,12 @@ fn wx_ai(
         Ok(r) if r["texts"].is_object() => {
             for (k, v) in r["texts"].as_object().into_iter().flatten() {
                 if let Some(s) = v.as_str().filter(|s| !s.trim().is_empty()) {
-                    p.insert(format!("wxw_{k}"), json!(s));
+                    p.insert(format!("{pre}{k}"), json!(s));
                 }
             }
-            p.insert("wxw_day".into(), json!(tm12.get(..8).unwrap_or("")));
-            p.insert("wxw_src".into(), Value::Object(texts.clone())); // 이 원문을 다듬은 것(wx_text 가 견준다)
+            p.insert(format!("{pre}day"), json!(tm12.get(..8).unwrap_or("")));
+            src.extend(texts.clone());
+            p.insert(format!("{pre}src"), Value::Object(src)); // 이 원문을 다듬은 것(wx_text 가 견준다)
             log.push(
                 "[기상] AI 로 기상 글을 다듬었습니다(부산 · 울산 빼기 · 경남 강수량만)".into(),
             );
@@ -734,6 +762,130 @@ fn meeting_wx_ai(
             None
         }
     }
+}
+
+/// 카톡보고 옵션 → KakaoArgs — 만들기 · 카톡보고 창 미리보기가 함께 쓴다. `p` 는 설정(창이면 창 값을 얹은 것), `args` 는 이번 값.
+/// 기상 글: kkw_mode raw 면 원문, 그날 창에서 다듬은 글(kkw_*)이 같은 원문이면 그것, 아니면 규칙 다음 AI(`ai` · kkw_ai 꺼짐 · 샘플 · 시험이면 규칙만)
+pub fn kakao_args(
+    p: &serde_json::Map<String, serde_json::Value>,
+    args: &serde_json::Value,
+    tm12: &str,
+    log: &mut Vec<String>,
+    ai: bool,
+) -> jaenan_reports::kakao::KakaoArgs {
+    use serde_json::Value;
+    let pb = |k: &str, d: bool| p.get(k).and_then(Value::as_bool).unwrap_or(d);
+    let raw_mode = p.get("kkw_mode").and_then(Value::as_str) == Some("raw");
+    let mut a = jaenan_reports::kakao::KakaoArgs {
+        do_precip: args
+            .get("do_precip")
+            .and_then(Value::as_bool)
+            .unwrap_or_else(|| pb("do_precip", true)),
+        precip_start: args
+            .get("precip_start")
+            .and_then(Value::as_str)
+            .filter(|v| !v.trim().is_empty())
+            .map(String::from),
+        show_places: pb("alert_show_places", true),
+        tidy: !raw_mode,
+        // 종합 · 전망 · 예상 강수 — 규칙 다음 AI(보고서 서버, 상황판단회의와 같은 길)
+        polish: (ai && !raw_mode && pb("kkw_ai", true) && !crate::sample::active() && !cfg!(test))
+            .then_some(meeting_wx_ai as jaenan_reports::nature::WxPolish),
+        ..Default::default()
+    };
+    // 그날 창에서 다듬은 글 — 원문이 같을 때만 쓴다(kakao::make_ex 가 견준다)
+    if p.get("kkw_day").and_then(Value::as_str) == tm12.get(..8)
+        && let Some(src) = p.get("kkw_src").and_then(Value::as_object)
+    {
+        let strs = |it: &mut dyn Iterator<Item = (String, String)>| -> std::collections::BTreeMap<String, String> {
+            it.filter(|(_, v)| !v.trim().is_empty()).collect()
+        };
+        let src = strs(
+            &mut src
+                .iter()
+                .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string()))),
+        );
+        let t = strs(&mut ["now", "d1", "prc"].into_iter().filter_map(|k| {
+            p.get(&format!("kkw_{k}"))
+                .and_then(Value::as_str)
+                .map(|s| (k.to_string(), s.to_string()))
+        }));
+        if !src.is_empty() && !t.is_empty() {
+            a.fixed = Some((src, t));
+        }
+    }
+    // 스방 평균강수량(precip_src avg · both) — 이 PC 가 스방에 닿을 때만. 못 받으면 기상청 AWS 로 대신하고 알린다
+    let src = p.get("precip_src").and_then(Value::as_str).unwrap_or("aws");
+    if a.do_precip && matches!(src, "avg" | "both") {
+        let per = jaenan_core::rain::period(tm12, a.precip_start.as_deref());
+        if crate::sample::active() {
+            log.push("[샘플] 스방 자료가 없어 기상청 AWS 로 넣습니다".into());
+        } else if !crate::bangjae::reachable() {
+            log.push("📢 이 PC 는 스방에 닿지 않아 강수량을 기상청 AWS 로 넣었습니다".into());
+        } else if let Some((st, en)) = per {
+            use crate::daily::Source;
+            match crate::daily::Live.avg(st, en) {
+                Ok(m) if !m.is_empty() => {
+                    log.push(format!("[강수량] 스방 평균강수량 — 시군 {}곳", m.len()));
+                    a.avg = Some(m);
+                    a.both = src == "both";
+                }
+                r => log.push(format!(
+                    "📢 스방 평균강수량을 받지 못해 기상청 AWS 로 넣었습니다{}",
+                    r.err().map(|e| format!("({e})")).unwrap_or_default()
+                )),
+            }
+        }
+    }
+    a
+}
+
+/// 카톡보고 창 미리보기에 쓰는 받기 — 기준 일시가 같으면 받은 것을 다시 쓴다([새로 받기]면 비운다)
+static KAKAO_LIVE: std::sync::Mutex<Option<(String, crate::kma::JobFetch)>> =
+    std::sync::Mutex::new(None);
+
+/// 카톡보고 창 실시간 미리보기 — 글 · 그림(base64) · 기상 글 원문과 규칙 글. AI 는 부르지 않는다(창이 ✨ 다듬기로 따로)
+pub fn kakao_live(
+    tm: &str,
+    over: &serde_json::Value,
+    fresh: bool,
+) -> Result<serde_json::Value, String> {
+    use base64::Engine;
+    use serde_json::json;
+    let tm12: String = tm.chars().take(12).collect();
+    let mut g = KAKAO_LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    if fresh || g.as_ref().map(|x| x.0.as_str()) != Some(tm12.as_str()) {
+        *g = Some((tm12.clone(), crate::kma::JobFetch::default()));
+    }
+    let f = &mut g.as_mut().expect("바로 위에서 채움").1;
+    let mut p = home::prefs();
+    if let Some(o) = over.as_object() {
+        p.extend(o.iter().map(|(k, v)| (k.clone(), v.clone())));
+    }
+    let mut log = vec![];
+    let a = kakao_args(&p, over, &tm12, &mut log, false);
+    let mut ctx = Ctx {
+        tm: tm12.clone(),
+        now: crate::sample::now(),
+        kind: Kind::Weather,
+        fetch: f,
+    };
+    let m = jaenan_reports::kakao::make_ex(&mut ctx, &home::root(), &a)?;
+    let mut wx = serde_json::Map::new();
+    for (k, v) in &m.raw {
+        wx.insert(k.clone(), json!(v));
+    }
+    for (k, v) in &m.rule {
+        wx.insert(format!("{k}_rule"), json!(v));
+    }
+    Ok(json!({
+        "text": m.text,
+        "png": base64::engine::general_purpose::STANDARD.encode(&m.png),
+        "wxtext": wx,
+        "used": m.used,
+        "log": log,
+        "when": chrono::Local::now().format("%H:%M").to_string(),
+    }))
 }
 
 /// 오늘 · 내일 통보문이 같은 글인가 — [`jaenan_reports::same_days`]
@@ -1427,49 +1579,12 @@ pub fn pics(
         match job {
             "kakao" => {
                 use jaenan_reports::kakao;
-                let a = kakao::KakaoArgs {
-                    do_precip: args
-                        .get("do_precip")
-                        .and_then(|v| v.as_bool())
-                        .unwrap_or_else(|| pb("do_precip", true)),
-                    precip_start: args
-                        .get("precip_start")
-                        .and_then(|v| v.as_str())
-                        .filter(|v| !v.trim().is_empty())
-                        .map(String::from),
-                    show_places: pb("alert_show_places", true),
-                    ..Default::default()
-                };
-                // 스방 평균강수량(precip_src avg · both) — 이 PC 가 스방에 닿을 때만. 못 받으면 기상청 AWS 로 대신하고 알린다
-                let mut a = a;
-                let src = p
-                    .get("precip_src")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("aws");
-                if a.do_precip && matches!(src, "avg" | "both") {
-                    let per = jaenan_core::rain::period(&tm12, a.precip_start.as_deref());
-                    if crate::sample::active() {
-                        log.push("[샘플] 스방 자료가 없어 기상청 AWS 로 넣습니다".into());
-                    } else if !crate::bangjae::reachable() {
-                        log.push(
-                            "📢 이 PC 는 스방에 닿지 않아 강수량을 기상청 AWS 로 넣었습니다".into(),
-                        );
-                    } else if let Some((st, en)) = per {
-                        use crate::daily::Source;
-                        match crate::daily::Live.avg(st, en) {
-                            Ok(m) if !m.is_empty() => {
-                                log.push(format!("[강수량] 스방 평균강수량 — 시군 {}곳", m.len()));
-                                a.avg = Some(m);
-                                a.both = src == "both";
-                            }
-                            r => log.push(format!(
-                                "📢 스방 평균강수량을 받지 못해 기상청 AWS 로 넣었습니다{}",
-                                r.err().map(|e| format!("({e})")).unwrap_or_default()
-                            )),
-                        }
-                    }
+                let a = kakao_args(&p, args, &tm12, &mut log, true);
+                let m = kakao::make_ex(&mut ctx, &root, &a)?;
+                if m.used == "fixed" {
+                    log.push("[기상] 창에서 다듬은 기상 글을 씁니다".into());
                 }
-                let (txt, png) = kakao::make(&mut ctx, &root, &a)?;
+                let (txt, png) = (m.text, m.png);
                 let stem = format!("카톡보고_{}_{}시", &tm12[..8], &tm12[8..10]);
                 files.push(save(&format!("{stem}.txt"), &kakao::file_text(&txt))?);
                 files.push(save(&format!("{stem}.png"), &png)?);
