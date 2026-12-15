@@ -920,3 +920,13 @@ html.web .wc, html.web #folder, html.web #logdir, html.web #wiki-nav, html.web #
 .dkk .kkb pre{margin:0;white-space:pre-wrap;word-break:keep-all;font:13px/1.6 var(--font,inherit);color:var(--fg,inherit)}
 .dkk .kki img{display:block;width:100%;height:auto;border-radius:6px}
 .dkk .kkb .dpgb,.dkk .kki .dpgb{position:absolute;left:10px;top:6px}
+
+/* 한 손 닫기(사용자 2026-12-16) — 대시보드 · 감시모드 · 설정에도 위 '‹ 보고서', 팝업은 왼쪽 위 빨간 닫기 */
+body.side-on .wback,body.set-on .wback{display:inline-flex;margin-left:4px}
+.crop-box.mx{position:relative}
+.macx{position:absolute;top:12px;left:12px;z-index:9;width:16px;height:16px;padding:0;border-radius:50%;border:1px solid #e0443e;background:#ff5f57;cursor:pointer;display:grid;place-items:center;box-shadow:0 1px 2px rgba(0,0,0,.15)}
+.macx::before{content:"×";font:700 12px/1 system-ui,sans-serif;color:#7a0d07;opacity:0;transition:opacity .12s}
+.macx:hover::before,.macx:focus-visible::before{opacity:1}
+.macx:hover{background:#ff4a40}
+.crop-box.mx>.crop-h,.crop-box.mx .nb-h{padding-left:26px}
+.crop-box.mx.dv3 .dtb{padding-left:24px}

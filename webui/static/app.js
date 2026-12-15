@@ -2174,7 +2174,35 @@ document.addEventListener("click", e => {
   const n = e.target.closest(".nav[data-v],#wiki-nav,#set-open,#wback"); if (!n) return;
   leaveSide();
   if (n.matches(".nav[data-v]")) n.classList.add("on");
+  else if (n.id === "wback") navBack();
 }, true);
+/* '‹ 보고서' — 대시보드 · 감시모드 · 설정 · 위키 어디서든 위 왼쪽에서 보고서로(사용자 2026-12-16 '메뉴랑 닫기가 너무 멀다') */
+function navBack() {
+  if (!document.querySelector(".nav[data-v].on")) (document.querySelector(`.nav[data-v="${CSS.escape(S.view)}"]`) || document.querySelector('.nav[data-v="all"]'))?.classList.add("on");
+}
+$("wback").addEventListener("click", () => {
+  if (document.body.classList.contains("set-on") && typeof closeSettings === "function") { closeSettings(); navBack(); }
+});
+/* 팝업 왼쪽 위 빨간 닫기(맥처럼) — 새로 뜨는 팝업마다 저절로 붙인다. 그 팝업의 닫기(✕ · 닫기 · 취소)를 대신 누른다 */
+(() => {
+  const CLOSE = '[data-q="x"],[data-nb="x"],[data-rq="x"],.dx';
+  const closeOf = box => box.querySelector(CLOSE)
+    || [...box.querySelectorAll("button")].find(x => /^(닫기|취소|✕|×)$/.test(x.textContent.trim()));
+  const put = box => {
+    if (!box || box.querySelector(":scope > .macx") || !closeOf(box)) return;
+    const b = document.createElement("button");
+    b.className = "macx"; b.type = "button"; b.title = "닫기 (Esc)"; b.setAttribute("aria-label", "닫기");
+    b.onclick = e => { e.stopPropagation(); closeOf(box)?.click(); };
+    box.classList.add("mx"); box.prepend(b);
+  };
+  const scan = n => {
+    if (n.nodeType !== 1) return;
+    if (n.matches(".crop-box[role=dialog]")) put(n);
+    n.querySelectorAll?.(".crop-box[role=dialog]").forEach(put);
+  };
+  new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(scan))).observe(document.body, { childList: true, subtree: true });
+  scan(document.body);
+})();
 $("sv-save").onclick = async () => {
   try { await S.sideSave?.(); toast("<b>✓</b> 저장했습니다"); } catch (e) { toast(`<b style="color:var(--bad)">저장 못 함</b> ${esc(e.message)}`, 6000); }
 };
