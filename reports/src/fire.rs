@@ -81,7 +81,7 @@ impl Fire {
 /// 소방 hwpx 를 열어 나눈다
 pub fn read(path: &std::path::Path) -> Result<Fire, String> {
     let doc = jaenan_hwp::Doc::open_path(path)?;
-    let f = parse(&doc.all_lines());
+    let f = parse(&doc.all_lines_ruby());
     if f.start.is_none() && f.items.is_empty() && f.total() == 0 {
         return Err("소방활동 일일상황보고 꼴이 아닙니다(기간 · 갈래를 못 찾음)".into());
     }
@@ -120,6 +120,8 @@ static HEAD: LazyLock<Regex> = LazyLock::new(|| {
     )
     .unwrap()
 });
+/// 덧말 표시 — `⟦기준⟧⟨덧말⟩`([`jaenan_hwp::Doc::all_lines_ruby`])
+static RUBY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"⟦([^⟧]*)⟧⟨([^⟩]*)⟩").unwrap());
 static CW: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"창원\s*([\d,]+)").unwrap());
 static ITEM: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^\(([^)]*)\)\s*(?:(\d{1,2}:\d{2})\s*(?:[~∼]\s*(\d{1,2}:\d{2}))?\s*,\s*)?([^『]*)『([^』]*)』\s*(.*)$").unwrap()
@@ -220,7 +222,9 @@ pub fn parse(lines: &[String]) -> Fire {
     let mut skipping = false;
     for raw in lines {
         let l = raw.replace('\u{2007}', " ");
-        let s = l.trim();
+        let sr = l.trim(); // 덧말 표시 그대로 — 『』(what) 읽기에만
+        let s0 = RUBY.replace_all(sr, "$1($2)");
+        let s = s0.as_ref();
         if s.is_empty() {
             continue;
         }
@@ -288,23 +292,24 @@ pub fn parse(lines: &[String]) -> Fire {
             }
             continue;
         }
-        let Some(c) = ITEM.captures(s) else { continue };
+        let Some(c) = ITEM.captures(sr) else { continue };
         let label: String = c[1].chars().filter(|c| !c.is_whitespace()).collect();
         skipping = skip(&label, &c[5]);
         if skipping {
             f.skipped += 1;
             continue;
         }
-        let rest = c[6].trim().to_string();
+        let rest = plain(c[6].trim());
+        let shown = s.to_string(); // 고르기 열쇠 · 미리보기 — 덧말은 괄호로
         let mut it = Item {
-            id: s.to_string(),
+            id: shown.clone(),
             sec: KINDS[k].to_string(),
             label,
             time: c.get(2).map(|x| x.as_str().to_string()).unwrap_or_default(),
             out: c.get(3).map(|x| x.as_str().to_string()),
-            place: tidy(&c[4]),
-            what: c[5].trim().to_string(),
-            raw: vec![s.to_string()],
+            place: tidy(&plain(&c[4])),
+            what: what_ruby(c[5].trim()),
+            raw: vec![shown],
             ..Default::default()
         };
         let (p, w) = split_people(&rest);
@@ -337,6 +342,42 @@ pub fn parse(lines: &[String]) -> Fire {
         f.warn.push("소방 문서에서 보고 기간(【… 06:00 ~ … 06:00】)을 찾지 못했습니다 — 날짜 칸을 확인하세요".into());
     }
     f
+}
+
+/// 덧말 표시(`⟦기준⟧⟨덧말⟩`, [`jaenan_hwp::Doc::all_lines_ruby`])를 뗀 글 — 기준 글만
+fn plain(s: &str) -> String {
+    RUBY.replace_all(s, "$1").into_owned()
+}
+
+/// 『』 안 덧말 — 도로 · 방향 · 터널 같은 곳이면 앞에('통영대전고속도로 통영방향 1톤 트럭 대 5톤 트럭 추돌'),
+/// 그 밖은 괄호로 뒤에. 원문 글자는 그대로(사용자 2026-12-16 '무슨 고속도로에서 났는지 다 적어')
+fn what_ruby(s: &str) -> String {
+    let mut out = s.to_string();
+    while let Some(c) = RUBY.captures(&out.clone()) {
+        let (all, main, sub) = (c.get(0).unwrap(), &c[1], c[2].trim());
+        let place = [
+            "고속도로",
+            "국도",
+            "도로",
+            "방향",
+            "터널",
+            "IC",
+            "JC",
+            "교차로",
+            "나들목",
+        ]
+        .iter()
+        .any(|w| sub.contains(w));
+        let mut t = out.clone();
+        if place {
+            t.replace_range(all.range(), main);
+            t = format!("{sub} {t}");
+        } else {
+            t.replace_range(all.range(), &format!("{main}({sub})"));
+        }
+        out = t;
+    }
+    out.trim().to_string()
 }
 
 /// '전기적 요인(단락), 농막 1동 …' → ('전기적 요인(단락)', '농막 1동 …') — 괄호 밖 첫 쉼표에서
@@ -845,6 +886,37 @@ pub fn find(dirs: &[std::path::PathBuf], day: NaiveDate) -> Option<std::path::Pa
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn 덧말은_내용에_곳은_앞에_그밖은_괄호로() {
+        let lines: Vec<String> = [
+            "【2026. 12. 15.(화) 06:00 ~ 12. 16.(수) 06:00】",
+            " 구 조 : 1건",
+            "  (교통사고) 17:54, 함양군 유림면『⟦1톤 트럭 대 5톤 트럭 추돌⟧⟨통영대전고속도로 통영방향⟩』⟦경상 1명⟧⟨병원이송⟩(남/40대)",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let f = parse(&lines);
+        let it = &f.items[0];
+        assert_eq!(
+            it.what,
+            "통영대전고속도로 통영방향 1톤 트럭 대 5톤 트럭 추돌"
+        );
+        assert!(it.people.contains("경상 1명"), "{it:?}");
+        assert!(
+            !it.id.contains('⟦')
+                && it
+                    .id
+                    .contains("1톤 트럭 대 5톤 트럭 추돌(통영대전고속도로 통영방향)"),
+            "{}",
+            it.id
+        );
+        assert_eq!(
+            it.row().body,
+            " 통영대전고속도로 통영방향 1톤 트럭 대 5톤 트럭 추돌"
+        );
+    }
+
     use super::*;
 
     fn sample() -> Vec<String> {

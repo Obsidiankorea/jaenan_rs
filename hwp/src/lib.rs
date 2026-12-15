@@ -1851,15 +1851,26 @@ impl Doc {
     }
 
     pub fn all_lines(&self) -> Vec<String> {
-        fn walk(ps: &[rhwp::model::paragraph::Paragraph], out: &mut Vec<String>) {
+        self.lines_with(false)
+    }
+
+    /// [`Doc::all_lines`] 인데 덧말(루비)을 `⟦기준글⟧⟨덧말⟩` 로 붙인다 — 소방 일일상황 『』 위 '통영대전고속도로 통영방향' 같은 것(사용자 2026-12-16)
+    pub fn all_lines_ruby(&self) -> Vec<String> {
+        self.lines_with(true)
+    }
+
+    fn lines_with(&self, ruby: bool) -> Vec<String> {
+        fn walk(ps: &[rhwp::model::paragraph::Paragraph], out: &mut Vec<String>, ruby: bool) {
             for p in ps {
-                out.push(p.text.clone());
+                out.push(para_text(p, ruby));
                 for c in &p.controls {
                     match c {
-                        Control::Table(t) => t.cells.iter().for_each(|c| walk(&c.paragraphs, out)),
+                        Control::Table(t) => {
+                            t.cells.iter().for_each(|c| walk(&c.paragraphs, out, ruby))
+                        }
                         Control::Shape(s) => {
                             if let Some(tb) = s.drawing().and_then(|d| d.text_box.as_ref()) {
-                                walk(&tb.paragraphs, out)
+                                walk(&tb.paragraphs, out, ruby)
                             }
                         }
                         _ => {}
@@ -1869,7 +1880,7 @@ impl Doc {
         }
         let mut out = vec![];
         for s in &self.core.document().sections {
-            walk(&s.paragraphs, &mut out);
+            walk(&s.paragraphs, &mut out, ruby);
         }
         out
     }
@@ -2151,4 +2162,41 @@ pub fn png_size(b: &[u8]) -> Result<(u32, u32)> {
         return Ok((rd(16), rd(20)));
     }
     Err("PNG 가 아닙니다".into())
+}
+
+/// 문단 글 — 덧말(루비)의 기준 글은 rhwp 가 `text` 에 넣지 않고 컨트롤에 둔다(#1587). 제자리(글자 위치 틈 — 컨트롤 하나에 8)에
+/// 기준 글을 끼우고, `ruby` 면 `⟦기준⟧⟨덧말⟩` 꼴로. 덧말이 없으면 `text` 그대로
+pub fn para_text(p: &rhwp::model::paragraph::Paragraph, ruby: bool) -> String {
+    let has = p.controls.iter().any(|c| matches!(c, Control::Ruby(_)));
+    if !has || p.char_offsets.len() != p.text.chars().count() {
+        return p.text.clone();
+    }
+    let put = |out: &mut String, c: Option<&Control>| {
+        if let Some(Control::Ruby(r)) = c {
+            if ruby && !r.ruby_text.trim().is_empty() {
+                out.push('⟦');
+                out.push_str(&r.main_text);
+                out.push_str("⟧⟨");
+                out.push_str(r.ruby_text.trim());
+                out.push('⟩');
+            } else {
+                out.push_str(&r.main_text);
+            }
+        }
+    };
+    let (mut out, mut want, mut k) = (String::new(), 0u32, 0usize);
+    for (ch, &off) in p.text.chars().zip(&p.char_offsets) {
+        while off >= want + 8 {
+            put(&mut out, p.controls.get(k));
+            k += 1;
+            want += 8;
+        }
+        out.push(ch);
+        want = off + ch.len_utf16() as u32;
+    }
+    while k < p.controls.len() {
+        put(&mut out, p.controls.get(k));
+        k += 1;
+    }
+    out
 }
