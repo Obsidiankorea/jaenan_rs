@@ -381,6 +381,8 @@ pub struct TextOpts {
     /// 지역 축약(`hwp_alert_compact` · 서버 `alert_compact` + `alert_compact_n`) — `Some(n)` 이면 육상 특보에서 빠진 구역이
     /// n개 이하일 때 '전 시군 (제외 : 함양^서북부^, 거창^북부^)'로 적는다(kp._maybe_compact_regions). `None` = 끔
     pub compact: Option<usize>,
+    /// 특보는 지금 시각으로 묻고 가른다(보고서 기준 일시 말고) — 일일상황보고는 기온 · 강수만 06시, 특보는 만드는 때(사용자 2026-12-16)
+    pub now: bool,
 }
 impl Default for TextOpts {
     fn default() -> Self {
@@ -390,6 +392,7 @@ impl Default for TextOpts {
             show_places: true,
             pre: false,
             compact: None,
+            now: false,
         }
     }
 }
@@ -803,9 +806,13 @@ pub fn report_lines(lines: &[String], base_tm: &str, o: TextOpts) -> Vec<Vec<Run
 
 /// 보고서 [특보] 칸 — 원문을 받아(보고서 기준 일시가 '지금' 뒤면 지금 것) 복원 · 글까지
 pub fn fill(ctx: &mut crate::Ctx, v: &mut crate::Values, o: TextOpts) -> Vec<Vec<Run>> {
-    let tm: String = ctx.tm.chars().take(12).collect();
     let now = ctx.now.format("%Y%m%d%H%M").to_string();
-    let q = if tm > now { String::new() } else { tm.clone() };
+    let tm: String = if o.now {
+        now.clone()
+    } else {
+        ctx.tm.chars().take(12).collect()
+    };
+    let q = if tm >= now { String::new() } else { tm.clone() };
     let url = |t: &str| {
         format!(
             "{}/api/typ01/url/wrn_now_data.php?fe=f&tm={t}&disp=0&help=0&authKey=",

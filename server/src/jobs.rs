@@ -856,6 +856,7 @@ fn situation(
             show_places: lb("alert_show_places", true),
             pre: a.get("alert_pre").and_then(Value::as_bool).unwrap_or(true), // 예비특보 포함 — 기본 켬(사용자 2026-12-16)
             compact,
+            now: kind == Kind::Daily, // 일일 — 특보는 만드는 때 것(사용자 2026-12-16)
         },
         rain: None,
         rain_rows: None,
