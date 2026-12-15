@@ -81,7 +81,7 @@ function thumb(r) {
 }
 function card(r) {
   const tag = r.ext === "hwp" || r.key === "emergency" ? "hwp" : r.ext === "html" ? "html" : r.ext === "gif" ? "gif" : "png";   // 긴급보고서는 HWP 한 장(행망 시험 2026-11-27)
-  return `<div class="card${S.pick.has(r.key) ? " picked" : ""}" data-k="${esc(r.key)}" tabindex="0" role="button" aria-label="${esc(r.name)} 옵션">
+  return `<div class="card${S.pick.has(r.key) ? " picked" : ""}${cardBusyCls(r)}" data-k="${esc(r.key)}" tabindex="0" role="button" aria-label="${esc(r.name)} 옵션">
     <div class="th">${thumb(r)}</div>
     <div class="cb"><b><span class="tag ${tag}">${tag.toUpperCase()}</span>${esc(r.name)}</b><p>${esc(r.desc)}</p>
       <div class="cf">${r.gui || (!r.server && r.ext !== "hwp") ? '<span class="where"><i></i>이 PC</span>' : `<span class="where"><i${r.server ? ' class="s"' : ""}></i>${r.server || (S.eng.engine === "rhwp" && S.eng.pc.includes(r.key)) ? `${S.eng.engine} · 이 PC` : "이 PC (한글)"}</span>`}
@@ -1501,6 +1501,88 @@ async function weatherDlg() {
 }
 window.weatherDlg = weatherDlg;
 
+/* ▶ 바로 만들기(사용자 2026-12-15) — 창 없이 저장된 옵션 그대로. 일일상황보고는 소방 · 행안부 일일상황이 올라왔나 먼저 보고,
+   없으면 「올라오면 만들기(1분마다 게시판) / 기상청 자료로만 바로」를 묻는다. 기상상황보고 · 일일상황보고 말고는 예전 [만들기] 그대로 */
+async function quickMake(k) {
+  if (!window.__TAURI__ || (k !== "daily" && k !== "weather")) return make(k);
+  if (k === "daily") {
+    if (S.wd) {                                                   // 이미 기다리는 중 — 다시 누르면 그만둘지
+      if (await askBox("일일상황보고 — 기다리는 중", "소방 · 행안부 일일상황이 올라오길 1분마다 보고 있습니다. 기다리기를 그만둘까요?", [["keep", "계속 기다리기"], ["stop", "그만두기", 1]]) === "stop") { S.wd.stop(); toast("일일상황보고 기다리기를 그만뒀습니다"); }
+      return;
+    }
+    const ymd = dailyT().slice(0, 8);
+    S.chk = "daily"; cardBusyAll();
+    let r = {}; try { r = await srcCheck(ymd); } catch { }
+    S.chk = null; cardBusyAll();
+    const got = ["fire", "mois"].filter(x => r?.[x]?.ok);
+    if (got.length < 2) {
+      const 이름 = { fire: "🚒 소방 — 소방활동 일일상황보고", mois: "🏛️ 행안부 — 국민 안전관리 일일상황" };
+      const rows = ["fire", "mois"].map(x => `<div class="row p2i" style="cursor:default"><span style="flex:1;min-width:0"><b>${이름[x]}</b><small>${r?.[x]?.ok ? `✅ ${esc(r[x].name || "")}` : `⏳ ${esc(String(r?.[x]?.wait || "아직 올라오지 않았습니다").replace(/^⚠️\s*/, ""))}`}</small></span></div>`).join("");
+      const a = await askBox(`일일상황보고 (${+ymd.slice(4, 6)}. ${+ymd.slice(6, 8)}.) — 소방 · 행안부 보고서가 아직 없습니다`,
+        `<div style="display:grid;gap:8px;margin-bottom:10px">${rows}</div><p style="margin:4px 0 6px">소방 · 행안부 보고서가 올라올 때까지 기다리겠습니까? 아니면 기상청 데이터로만 바로 만들겠습니까?</p>
+         <div class="hint" style="font-size:12px">기다리면 1분마다 게시판을 보고, 둘 다 올라오면 바로 만듭니다(창은 닫혀도 됩니다). 기상청 데이터로만 만들면 ${got.length ? "받은 것만 넣고 " : ""}없는 쪽은 1쪽 서식 견본 · 2쪽 빠짐입니다.</div>`,
+        [["x", "취소"], ["now", got.length ? "받은 것으로 바로 만들기" : "기상청 데이터로만 바로 만들기"], ["wait", "올라오면 만들기", 1]], true);
+      if (a === "wait") return waitDaily(ymd, got.length);
+      if (a !== "now") return;
+    }
+  }
+  S.go[k] = Date.now(); cardBusyAll();                            // 작업 알림이 오기 전에도 반짝이게
+  setTimeout(() => { delete S.go[k]; cardBusyAll(); }, 8000);
+  await API.run(k, "", runT(k), {});
+}
+S.go = {}; S.wd = null; S.chk = null;
+const srcCheck = ymd => API.p("opt_daily", "원자료", [ymd, true]).then(r => { if (!r?.ok) throw new Error(r?.err || "실패"); return r.v; });
+/* 소방 · 행안부 일일상황 기다리기 — 1분마다 게시판, 둘 다 올라오면 그 옵션대로 만든다. 카드에 '기다리는 중' */
+function waitDaily(ymd, got0) {
+  const W = S.wd = { ymd, got: got0, t: 0, busy: false, stop() { clearInterval(W.t); if (S.wd === W) S.wd = null; cardBusyAll(); } };
+  W.t = setInterval(async () => {
+    if (W.busy) return; W.busy = true;
+    let r = {}; try { r = await srcCheck(ymd); } catch { }
+    W.busy = false; if (S.wd !== W) return;
+    W.got = ["fire", "mois"].filter(x => r?.[x]?.ok).length; cardBusyAll();
+    if (W.got === 2) {
+      W.stop(); toast("<b>소방 · 행안부 일일상황이 올라왔습니다</b> 일일상황보고를 만듭니다", 6000);
+      S.go.daily = Date.now(); cardBusyAll(); setTimeout(() => { delete S.go.daily; cardBusyAll(); }, 8000);
+      API.run("daily", "", runT("daily"), {});
+    }
+  }, 60_000);
+  cardBusyAll();
+  toast("<b>일일상황보고 — 기다리는 중</b> 1분마다 게시판을 보고, 올라오면 바로 만듭니다(▶ 다시 누르면 그만두기)", 6000);
+}
+/* 물음 창 — btns [[값, 글, 주(1)]]. 고른 값(Esc · 바깥 = false) */
+function askBox(title, html, btns, raw) {
+  return new Promise(done => {
+    const ov = document.createElement("div"); ov.className = "crop-ov";
+    ov.innerHTML = `<div class="crop-box dwait" role="dialog" aria-label="${esc(title)}" style="width:min(600px,94vw)"><div class="crop-h"><b>${esc(title)}</b></div>
+      <div>${raw ? html : `<p style="margin:4px 0 10px">${esc(html)}</p>`}</div>
+      <div class="row" style="margin-top:12px"><span style="flex:1"></span>${btns.map(([v, t, p]) => `<button class="btn${p ? " pri" : ""}" data-a="${v}">${esc(t)}</button>`).join("")}</div></div>`;
+    const close = v => { document.removeEventListener("keydown", esck, true); ov.remove(); done(v); };
+    const esck = e => { if (e.key === "Escape") { e.stopPropagation(); close(false); } };
+    document.addEventListener("keydown", esck, true);
+    ov.addEventListener("click", e => { const b = e.target.closest("[data-a]"); if (b) close(b.dataset.a); else if (e.target === ov) close(false); });
+    document.body.append(ov); ov.querySelector(".btn.pri")?.focus();
+  });
+}
+/* 카드 반짝임 — 만드는 중(run) · 차례 기다림 · 원자료 기다림. 작업 이름이 카드 이름으로 시작하면 그 카드 */
+function cardBusyOf(r) {
+  if (S.chk === r.key) return ["chk", "확인 중"];
+  const js = Object.values(S.jobs || {}).filter(j => (j.state === "run" || j.state === "wait") && (j.name || "").startsWith(r.name));
+  if (js.some(j => j.state === "run")) return ["run", `만드는 중 ${pct(js.find(j => j.state === "run"))}%`];
+  if (js.length || S.go?.[r.key]) return ["run", "만드는 중"];
+  if (r.key === "daily" && S.wd) return ["wait", `소방 · 행안부 기다리는 중 ${S.wd.got || 0}/2`];
+  return null;
+}
+function cardBusyCls(r) { const b = cardBusyOf(r); return b ? ` making ${b[0]}` : ""; }
+function cardBusyAll() {
+  for (const c of document.querySelectorAll(".card[data-k]")) {
+    const r = S.all?.find(x => x.key === c.dataset.k); if (!r) continue;
+    const b = cardBusyOf(r);
+    c.classList.toggle("making", !!b); ["run", "wait", "chk"].forEach(x => c.classList.toggle(x, b?.[0] === x));
+    let t = c.querySelector(".mkst");
+    if (b) { if (!t) { t = document.createElement("span"); t.className = "mkst"; c.append(t); } t.innerHTML = `<i></i>${esc(b[1])}`; } else t?.remove();
+  }
+}
+
 /* 실행 · 진행 */
 async function make(k, task, opts) {
   const r = S.all.find(x => x.key === k);
@@ -1588,6 +1670,7 @@ function drawChips() {
     c.setAttribute("aria-label", `${j.name} ${말}, 누르면 자세히`);
   }
   $("status").hidden = 도는.length > 0;                  // 칩이 있으면 상태 글은 감춘다(자리가 좁다)
+  cardBusyAll();
 }
 function openJob(id) {
   if (S.tt !== "jobs") trayTab("jobs");
@@ -1726,7 +1809,7 @@ document.addEventListener("click", e => {
   const pk = e.target.closest("[data-cpick]"); if (pk) { e.stopPropagation(); pickToggle(pk.dataset.cpick); return; }
   if (e.target.closest("#pick-go")) { makePicked(); return; }
   if (e.target.closest("#pick-x")) { S.pick.clear(); draw(); drawPick(); return; }
-  const mk = e.target.closest("[data-mk]"); if (mk) { e.stopPropagation(); make(mk.dataset.mk); return; }
+  const mk = e.target.closest("[data-mk]"); if (mk) { e.stopPropagation(); quickMake(mk.dataset.mk); return; }
   const op = e.target.closest("[data-op]"); if (op) { openDr(op.dataset.op); return; }
   const p = e.target.closest("[data-p]"); if (p) { API.open_file(p.dataset.p); return; }
   const tk = e.target.closest("[data-task]"); if (tk && S.cur) { make(S.cur.key, tk.dataset.task); closeDr(); return; }

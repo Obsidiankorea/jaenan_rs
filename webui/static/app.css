@@ -138,6 +138,22 @@ svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-l
 .cf .mk:hover{background:var(--acc);border-color:var(--acc);color:#fff}
 .cf .mk svg{width:13px;height:13px}
 .card.off{opacity:.55}
+/* ▶ 만드는 중 — 테두리를 도는 빛 + 겉 숨쉬기 + 오른쪽 위 알약(사용자 2026-12-15 "만들어지고 있다고") */
+@property --mka{syntax:"<angle>";inherits:false;initial-value:0deg}
+.card.making{position:relative;border-color:transparent;background:linear-gradient(var(--panel),var(--panel)) padding-box,conic-gradient(from var(--mka),transparent 0 55%,var(--acc) 75%,#7c5cff 88%,transparent 100%) border-box;animation:mkspin 2.2s linear infinite,mkglow 2.2s ease-in-out infinite}
+.card.making.wait{animation:mkspin 6s linear infinite;background:linear-gradient(var(--panel),var(--panel)) padding-box,conic-gradient(from var(--mka),transparent 0 60%,var(--warn) 85%,transparent 100%) border-box}
+.card.making .th{position:relative}
+.card.making .th::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.28) 50%,transparent 70%);background-size:250% 100%;animation:mkshine 1.8s ease-in-out infinite;pointer-events:none}
+.card.making.wait .th::after{animation-duration:4s;opacity:.6}
+.card .mkst{position:absolute;top:10px;right:10px;z-index:6;display:flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;color:#fff;background:linear-gradient(90deg,var(--acc),#7c5cff);box-shadow:0 4px 14px rgba(0,0,0,.25)}
+.card.wait .mkst{background:var(--warn);color:#222}
+.card .mkst i{width:8px;height:8px;border-radius:50%;background:currentColor;animation:mkdot 1s ease-in-out infinite}
+.card.making .cf .mk{background:var(--acc);border-color:var(--acc);color:#fff;animation:mkdot 1.2s ease-in-out infinite}
+@keyframes mkspin{to{--mka:360deg}}
+@keyframes mkglow{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--acc) 0%,transparent)}50%{box-shadow:0 0 22px 2px color-mix(in srgb,var(--acc) 45%,transparent)}}
+@keyframes mkshine{0%{background-position:150% 0}100%{background-position:-100% 0}}
+@keyframes mkdot{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.8)}}
+@media (prefers-reduced-motion:reduce){.card.making,.card.making .th::after,.card .mkst i,.card.making .cf .mk{animation:none}}
 /* 오른쪽 */
 .job{border:1px solid var(--line);border-radius:10px;padding:10px 11px;background:var(--panel);display:grid;gap:6px;margin-bottom:8px}
 .job .r1{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600}

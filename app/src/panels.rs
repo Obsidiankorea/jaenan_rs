@@ -142,6 +142,30 @@ pub async fn call(app: &tauri::AppHandle, ns: &str, f: &str, a: &[Value]) -> Res
             )
             .await
         }
+        // ▶ 바로 만들기 앞 — 그날 소방 · 행안부 일일상황이 있나(이 PC 에서 찾고 없으면 게시판에서 받기). 서버판(dailyweb.rs '원자료')과 같은 답 꼴.
+        // 못 받은 것은 dailysrc 가 1분 기억하므로 1분마다 물어도 게시판은 1분에 한 번
+        ("opt_daily", "원자료") => {
+            let d = chrono::NaiveDate::parse_from_str(&s(&arg(0)), "%Y%m%d")
+                .map_err(|_| "날짜는 yyyymmdd".to_string())?;
+            let p = prefs();
+            let last = |k: &str| p.get(k).and_then(|v| v.as_str()).map(String::from);
+            let (lf, lm) = (last("p1_fire"), last("p2_mois"));
+            tauri::async_runtime::spawn_blocking(move || {
+                use jaenan_reports::web::Src;
+                let one = |src: Src, last: Option<String>| {
+                    let mut log = vec![];
+                    match crate::dailysrc::find_or_get(src, last.as_deref(), d, &mut log) {
+                        Some(f) => json!({"ok": true, "path": f.to_string_lossy(),
+                            "name": f.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()}),
+                        None => json!({"ok": false, "wait": log.last().cloned().unwrap_or_else(|| "아직 올라오지 않았습니다".into())}),
+                    }
+                };
+                json!({"fire": one(Src::Fire, lf), "mois": one(Src::Mois, lm),
+                       "at": chrono::Local::now().format("%H:%M").to_string()})
+            })
+            .await
+            .map_err(|e| e.to_string())
+        }
         // 소방 파일 읽기 — 상황처리 합계(창원 더함)와 사건 · 사고(고르기 목록)
         ("opt_daily", "소방") => jaenan_reports::daily_fire_json(&PathBuf::from(s(&arg(0)))),
         // 🤖 AI 고르기 · 다듬기 — 고른 소방 파일을 보고서 서버로 보내 서버 열쇠로(이 PC 에는 AI 열쇠를 두지 않는다, 사용자 2026-12-13)
