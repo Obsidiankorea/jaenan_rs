@@ -645,19 +645,6 @@ fn wx_ai(
     {
         return;
     }
-    // 기상상황보고 창에서 그날 다듬어 둔(또는 손으로 고친) 글이 있으면 그것 — 다시 부르지 않는다
-    if p.get("wxw_day").and_then(Value::as_str) == tm12.get(..8)
-        && ["wxw_now", "wxw_d1", "wxw_d2", "wxw_d3", "wxw_prc"]
-            .iter()
-            .any(|k| {
-                p.get(*k)
-                    .and_then(Value::as_str)
-                    .is_some_and(|s| !s.trim().is_empty())
-            })
-    {
-        log.push("[기상] 창에서 다듬은 기상 글을 씁니다".into());
-        return;
-    }
     let ok = |s: &&String| !s.trim().is_empty() && s.as_str() != "none";
     let mut texts = serde_json::Map::new();
     if let Some(x) = g.full.v.get("종합").filter(ok) {
@@ -674,6 +661,14 @@ fn wx_ai(
     if texts.is_empty() {
         return;
     }
+    // 기상상황보고 창에서 그날 · 같은 원문으로 다듬어 둔(또는 손으로 고친) 글이 있으면 그것 — 다시 부르지 않는다.
+    // 원문이 바뀌었으면(새 발표) 다시 다듬는다(사용자 2026-12-15)
+    if p.get("wxw_day").and_then(Value::as_str) == tm12.get(..8)
+        && p.get("wxw_src").and_then(Value::as_object) == Some(&texts)
+    {
+        log.push("[기상] 창에서 다듬은 기상 글을 씁니다".into());
+        return;
+    }
     let prompt = p
         .get("wx_prompt")
         .and_then(Value::as_str)
@@ -688,6 +683,7 @@ fn wx_ai(
                 }
             }
             p.insert("wxw_day".into(), json!(tm12.get(..8).unwrap_or("")));
+            p.insert("wxw_src".into(), Value::Object(texts.clone())); // 이 원문을 다듬은 것(wx_text 가 견준다)
             log.push(
                 "[기상] AI 로 기상 글을 다듬었습니다(부산 · 울산 빼기 · 경남 강수량만)".into(),
             );

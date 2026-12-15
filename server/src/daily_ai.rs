@@ -484,6 +484,10 @@ pub const PROMPT_WX: &str =
 - \"경상남도\"는 \"도내\"로 쓴다.
 - 특보 이름은 끝까지 쓴다: 풍랑주의 → 풍랑주의보
 - 예상 강수량(prc) 줄은 경남 것만 남긴다 — 지역이 부산 · 울산뿐인 항목 · 줄은 빼고, '부산, 울산, 경남' 처럼 섞이면 부산 · 울산만 지운다.
+- 부산 · 울산 부분만 빼고, 남는 경남 부분의 강도(빗방울 · 0.1mm 미만 · 한때 비 · 가끔 비)와 때(오전까지 · 저녁까지 · 오후~모레)는 원문 글자 그대로 쓴다. 다른 지역의 강도나 때를 경남에 옮겨 붙이지 않는다.
+  예: \"오늘 오전까지 울산 가끔 비, 부산, 경상남도 빗방울\" → \"오늘 오전까지 도내 빗방울\"(\"가끔 비\" 는 울산 것이라 함께 빠진다).
+- \"부울경\" 은 경남이 들어 있으니 빼지 않고 \"도내\" 로 쓴다.
+- 원문에 없는 내용 · 때 · 강도를 만들지 않는다. 확실하지 않으면 원문 그대로 둔다.
 - 뜻 · 숫자 · 시각 · 날짜는 바꾸지 않고, 빠진 곳 때문에 어색해진 문장만 고친다.
 - ○ · * 머리표와 줄바꿈은 그대로 둔다.";
 
@@ -508,7 +512,8 @@ pub async fn polish_wx(app: &App, texts: &Value, prompt: &str) -> Result<Value, 
         prompt
     };
     let keys: Vec<&String> = src.keys().collect();
-    let system = json!([{"type": "text", "text": format!("{p}\n\n받은 JSON 의 키마다 다듬은 글을 같은 키로 — JSON 하나만 답한다.")}]);
+    // 원문 충실 — 사용자가 고쳐 저장한 프롬프트에도 늘 덧붙인다(옛 프롬프트에 이 줄이 없어도)
+    let system = json!([{"type": "text", "text": format!("{p}\n\n{WX_GUARD}\n\n받은 JSON 의 키마다 다듬은 글을 같은 키로 — JSON 하나만 답한다.")}]);
     let schema = json!({"type": "object", "additionalProperties": false, "required": keys,
         "properties": keys.iter().map(|k| ((*k).clone(), json!({"type": "string"}))).collect::<serde_json::Map<_, _>>()});
     let (text, usage) = crate::wiki_ai::call_with(
@@ -520,15 +525,57 @@ pub async fn polish_wx(app: &App, texts: &Value, prompt: &str) -> Result<Value, 
         8000,
     )
     .await?;
-    let v: Value =
+    let mut v: Value =
         serde_json::from_str(text.trim()).map_err(|e| format!("AI 답을 못 읽음 — {e}"))?;
-    tracing::info!("[일일상황보고] AI 기상상황 다듬기 · {usage}");
-    Ok(json!({"texts": v, "usage": usage}))
+    let fixed = wx_check(&src, &mut v);
+    tracing::info!("[일일상황보고] AI 기상상황 다듬기 · 규칙 글로 바꾼 칸 {fixed:?} · {usage}");
+    Ok(json!({"texts": v, "usage": usage, "fixed": fixed}))
+}
+
+/// 기상 글 다듬기에 늘 붙이는 지킴 말 — 강도 · 때 · 숫자는 원문 그대로(사용자 2026-12-15 '오전까지 빗방울' 이 '저녁까지 가끔 비' 로)
+const WX_GUARD: &str = "꼭 지킬 것:
+- 원문에 없는 내용 · 때 · 강도 · 숫자를 만들지 않는다. 확실하지 않으면 원문 그대로 둔다.
+- 부산 · 울산 부분만 빼고, 남는 경남 부분의 강도(빗방울 · 0.1mm 미만 · 한때 비 · 가끔 비)와 때(오전까지 · 저녁까지 · 오후~모레)는 원문 글자 그대로 쓴다.
+- '부울경' 은 경남이 들어 있으니 '도내' 로 쓴다.";
+
+/// AI 답 검사 — 원문에 없는 숫자(시각 · 강수량 · 날짜)가 생긴 칸은 규칙 글로 바꾼다. 바꾼 칸 이름들
+fn wx_check(src: &serde_json::Map<String, Value>, out: &mut Value) -> Vec<String> {
+    let mut fixed = vec![];
+    for (k, raw) in src {
+        let raw = raw.as_str().unwrap_or("");
+        let got = out[k].as_str().unwrap_or("").to_string();
+        let have = nums(raw);
+        let bad = got.trim().is_empty() || nums(&got).iter().any(|n| !have.contains(n));
+        if bad {
+            let rule = if k == "prc" {
+                jaenan_core::notice::gn_precip(raw)
+            } else {
+                jaenan_core::notice::gn_rules(raw)
+            };
+            out[k.as_str()] = json!(rule);
+            fixed.push(k.clone());
+        }
+    }
+    fixed
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 기상_다듬기_답에_없는_숫자면_규칙_글로() {
+        let src: serde_json::Map<String, Value> = serde_json::from_value(json!({
+            "now": "오늘 오전(06~12시)까지 울산 한때 비 조금, 부산, 경상남도 0.1mm 미만 빗방울",
+            "d1": "흐림"
+        }))
+        .unwrap();
+        // now: 원문에 없는 18~21 이 생겼다 → 규칙 글, d1: 그대로
+        let mut out = json!({"now": "오늘 저녁(18~21시)까지 도내 가끔 비", "d1": "흐림"});
+        assert_eq!(wx_check(&src, &mut out), vec!["now".to_string()]);
+        assert_eq!(out["now"], "오늘 오전(06~12시)까지 도내 0.1mm 미만 빗방울");
+        assert_eq!(out["d1"], "흐림");
+    }
 
     fn it(sec: &str, label: &str, what: &str, raw: &str) -> Item {
         Item {

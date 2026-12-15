@@ -611,22 +611,27 @@ pub fn wx_text(
         return f;
     }
     let today = p.get(&format!("{pre}day")).and_then(|v| v.as_str()) == tm12.get(..8);
-    let mine = |key: &str| {
+    // 다듬은 글은 그 글을 다듬을 때의 원문({pre}src.{키})이 지금 원문과 같을 때만 — 기상청이 새로 발표하면(05시 → 11시)
+    // 옛 원문을 다듬은 글이 남아 '오전까지 빗방울' 이 '저녁까지 가끔 비' 로 들어갔다(사용자 2026-12-15). 원문 기록이 없는 예전 글도 버린다
+    let src = p.get(&format!("{pre}src")).cloned().unwrap_or_default();
+    let same_src = |key: &str, raw: &str| src[key].as_str().is_some_and(|s| s.trim() == raw.trim());
+    let mine_any = |key: &str| {
         p.get(&format!("{pre}{key}"))
             .and_then(|v| v.as_str())
             .filter(|s| today && !s.trim().is_empty())
             .map(String::from)
     };
+    let mine = |key: &str, raw: &str| mine_any(key).filter(|_| same_src(key, raw));
     let ok = |s: &str| !s.trim().is_empty() && s != "none";
     if let Some(raw) = f.v.get("종합").cloned().filter(|s| ok(s)) {
-        let t = mine("now").unwrap_or_else(|| gn_rules(&raw));
+        let t = mine("now", &raw).unwrap_or_else(|| gn_rules(&raw));
         f.v.insert("종합".into(), t);
     }
     for i in 0..days.min(f.notice.days.len()) {
         let Some(raw) = f.notice.days.get(i).cloned().filter(|s| ok(s)) else {
             continue;
         };
-        let t = mine(&format!("d{}", i + 1)).unwrap_or_else(|| gn_rules(&raw));
+        let t = mine(&format!("d{}", i + 1), &raw).unwrap_or_else(|| gn_rules(&raw));
         let k = format!("동네예보 통보문{}", i + 1);
         if f.v.get(&k).is_some_and(|s| ok(s)) {
             f.v.insert(k, t.clone());
@@ -635,7 +640,7 @@ pub fn wx_text(
     }
     if let Some(raw) = f.v.get("강수량").cloned().filter(|s| ok(s)) {
         // 다듬은 글에도 한 번 더 — 예전 프롬프트(강수량 규칙 없음)로 다듬은 것에 울산 · 부산이 남지 않게
-        let t = gn_precip(&mine("prc").unwrap_or(raw));
+        let t = gn_precip(&mine("prc", &raw).unwrap_or(raw));
         f.v.insert(
             "강수량".into(),
             if t.trim().is_empty() {

@@ -52,6 +52,7 @@ pub const KEYS_WEATHER: &[&str] = &[
     "wxw_d2",
     "wxw_d3",
     "wxw_prc",
+    "wxw_src",
     "wx_prompt",
 ];
 pub const KEYS_DAILY: &[&str] = &[
@@ -95,8 +96,9 @@ pub const KEYS_DAILY: &[&str] = &[
     "wx_d1",           // 그날 다듬은 오늘 칸
     "wx_d2",
     "wx_d3",
-    "wx_prc",    // 그날 다듬은 내일 칸
-    "wx_day",    // 그 글의 보고일(YYYYMMDD)
+    "wx_prc",
+    "wx_src", // 다듬을 때의 원문 {키: 글} — 원문이 바뀌면 다듬은 글을 버린다    // 그날 다듬은 내일 칸
+    "wx_day", // 그 글의 보고일(YYYYMMDD)
     "wx_prompt", // ✨ 다듬기 프롬프트(⚙)
 ];
 pub const KEYS_KAKAO: &[&str] = &["do_precip", "precip_start", "precip_src", "wait_0500"];

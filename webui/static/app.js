@@ -744,9 +744,13 @@ async function dailyDlg(force, peek) {
 - "경상남도"는 "도내"로 쓴다.
 - 특보 이름은 끝까지 쓴다: 풍랑주의 → 풍랑주의보
 - 예상 강수량(prc) 줄은 경남 것만 남긴다 — 지역이 부산 · 울산뿐인 항목 · 줄은 빼고, "부산, 울산, 경남"처럼 섞이면 부산 · 울산만 지운다.
+- 부산 · 울산 부분만 빼고, 남는 경남 부분의 강도(빗방울 · 0.1mm 미만 · 한때 비 · 가끔 비)와 때(오전까지 · 저녁까지 · 오후~모레)는 원문 글자 그대로 쓴다. 다른 지역의 강도나 때를 경남에 옮겨 붙이지 않는다.
+  예: "오늘 오전까지 울산 가끔 비, 부산, 경상남도 빗방울" → "오늘 오전까지 도내 빗방울"("가끔 비" 는 울산 것이라 함께 빠진다).
+- "부울경" 은 경남이 들어 있으니 빼지 않고 "도내" 로 쓴다.
+- 원문에 없는 내용 · 때 · 강도를 만들지 않는다. 확실하지 않으면 원문 그대로 둔다.
 - 뜻 · 숫자 · 시각 · 날짜는 바꾸지 않고, 빠진 곳 때문에 어색해진 문장만 고친다.
 - ○ · * 머리표와 줄바꿈은 그대로 둔다.`;
-    const WX = { mode: v.wx_mode === "raw" ? "raw" : "ai", view: v.wx_mode === "raw" ? "raw" : "ai", now: v.wx_day === ymd ? v.wx_now || "" : "", d1: v.wx_day === ymd ? v.wx_d1 || "" : "", d2: v.wx_day === ymd ? v.wx_d2 || "" : "", prc: v.wx_day === ymd ? v.wx_prc || "" : "", prompt: v.wx_prompt || PROMPT0, ran: false, busy: false };
+    const WX = { mode: v.wx_mode === "raw" ? "raw" : "ai", view: v.wx_mode === "raw" ? "raw" : "ai", now: v.wx_day === ymd ? v.wx_now || "" : "", d1: v.wx_day === ymd ? v.wx_d1 || "" : "", d2: v.wx_day === ymd ? v.wx_d2 || "" : "", prc: v.wx_day === ymd ? v.wx_prc || "" : "", prompt: v.wx_prompt || PROMPT0, ran: false, busy: false, src: v.wx_day === ymd && v.wx_src && typeof v.wx_src === "object" ? v.wx_src : {} };
     let dawOn = v.daw_show !== false, dawEd = false, logoSel = "", PG = 1, lastR = null, wxAll = false;
     const el = k => ov.querySelector(`section[data-src="${k}"]`);
     const picks = (k, g) => [...(el(k)?.querySelectorAll(`${g ? `.p2g[data-k="${g}"] ` : ""}input[type=checkbox]:not(.dskip):checked`) || [])].map(i => i.value);
@@ -755,7 +759,7 @@ async function dailyDlg(force, peek) {
       pick_day: ymd, pick_at: Date.now(), p1_ai: sameAI() ? ai.map(x => ({ key: x.key, body: x.body })) : [],
       p1_fire: S2.fire.skip ? skipKey : S2.fire.path, p1_pick: picks("fire"),
       rain1: String(R[0] || 0), rain2: String(R[1] || 0), daw_show: dawOn,
-      wx_mode: WX.mode, wx_day: ymd, wx_now: WX.now, wx_d1: WX.d1, wx_d2: WX.d2, wx_prc: WX.prc, ...(logoSel ? { logo: logoSel } : {}),
+      wx_mode: WX.mode, wx_day: ymd, wx_now: WX.now, wx_d1: WX.d1, wx_d2: WX.d2, wx_prc: WX.prc, wx_src: WX.src, ...(logoSel ? { logo: logoSel } : {}),
       ...(p2on ? { p2_mois: S2.mois.path, p2_pick_b: picks("mois", "p2_pick_b"), p2_pick_a: picks("mois", "p2_pick_a"), p2_pick_x: picks("mois", "p2_pick_x"), p2_ai: ai2 || {} } : {}),
     });
     /* 오른쪽 — 고른 대로 서식을 채워 쪽마다(늦게 온 옛 답은 버린다) */
@@ -775,7 +779,9 @@ async function dailyDlg(force, peek) {
       st.classList.toggle("warn", r.age > 1800 || !!warn.length);
       const q = ov.querySelector(".dqt"); if (q) { q.textContent = r.when ? `${r.when} 조회` : ""; q.title = r.age > 1800 ? "받은 지 30분이 넘었습니다" : ""; q.classList.toggle("old", r.age > 1800); }
       drawWx(); drawWxText();
-      if (!WX.ran && !WX.now && !WX.d1 && !WX.d2 && WX.mode === "ai" && (r.wxtext?.now || r.wxtext?.d1)) wxAI(true);   // 그날 다듬은 글이 없으면 한 번 저절로
+      // 다듬은 글의 원문이 지금 원문과 다르면(기상청 새 발표) 버리고 다시 다듬는다 — 옛 원문을 다듬은 글이 남던 것(사용자 2026-12-15)
+      if (["now", "d1", "d2", "prc"].some(k => WX[k] && (WX.src[k] || "").trim() !== (r.wxtext?.[k] || "").trim())) { ["now", "d1", "d2", "prc"].forEach(k => WX[k] = ""); WX.src = {}; WX.ran = false; }
+      if (!WX.ran && !WX.now && !WX.d1 && !WX.d2 && !WX.prc && WX.mode === "ai" && (r.wxtext?.now || r.wxtext?.d1)) wxAI(true);   // 그날 다듬은 글이 없으면 한 번 저절로
     };
     /* 기상상황 — 원문 · ✨ 다듬은 글(손으로 고침) · 비교(빠진 곳 빨강 · 더한 곳 초록) */
     const sup = h => h.replace(/\((\d{1,2}~\d{1,2}시?)\)/g, "<sup>($1)</sup>");
@@ -802,7 +808,8 @@ async function dailyDlg(force, peek) {
       b.innerHTML = row("now", "현황") + row("d1", `오늘 ${M}.${D}.`) + row("d2", (() => { const x = new Date(+t.slice(0, 4), M - 1, D + 1); return `내일 ${x.getMonth() + 1}.${x.getDate()}.`; })()) + row("prc", "강수량") + (lastR.wxtext.same ? `<div class="wl"><em>내일</em><div class="tx" style="color:var(--ink3);font-size:12.5px">오늘과 같은 글(이틀 묶음) — 내일 칸은 비웁니다 · 칸 합치기는 나중에 조판 후처리에서</div></div>` : "") + ref + (WX.view === "ai" ? `<p class="dwn">${WX.now || WX.d1 || WX.d2 ? "✨ AI가 다듬은 글" : "규칙으로 다듬은 글"}${ch ? "" : " · 바뀐 곳 없음"} · 글을 눌러 바로 고칠 수 있습니다<a href="#" class="dlnk" data-q="wxai">✨ 다시 다듬기</a></p>` : WX.view === "raw" ? `<p class="dwn">원문 그대로 넣습니다</p>` : "");
       b.querySelectorAll("[contenteditable]").forEach(d => d.onblur = () => {
         const t = d.innerText.replace(/ /g, " ").trim(); if (t === wxMine(d.dataset.k)) return;
-        WX[d.dataset.k] = t; P("저장", { wx_day: ymd, wx_now: WX.now, wx_d1: WX.d1, wx_d2: WX.d2, wx_prc: WX.prc, wx_mode: WX.mode }).catch(() => { });
+        WX[d.dataset.k] = t; WX.src = Object.fromEntries(["now", "d1", "d2", "prc"].map(k => [k, wxRaw(k)]));
+        P("저장", { wx_day: ymd, wx_now: WX.now, wx_d1: WX.d1, wx_d2: WX.d2, wx_prc: WX.prc, wx_src: WX.src, wx_mode: WX.mode }).catch(() => { });
         zone("wx"); preview();
       });
     };
@@ -814,8 +821,8 @@ async function dailyDlg(force, peek) {
         const r = await P("기상다듬기", { texts, prompt: WX.prompt });
         if (r?.ok === false) throw new Error(r.error || "서버 AI 실패");
         for (const k of ["now", "d1", "d2", "prc"]) WX[k] = String(r.texts?.[k] || "").trim();
-        WX.mode = "ai"; WX.view = "ai";
-        P("저장", { wx_day: ymd, wx_now: WX.now, wx_d1: WX.d1, wx_d2: WX.d2, wx_prc: WX.prc, wx_mode: "ai" }).catch(() => { });
+        WX.mode = "ai"; WX.view = "ai"; WX.src = texts;
+        P("저장", { wx_day: ymd, wx_now: WX.now, wx_d1: WX.d1, wx_d2: WX.d2, wx_prc: WX.prc, wx_src: WX.src, wx_mode: "ai" }).catch(() => { });
         zone("wx"); preview();
       } catch (er) { if (!auto) toast(`<b style="color:var(--bad)">AI 다듬기 못 함</b> ${esc(er?.message || er)} — 규칙으로 다듬은 글을 넣습니다`, 7000); }
       finally { WX.busy = false; ov.querySelector(".dwxs")?.classList.remove("busy"); aiSay(null); drawWxText(); }
@@ -1301,12 +1308,17 @@ async function weatherDlg() {
 - "경상남도"는 "도내"로 쓴다.
 - 특보 이름은 끝까지 쓴다: 풍랑주의 → 풍랑주의보
 - 예상 강수량(prc) 줄은 경남 것만 남긴다 — 지역이 부산 · 울산뿐인 항목 · 줄은 빼고, "부산, 울산, 경남"처럼 섞이면 부산 · 울산만 지운다.
+- 부산 · 울산 부분만 빼고, 남는 경남 부분의 강도(빗방울 · 0.1mm 미만 · 한때 비 · 가끔 비)와 때(오전까지 · 저녁까지 · 오후~모레)는 원문 글자 그대로 쓴다. 다른 지역의 강도나 때를 경남에 옮겨 붙이지 않는다.
+  예: "오늘 오전까지 울산 가끔 비, 부산, 경상남도 빗방울" → "오늘 오전까지 도내 빗방울"("가끔 비" 는 울산 것이라 함께 빠진다).
+- "부울경" 은 경남이 들어 있으니 빼지 않고 "도내" 로 쓴다.
+- 원문에 없는 내용 · 때 · 강도를 만들지 않는다. 확실하지 않으면 원문 그대로 둔다.
 - 뜻 · 숫자 · 시각 · 날짜는 바꾸지 않고, 빠진 곳 때문에 어색해진 문장만 고친다.
 - ○ · * 머리표와 줄바꿈은 그대로 둔다.`;
   const K = ["now", "d1", "d2", "d3", "prc"];
   const mineDay = v.wxw_day === ymd;
   const WX = { mode: v.wxw_mode === "raw" ? "raw" : "ai", view: v.wxw_mode === "raw" ? "raw" : "ai", prompt: v.wx_prompt || PROMPT0, ran: false, busy: false };
   K.forEach(k => WX[k] = mineDay ? v["wxw_" + k] || "" : "");
+  WX.src = mineDay && v.wxw_src && typeof v.wxw_src === "object" ? v.wxw_src : {};   // 다듬을 때의 원문 — 지금 원문과 다르면 버린다
   return new Promise(done => {
     const ov = document.createElement("div"); ov.className = "crop-ov";
     ov.innerHTML = `<div class="crop-box ddlg dv3 dwr" role="dialog" aria-label="기상상황보고 ${M}. ${D}.">
@@ -1332,7 +1344,7 @@ async function weatherDlg() {
     const pv = ov.querySelector(".dpp");
     let wxEl = null, wxReady = false, lastR = null, busy = false, again = false, wantFresh = false, tmr = 0, tick = 0, svgs = [], gotWx = false, waitT = 0, tplBack = false;
     const wxOpts = () => wxEl && window.OPT ? OPT.read(wxEl) : {};
-    const wxVals = () => { const o = { wxw_mode: WX.mode, wxw_day: ymd }; K.forEach(k => o["wxw_" + k] = WX[k]); return o; };
+    const wxVals = () => { const o = { wxw_mode: WX.mode, wxw_day: ymd, wxw_src: WX.src }; K.forEach(k => o["wxw_" + k] = WX[k]); return o; };
     const close = ok => { clearTimeout(tmr); clearInterval(tick); clearTimeout(waitT); document.removeEventListener("keydown", onKey); ov.remove(); done(ok); };
     const onKey = e => { if (e.key === "Escape" && !ov.querySelector(".dtpm:not([hidden])")) close(false); };
     document.addEventListener("keydown", onKey);
@@ -1358,6 +1370,7 @@ async function weatherDlg() {
         w.hidden = false; waitT = setTimeout(() => { wantFresh = true; preview(); }, 120000);
       } else w.hidden = true;
       drawWxText();
+      if (K.some(k => WX[k] && (WX.src[k] || "").trim() !== (r.wxtext?.[k] || "").trim())) { K.forEach(k => WX[k] = ""); WX.src = {}; WX.ran = false; }   // 새 발표 — 옛 원문을 다듬은 글은 버린다
       if (!WX.ran && !K.some(k => WX[k]) && WX.mode === "ai" && (r.wxtext?.now || r.wxtext?.d1)) wxAI(true);   // 그날 다듬은 글이 없으면 한 번 저절로
     };
     /* 기상상황 — 원문 · ✨ 다듬은 글 · 비교 */
@@ -1385,7 +1398,7 @@ async function weatherDlg() {
       b.innerHTML = K.map(row).join("") + (WX.view === "ai" ? `<p class="dwn">${K.some(k => WX[k]) ? "✨ AI가 다듬은 글" : "규칙으로 다듬은 글"}${ch ? "" : " · 바뀐 곳 없음"} · 글을 눌러 바로 고칠 수 있습니다<a href="#" class="dlnk" data-q="wxai">✨ 다시 다듬기</a></p>` : WX.view === "raw" ? `<p class="dwn">원문 그대로 넣습니다</p>` : "");
       b.querySelectorAll("[contenteditable]").forEach(d => d.onblur = () => {
         const s = d.innerText.replace(/ /g, " ").trim(); if (s === wxMine(d.dataset.k)) return;
-        WX[d.dataset.k] = s; P("저장", wxVals()).catch(() => { }); preview();
+        WX[d.dataset.k] = s; WX.src = Object.fromEntries(K.map(k => [k, wxRaw(k)])); P("저장", wxVals()).catch(() => { }); preview();
       });
     };
     const wxAI = async auto => {
@@ -1395,7 +1408,7 @@ async function weatherDlg() {
       try {
         const r = await P("기상다듬기", { texts, prompt: WX.prompt });
         if (r?.ok === false) throw new Error(r.error || "서버 AI 실패");
-        K.forEach(k => WX[k] = String(r.texts?.[k] || "").trim());
+        K.forEach(k => WX[k] = String(r.texts?.[k] || "").trim()); WX.src = texts;
         WX.mode = "ai"; WX.view = "ai";
         P("저장", wxVals()).catch(() => { });
         preview();

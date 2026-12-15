@@ -626,6 +626,21 @@ pub fn gn_rules(t: &str) -> String {
         if !GN.is_match(&left) {
             return None; // 부산 · 울산만의 문장
         }
+        // 쉼표로 나뉜 마디 가운데 부산 · 울산만의 마디는 뺀다 — 그 앞 때말('오늘 오전까지 ')은 다음 마디로 넘긴다.
+        // '오늘 오전까지 울산 가끔 비, 부산, 경상남도 빗방울' → '오늘 오전까지 경상남도 빗방울'(사용자 2026-12-15 — 강도 · 시각은 원문 그대로)
+        let mut kept: Vec<String> = vec![];
+        let mut carry = String::new();
+        for c in s.split(", ") {
+            let only_city = CITY.is_match(c) && !GN.is_match(&CITY.replace_all(c, ""));
+            if only_city {
+                let at = CITY.find(c).map_or(0, |m| m.start());
+                carry.push_str(&c[..at]);
+                continue;
+            }
+            kept.push(format!("{carry}{c}"));
+            carry.clear();
+        }
+        let s = &kept.join(", ");
         let s = AND.replace_all(s, "");
         let s = LIST1.replace_all(&s, "");
         let s = LIST2.replace_all(&s, "");
@@ -652,7 +667,11 @@ pub fn gn_rules(t: &str) -> String {
             } else {
                 out.push_str(&cur);
             }
-            let out = PRE.replace_all(&out, "$1").replace("경상남도", "도내");
+            // 부울경(부산 · 울산 · 경남)은 경남이 들어 있다 — 빼지 않고 도내로
+            let out = PRE
+                .replace_all(&out, "$1")
+                .replace("경상남도", "도내")
+                .replace("부울경", "도내");
             // 문장을 빼서 생긴 겹 빈칸 · 머리 빈칸
             let lead: String = line.chars().take_while(|c| c.is_whitespace()).collect();
             let body = out.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -745,6 +764,19 @@ mod gn_rules_tests {
                 "○ (오늘~내일, 14~15일) 대체로 흐림. 내일 아침(06~09시)까지 부산·울산 가끔 비. 밤(18~24시)까지 경상남도 곳에 따라 0.1mm 미만 빗방울, 경남서부내륙과 울산의 높은 산지 비 또는 눈."
             ),
             "○ (오늘~내일, 14~15일) 대체로 흐림. 밤(18~24시)까지 도내 곳에 따라 0.1mm 미만 빗방울, 서부내륙의 높은 산지 비 또는 눈."
+        );
+        // 쉼표 마디 — 부산 · 울산 마디만 빼고 강도(빗방울) · 때(오전까지)는 그대로
+        assert_eq!(
+            gn_rules(
+                "오늘 오전까지 울산 가끔 비, 부산, 경상남도 빗방울. 내일 오후~모레 오전 부울경 가끔 비."
+            ),
+            "오늘 오전까지 도내 빗방울. 내일 오후~모레 오전 도내 가끔 비."
+        );
+        assert_eq!(
+            gn_rules(
+                "대체로 흐림. 오늘 오전(06~12시)까지 울산 한때 비 조금, 부산, 경상남도 0.1mm 미만 빗방울"
+            ),
+            "대체로 흐림. 오늘 오전(06~12시)까지 도내 0.1mm 미만 빗방울"
         );
         assert_eq!(
             gn_rules("○ (모레~글피, 16~17일) 대체로 흐리다가\n맑아짐."),
