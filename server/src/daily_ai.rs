@@ -536,16 +536,50 @@ pub async fn polish_wx(app: &App, texts: &Value, prompt: &str) -> Result<Value, 
 const WX_GUARD: &str = "꼭 지킬 것:
 - 원문에 없는 내용 · 때 · 강도 · 숫자를 만들지 않는다. 확실하지 않으면 원문 그대로 둔다.
 - 부산 · 울산 부분만 빼고, 남는 경남 부분의 강도(빗방울 · 0.1mm 미만 · 한때 비 · 가끔 비)와 때(오전까지 · 저녁까지 · 오후~모레)는 원문 글자 그대로 쓴다.
+- 날씨 현상(빗방울 · 비 · 소나기 · 눈 · 안개 …)은 원문 낱말 그대로 — 0.1mm 미만 빗방울을 소나기로 바꾸는 식으로 다른 현상으로 바꾸지 않는다.
+- 원문에 없는 지역 · 문장을 더하지 않는다.
 - '부울경' 은 경남이 들어 있으니 '도내' 로 쓴다.";
 
-/// AI 답 검사 — 원문에 없는 숫자(시각 · 강수량 · 날짜)가 생긴 칸은 규칙 글로 바꾼다. 바꾼 칸 이름들
+/// 원문에 없으면 AI 가 지어낸 것으로 보는 현상 · 강도 낱말(사용자 2026-12-15 '0.1mm 미만 빗방울' 이 '곳에 따라 소나기' 로)
+const WX_WORDS: [&str; 14] = [
+    "소나기",
+    "빗방울",
+    "진눈깨비",
+    "눈날림",
+    "우박",
+    "뇌우",
+    "천둥",
+    "번개",
+    "돌풍",
+    "안개",
+    "황사",
+    "곳에 따라",
+    "한때",
+    "가끔",
+];
+
+/// 답에 원문에 없는 현상 낱말 · 지역(…내륙 · …해안 · …산지)이 생겼나
+fn wx_new_words(raw: &str, got: &str) -> bool {
+    if WX_WORDS.iter().any(|w| got.contains(w) && !raw.contains(w)) {
+        return true;
+    }
+    let raw_ns: String = raw.chars().filter(|c| !c.is_whitespace()).collect();
+    got.split(|c: char| !c.is_alphanumeric())
+        .map(|w| w.trim_end_matches(['에', '은', '는', '과', '와', '의', '도', '서', '부', '터']))
+        .filter(|w| ["내륙", "해안", "산지"].iter().any(|t| w.ends_with(t)))
+        .any(|w| !raw_ns.contains(w))
+}
+
+/// AI 답 검사 — 원문에 없는 숫자(시각 · 강수량 · 날짜) · 현상 낱말 · 지역이 생긴 칸은 규칙 글로 바꾼다. 바꾼 칸 이름들
 fn wx_check(src: &serde_json::Map<String, Value>, out: &mut Value) -> Vec<String> {
     let mut fixed = vec![];
     for (k, raw) in src {
         let raw = raw.as_str().unwrap_or("");
         let got = out[k].as_str().unwrap_or("").to_string();
         let have = nums(raw);
-        let bad = got.trim().is_empty() || nums(&got).iter().any(|n| !have.contains(n));
+        let bad = got.trim().is_empty()
+            || nums(&got).iter().any(|n| !have.contains(n))
+            || wx_new_words(raw, &got);
         if bad {
             let rule = if k == "prc" {
                 jaenan_core::notice::gn_precip(raw)
@@ -575,6 +609,22 @@ mod tests {
         assert_eq!(wx_check(&src, &mut out), vec!["now".to_string()]);
         assert_eq!(out["now"], "오늘 오전(06~12시)까지 도내 0.1mm 미만 빗방울");
         assert_eq!(out["d1"], "흐림");
+    }
+
+    #[test]
+    fn 기상_다듬기_답에_없는_현상_지역이면_규칙_글로() {
+        let raw = "구름많음. 오늘 밤(18~24시)까지 부산과 울산, 오늘 밤부터 내일 이른새벽(00~03시) 사이 경남서부내륙 0.1mm 미만 빗방울";
+        let src: serde_json::Map<String, Value> =
+            serde_json::from_value(json!({"now": raw, "d1": "흐림"})).unwrap();
+        let mut out = json!({
+            "now": "구름많음. 오늘 밤부터 내일 이른새벽(00~03시) 사이 서부내륙 0.1mm 미만 빗방울\n 북서내륙에는 곳에 따라 소나기",
+            "d1": "흐림"
+        });
+        assert_eq!(wx_check(&src, &mut out), vec!["now".to_string()]);
+        assert!(!out["now"].as_str().unwrap().contains("소나기"));
+        // 원문 낱말 · 지역만 쓴 답은 그대로
+        let mut ok = json!({"now": "구름많음. 오늘 밤부터 내일 이른새벽(00~03시) 사이 서부내륙 0.1mm 미만 빗방울", "d1": "흐림"});
+        assert!(wx_check(&src, &mut ok).is_empty());
     }
 
     fn it(sec: &str, label: &str, what: &str, raw: &str) -> Item {

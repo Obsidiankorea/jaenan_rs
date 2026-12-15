@@ -975,9 +975,11 @@ async function dailyDlg(force, peek) {
     /* 서식 변경 — 일일상황보고 서식(템플릿) 파일을 한글로 열어 직접 고친다(굵기 · 칸 너비 …, 사용자 2026-12-15).
        PC: 내 서식에 베껴 한글로 연다 → 저장하고 이 창으로 돌아오면 미리보기를 다시 그린다. 웹: 내려받기 · 올리기 */
     let tplBack = false;
-    const tplMenu = b => {
-      const m = ov.querySelector(".dtpm"), ts = S.tpl || [], t = ts.find(x => x.now) || ts[0];
+    const tplMenu = async b => {
+      const m = ov.querySelector(".dtpm");
       if (!m.hidden) { m.hidden = true; return; }
+      // 카드에서 곧장 연 창은 서랍이 서식 목록(S.tpl)을 안 읽었다 — 늘 일일상황보고 서식을 따로 읽는다(사용자 2026-12-15 '서식 정보를 못 읽었습니다')
+      const ts = await Promise.resolve(API.templates("daily")).catch(() => []) || [], t = ts.find(x => x.now) || ts[0];
       m.innerHTML = !t ? `<div class="hint">서식 정보를 못 읽었습니다</div>`
         : WEB ? `<button data-tq="get"><b>서식 내려받기</b><small>${esc(t.name)}</small></button><button data-tq="put"><b>고친 서식 올리기</b><small>한글에서 고친 .hwp · .hwpx</small></button>${t.custom ? `<button data-tq="reset"><b>원래 서식으로 되돌리기</b></button>` : ""}`
         : `<button data-tq="open"><b>한글로 열어 고치기</b><small>${t.custom ? "내 서식 · " : "실린 서식을 내 서식에 베껴서 · "}${esc(t.name)}</small></button>${t.custom ? `<button data-tq="reset"><b>원래 서식으로 되돌리기</b><small>고친 것은 지난 서식 폴더로</small></button>` : ""}<button data-tq="redo"><b>미리보기 다시 그리기</b><small>한글에서 저장한 뒤</small></button>`;
@@ -988,7 +990,7 @@ async function dailyDlg(force, peek) {
         m.hidden = true;
         if (a === "open") { tplBack = true; await openTpl(t.path); return; }
         if (a === "redo") { zone("page"); preview(); return; }
-        await tplAct(a); if (a === "reset") { zone("page"); preview(); }
+        await tplAct(a, "daily"); if (a === "reset") { zone("page"); preview(); }
       };
     };
     window.addEventListener("focus", () => { if (tplBack && ov.isConnected) { tplBack = false; zone("page"); preview(); } });
@@ -2014,8 +2016,9 @@ async function openTpl(path) {
 }
 const WEB = document.documentElement.classList.contains("web");
 /* 웹(관리자) — 서버는 한글을 못 여니 내려받아 PC 한글에서 고친 뒤 올린다(server/src/tpl.rs). 올리기는 600KB 조각으로(중계 본문 한도 1MB) */
-async function tplGet() {
-  const r = await API.tpl_get(S.cur.key).catch(e => ({ err: e.message }));
+let TPL_KEY = null;   // 서랍 밖(일일 창)에서 고를 때 그 보고서 키
+async function tplGet(key = S.cur?.key) {
+  const r = await API.tpl_get(key).catch(e => ({ err: e.message }));
   if (!r?.b64) pinGone(r?.err);
   if (!r?.b64) return toast(`<b style="color:var(--bad)">서식을 못 받았습니다</b> ${esc(r?.err || "")}`, 6000);
   const bin = atob(r.b64), u = new Uint8Array(bin.length);
@@ -2025,8 +2028,8 @@ async function tplGet() {
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   toast(`<b>✓</b> ${esc(r.name)} 을 받았습니다 — 한글에서 고쳐 저장한 뒤 [서식 변경 › 고친 서식 올리기]. 누름틀(칸)은 지우지 마세요`, 8000);
 }
-async function tplPut(file) {
-  const key = S.cur.key, b = new Uint8Array(await file.arrayBuffer()), CH = 600 * 1024, n = Math.max(1, Math.ceil(b.length / CH));
+async function tplPut(file, key = S.cur?.key) {
+  const b = new Uint8Array(await file.arrayBuffer()), CH = 600 * 1024, n = Math.max(1, Math.ceil(b.length / CH));
   let r;
   for (let i = 0; i < n; i++) {
     let s = ""; const part = b.subarray(i * CH, (i + 1) * CH);
@@ -2037,19 +2040,19 @@ async function tplPut(file) {
   }
   toast(r?.ok ? `<b>✓</b> 서식을 바꿨습니다 — 다음 만들기부터 이 서식으로(앞 것은 '지난 서식'에)${r.missing?.length ? ` · <b style="color:var(--warn)">빠진 칸</b> ${r.missing.map(esc).join(", ")}` : ""}`
     : `<b style="color:var(--bad)">올리지 못함</b> ${esc(r?.err || "")}`, 9000);
-  if (S.cur?.key === key) loadTpl(S.cur);
+  if (S.cur && S.cur.key === key) loadTpl(S.cur);
 }
-$("tplf").onchange = e => { const f = e.target.files?.[0]; e.target.value = ""; if (f && S.cur) tplPut(f); };
-async function tplAct(act) {
+$("tplf").onchange = e => { const f = e.target.files?.[0], k = TPL_KEY || S.cur?.key; e.target.value = ""; TPL_KEY = null; if (f && k) tplPut(f, k); };
+async function tplAct(act, key = S.cur?.key) {
   $("tplm").hidden = true;
-  if (act === "get") return tplGet();
-  if (act === "put") return $("tplf").click();
+  if (act === "get") return tplGet(key);
+  if (act === "put") { TPL_KEY = key; return $("tplf").click(); }
   if (act === "dir") { await API.template_dir(); return; }
   if (act === "reset") {
-    const r = await API.reset_template(S.cur.key).catch(e => ({ ok: false, err: e.message }));
+    const r = await API.reset_template(key).catch(e => ({ ok: false, err: e.message }));
     if (!r?.ok) pinGone(r?.err);
     toast(r?.ok ? "<b>✓</b> 원래 서식으로 되돌렸습니다 — 고친 것은 '내 서식\\지난 서식'에 있습니다" : `<b style="color:var(--bad)">되돌리지 못함</b> ${esc(r?.err || "")}`, 7000);
-    loadTpl(S.cur);
+    if (S.cur) loadTpl(S.cur);
   }
 }
 /* 웹 서식 변경 핀번호 — 처음 한 번 묻고 이 탭에 둔다(sessionStorage). 서버가 틀렸다 하면 지우고 다시 묻는다 */
