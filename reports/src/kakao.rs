@@ -667,6 +667,21 @@ pub struct Made {
     pub rule: BTreeMap<String, String>,
     /// 기상 글을 무엇으로 — raw(원문) · rule(규칙) · ai(규칙 다음 AI) · fixed(창에서 다듬은 글)
     pub used: &'static str,
+    /// 쓴 자료의 발표 시각 — (이름, 'M.D. HH시 발표'). 통보문 · 특보
+    pub basis: Vec<(String, String)>,
+    /// 통보문 발표 tmFc 그대로('YYYYMMDDHHmm', 못 받았으면 빈 것)
+    pub tmfc: String,
+}
+
+/// 'YYYYMMDDHHmm…' → 'M.D. HH시 발표'
+fn at_text(t: &str) -> Option<String> {
+    let n = |a: usize, b: usize| t.get(a..b).and_then(|x| x.parse::<u32>().ok());
+    Some(format!(
+        "{}.{}. {:02}시 발표",
+        n(4, 6)?,
+        n(6, 8)?,
+        n(8, 10)?
+    ))
 }
 
 /// [`make`] 에 기상 글 원문 · 규칙 글을 함께
@@ -787,12 +802,28 @@ pub fn make_ex(ctx: &mut Ctx, _root: &std::path::Path, a: &KakaoArgs) -> Result<
         alerts: &al,
         t,
     })?;
+    let mut basis = vec![];
+    if let Some(a) = at_text(&tmfc) {
+        basis.push(("기상개황 통보문".to_string(), a));
+    }
+    // 특보 — 지금 발효 중인 것 가운데 가장 늦은 발표
+    if let Some(a) = al
+        .iter()
+        .flatten()
+        .map(|(_, x)| x.tm_fc.as_str())
+        .max()
+        .and_then(at_text)
+    {
+        basis.push(("기상특보".to_string(), a));
+    }
     Ok(Made {
         text: report,
         png,
         raw,
         rule,
         used,
+        basis,
+        tmfc,
     })
 }
 

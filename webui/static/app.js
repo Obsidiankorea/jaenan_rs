@@ -1532,7 +1532,8 @@ async function kakaoDlg() {
     const ov = document.createElement("div"); ov.className = "crop-ov";
     ov.innerHTML = `<div class="crop-box ddlg dv3 dwr dkk" role="dialog" aria-label="카톡보고 ${M}. ${D}.">
       <div class="dl"><div class="dls2">
-        <div class="dtb"><h2 class="dtt">카톡보고<span>${M}. ${D}.(${요일}) ${esc(HH)}시</span></h2></div>
+        <div class="dtb"><h2 class="dtt">카톡보고<span>${M}. ${D}.(${요일}) ${esc(HH)}시</span></h2><div class="dbw"><span class="dbs">기상청 발표 시각</span><div class="dbx"></div></div></div>
+        <div class="dwait kkwait" hidden></div>
         <section data-src="wx" data-hl="wx"><h3 class="dh">☁️ 기상<span class="dhb"><span class="dwxst"></span><button class="dupd" data-q="wxnew" title="기상청 자료(특보 · 통보문 · 관측)를 새로 받습니다"><i>↻</i>새로 받기</button></span></h3>
           <div class="dcard dwxs"><div class="dch"><b>기상 현황 및 전망</b><span style="flex:1"></span><span class="dseg dwv"><b data-wv="raw">원문</b><b data-wv="ai" class="on">✨ 다듬은 글</b><b data-wv="diff">비교</b></span><button class="dib sm" data-q="wxp" title="다듬기 프롬프트">⚙</button></div>
             <div class="dpe" hidden><div class="hint" style="margin-bottom:6px">기상 글을 AI가 다듬을 때 따르는 말 — 설정에 저장됩니다(일일 · 기상상황보고와 함께 씀)</div><textarea class="dpt2" spellcheck="false"></textarea>
@@ -1551,7 +1552,7 @@ async function kakaoDlg() {
     let wxEl = null, wxReady = false, lastR = null, busy = false, again = false, wantFresh = false, tmr = 0, tick = 0, gotWx = false, pngU = "";
     const wxOpts = () => wxEl && window.OPT ? OPT.read(wxEl) : {};
     const wxVals = () => { const o = { kkw_mode: WX.mode, kkw_day: ymd, kkw_src: WX.src }; K.forEach(k => o["kkw_" + k] = WX[k]); return o; };
-    const close = ok => { clearTimeout(tmr); clearInterval(tick); if (pngU) URL.revokeObjectURL(pngU); document.removeEventListener("keydown", onKey); ov.remove(); done(ok); };
+    const close = ok => { clearTimeout(tmr); clearInterval(tick); clearTimeout(waitK); if (pngU) URL.revokeObjectURL(pngU); document.removeEventListener("keydown", onKey); ov.remove(); done(ok); };
     const onKey = e => { if (e.key === "Escape") close(false); };
     document.addEventListener("keydown", onKey);
     const aiSay = s => { const d = ov.querySelector(".dload"); if (!s) { d.hidden = true; return; } d.querySelector("span").textContent = s; d.hidden = false; };
@@ -1596,8 +1597,39 @@ async function kakaoDlg() {
       } catch (er) { if (!auto) toast(`<b style="color:var(--bad)">AI 다듬기 못 함</b> ${esc(er?.message || er)} — 규칙으로 다듬은 글을 넣습니다`, 7000); }
       finally { WX.busy = false; ov.querySelector(".dwxs").classList.remove("busy"); aiSay(null); drawWxText(); }
     };
+    /* 발표 시각 칸 + '통보문 HH시 발표 나오면 자동으로 만들기'(사용자 2026-12-16) — 통보문은 05 · 11 · 17시 발표.
+       보고 시각의 발표가 아직이면 띠로 알리고, 단추를 누르면 2분마다 다시 받다가 나오면 (AI 다듬기 설정대로) 다듬고 바로 만든다 */
+    const KURL = { 개황: "https://www.weather.go.kr/w/weather/forecast/short-term.do", 특보: "https://www.weather.go.kr/w/weather/warning/status.do" };
+    const ISS = [17, 11, 5].find(h => +HH >= h), want = ISS ? `${ymd}${String(ISS).padStart(2, "0")}00` : "";
+    let armed = false, waitK = 0;
+    const showBasis = r => {
+      const find = re => (r.basis || []).find(x => re.test(x.name || ""));
+      ov.querySelector(".dbx").innerHTML = [["개황", /통보문/], ["특보", /특보/]].map(([k, re]) => {
+        const x = find(re), h = (x?.at || "").match(/(\d{1,2})시/);
+        return `<a href="#" data-url="${KURL[k]}" title="${esc(x ? `${x.name} ${x.at}` : k === "특보" ? "발효 중인 특보 없음" : `${k} 못 받음`)} — 기상청에서 보기"><i>${k}</i><b${h ? "" : ' class="no"'}>${h ? h[1].padStart(2, "0") : "—"}<small>${h ? "시" : ""}</small></b></a>`;
+      }).join("");
+      const w = ov.querySelector(".kkwait"), tf = String(r.tmfc || ""), late = want && tf.length >= 10 && tf.slice(0, 12).padEnd(12, "0") < want;
+      clearTimeout(waitK);
+      if (late) {
+        const got = `${+tf.slice(4, 6)}/${+tf.slice(6, 8)} ${tf.slice(8, 10)}시`;
+        w.innerHTML = armed
+          ? `⏳ 통보문 <b>${String(ISS).padStart(2, "0")}시</b> 발표를 기다리는 중 — 나오면 ${WX.mode === "ai" ? "AI로 다듬고 " : ""}<b>저절로 만듭니다</b>(2분마다 확인 · 창은 열어 두세요) <a href="#" class="dlnk" data-q="kkoff">그만두기</a>`
+          : `⏳ 통보문 <b>${String(ISS).padStart(2, "0")}시</b> 발표가 아직입니다 — 지금은 ${got} 발표로 그렸습니다 <button class="btn sm pri" data-q="kkon">${String(ISS).padStart(2, "0")}시 발표 나오면 자동으로 만들기</button>`;
+        w.hidden = false;
+        if (armed) waitK = setTimeout(() => { wantFresh = true; preview(); }, 120000);
+      } else {
+        w.hidden = true;
+        if (armed && tf) { armed = false; autoGo(); }
+      }
+    };
+    const autoGo = async () => {
+      toast(`<b>✓</b> 통보문 ${String(ISS).padStart(2, "0")}시 발표가 나왔습니다 — ${WX.mode === "ai" ? "다듬고 " : ""}만듭니다`, 5000);
+      for (let i = 0; i < 4 && !WX.busy && WX.mode === "ai" && !K.some(k => WX[k]); i++) await new Promise(r => setTimeout(r, 500));   // 저절로 다듬기가 시작되기를 잠깐
+      while (WX.busy) await new Promise(r => setTimeout(r, 500));
+      ov.querySelector('[data-q="ok"]')?.click();
+    };
     const showWx = r => {
-      lastR = r;
+      lastR = r; showBasis(r);
       const warn = (r.log || []).filter(l => /^(⚠|📢)/.test(l)), st = ov.querySelector(".dwxst");
       st.textContent = warn.length ? `알림 ${warn.length}` : (r.when ? `${r.when} 조회` : ""); st.title = (r.log || []).join("\n"); st.classList.toggle("warn", !!warn.length);
       if (K.some(k => WX[k] && (WX.src[k] || "").trim() !== (r.wxtext?.[k] || "").trim())) { K.forEach(k => WX[k] = ""); WX.src = {}; WX.ran = false; }   // 새 발표 — 옛 원문을 다듬은 글은 버린다
@@ -1628,12 +1660,17 @@ async function kakaoDlg() {
         if (again) { again = false; preview(); }
       }, 300);
     };
+    ov.addEventListener("click", e => {
+      const u = e.target.closest(".dbx [data-url]"); if (u) { e.preventDefault(); Promise.resolve(API.open_url(u.dataset.url)).then(ok => { if (ok == null) window.open(u.dataset.url, "_blank"); }); }
+    });
     ov.addEventListener("click", async e => {
       const wv = e.target.closest("[data-wv]"); if (wv) { WX.view = wv.dataset.wv; if (wv.dataset.wv !== "diff") WX.mode = wv.dataset.wv; drawWxText(); P("저장", wxVals()).catch(() => { }); preview(); return; }
       const b = e.target.closest("[data-q]"), q = b?.dataset.q; if (!q) return;
       if (b.tagName === "A") e.preventDefault();
       if (q === "x") return close(false);
       if (q === "wxnew") { wantFresh = true; preview(); return; }
+      if (q === "kkon") { armed = true; wantFresh = true; preview(); return; }
+      if (q === "kkoff") { armed = false; if (lastR) showBasis(lastR); return; }
       if (q === "wxai") { wxAI(false); return; }
       if (q === "wxp") { const pe = ov.querySelector(".dpe"); pe.hidden = !pe.hidden; pe.querySelector("textarea").value = WX.prompt; return; }
       if (q === "wxpx") { ov.querySelector(".dpe").hidden = true; return; }

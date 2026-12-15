@@ -883,6 +883,8 @@ pub fn kakao_live(
         "png": base64::engine::general_purpose::STANDARD.encode(&m.png),
         "wxtext": wx,
         "used": m.used,
+        "basis": m.basis.iter().map(|(n, at)| json!({"name": n, "at": at})).collect::<Vec<_>>(),
+        "tmfc": m.tmfc,
         "log": log,
         "when": chrono::Local::now().format("%H:%M").to_string(),
     }))
