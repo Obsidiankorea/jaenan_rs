@@ -854,7 +854,7 @@ fn situation(
                 })
                 .unwrap_or(0),
             show_places: lb("alert_show_places", true),
-            pre: b("alert_pre"),
+            pre: a.get("alert_pre").and_then(Value::as_bool).unwrap_or(true), // 예비특보 포함 — 기본 켬(사용자 2026-12-16)
             compact,
         },
         rain: None,

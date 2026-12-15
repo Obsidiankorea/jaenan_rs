@@ -100,8 +100,8 @@
     "wicon_weather": "icon",
     "wicon_daily": "icon",
     "wicon_mm": 8,
-    "alert_pre_weather": false,
-    "alert_pre_daily": false,
+    "alert_pre_weather": true,
+    "alert_pre_daily": true,
     "wait_1700": false
    },
    "ints": [
@@ -130,8 +130,8 @@
     "wicon_weather": "icon",
     "wicon_daily": "icon",
     "wicon_mm": 8,
-    "alert_pre_weather": false,
-    "alert_pre_daily": false
+    "alert_pre_weather": true,
+    "alert_pre_daily": true
    },
    "ints": [
     "daw_per_sigun",

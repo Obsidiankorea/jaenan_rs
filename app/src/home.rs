@@ -140,7 +140,20 @@ fn read_json(p: PathBuf) -> Map<String, Value> {
 }
 
 pub fn prefs() -> Map<String, Value> {
-    read_json(root().join("main_prefs.json"))
+    let path = root().join("main_prefs.json");
+    let mut p = read_json(path.clone());
+    // 예비특보 포함을 한 번 켠다 — 예전 기본(끔)이 [저장]으로 파일에 박혀 예비특보가 안 나왔다(사용자 2026-12-16 '예비특보 다 표시').
+    // 표시 하나를 남겨 그 뒤 사용자가 끈 것은 그대로 둔다
+    const MARK: &str = "alert_pre_on_20261216";
+    if !p.is_empty() && !p.contains_key(MARK) {
+        for k in ["alert_pre_daily", "alert_pre_weather", MARK] {
+            p.insert(k.into(), Value::Bool(true));
+        }
+        if let Ok(b) = serde_json::to_vec_pretty(&p) {
+            let _ = std::fs::write(&path, b);
+        }
+    }
+    p
 }
 pub fn emergency_prefs() -> Map<String, Value> {
     read_json(root().join("emergency_prefs.json"))

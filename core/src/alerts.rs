@@ -375,7 +375,7 @@ pub struct TextOpts {
     pub valid_only: bool,
     pub soon_hours: i64,
     pub show_places: bool,
-    /// 예비특보 포함(보고서 옵션 `alert_pre_weather` · `alert_pre_daily`, 기본 끔) — 켜면 예비특보를 특보와 같은 꼴의
+    /// 예비특보 포함(보고서 옵션 `alert_pre_weather` · `alert_pre_daily`, 보고서 기본 켬 — 이 구조체 기본만 끔) — 켜면 예비특보를 특보와 같은 꼴의
     /// 제 줄(`<호우예비특보2개시군> 김해, 양산 예상 8/16 오후(12~18시)`)로 특보 줄들 아래에. 끄면 예비특보 줄은 없다
     pub pre: bool,
     /// 지역 축약(`hwp_alert_compact` · 서버 `alert_compact` + `alert_compact_n`) — `Some(n)` 이면 육상 특보에서 빠진 구역이
@@ -630,8 +630,9 @@ pub fn report_lines(lines: &[String], base_tm: &str, o: TextOpts) -> Vec<Vec<Run
     } else {
         (rows, vec![])
     };
-    if active.is_empty() {
-        // 발표된 특보가 없으면 '기상특보 없음' 을 먼저 적고 예비특보 줄을 — 예비만 있어도 특보가 있는 것처럼 읽히지 않게
+    if active.is_empty() && pend.is_empty() {
+        // 발표된 특보가 없으면 '기상특보 없음' 을 먼저 적고 예비특보 줄을 — 예비만 있어도 특보가 있는 것처럼 읽히지 않게.
+        // 발효 예정 특보가 있으면 아래 '<풍랑주의> 발효 중 없음 ※ … 발효 예정' 줄로 간다(예전엔 발효 중이 없으면 예정도 버렸다, 사용자 2026-12-16)
         return if pre.is_empty() {
             vec![]
         } else {
@@ -786,9 +787,10 @@ pub fn report_lines(lines: &[String], base_tm: &str, o: TextOpts) -> Vec<Vec<Run
     }
     for (lvlwrn, p) in &pend_text {
         if !used.contains(lvlwrn) {
+            // '<풍랑주의' 를 제 조각으로 — 보고서가 특보 이름을 끝까지('<풍랑주의보') 적는다
             let mut line = vec![
-                Run::plain(&format!("<{lvlwrn}> ")),
-                Run::plain("발효 중 없음"),
+                Run::plain(&format!("<{lvlwrn}")),
+                Run::plain("> 발효 중 없음"),
                 Run::plain("\n"),
             ];
             line.extend(p.iter().cloned());
@@ -842,6 +844,21 @@ mod tests {
     use std::path::PathBuf;
 
     /// 저장본 원문 24개 — 목록 · [특보] 칸 글 모두 파이썬과 같다(golden/alerts, tools/golden_alerts.py)
+    #[test]
+    fn 발효_중이_없어도_발효_예정_특보는_적는다() {
+        let all = vec![
+            "L0,남해동부전해상,X,남해동부바깥먼바다,202612160500,202612160700,풍랑,주의,발표,,="
+                .to_string(),
+        ];
+        let t = report_text(&all, "202612160600", TextOpts::default());
+        assert!(t.contains("<풍랑주의> 발효 중 없음"), "{t}");
+        assert!(t.contains("발효 예정"), "{t}");
+        // 발효 시각이 지나면 발효 중으로
+        let t = report_text(&all, "202612160700", TextOpts::default());
+        assert!(t.starts_with("<풍랑주의"), "{t}");
+        assert!(!t.contains("발효 중 없음"), "{t}");
+    }
+
     #[test]
     fn golden_matches_python() {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../golden/alerts");
