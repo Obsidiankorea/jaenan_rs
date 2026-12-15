@@ -30,6 +30,8 @@ pub struct Dot {
     pub ch: char,
     pub mm: f64,
     pub rgb: String,
+    /// 바닥선에서 띄울 높이(mm) — 0 이면 바닥선에 앉는다
+    pub lift_mm: f64,
 }
 
 /// '#rrggbb' → 한글 색 값(0x00BBGGRR)
@@ -503,6 +505,80 @@ impl Doc {
         None
     }
 
+    /// 누름틀 `name` 이 든 칸(본문이면 그 문단)의 문단들을 한글 줄 나눔 '어절' 로 — '서/부내륙' 처럼 낱말 가운데서 끊기지 않게.
+    /// 문단 모양은 복제해 바꾼다(같은 모양을 쓰는 다른 문단은 그대로). 바꾼 문단 수
+    pub fn keep_words(&mut self, name: &str) -> Result<usize> {
+        let locs: Vec<CellLoc> = self
+            .fields()
+            .into_iter()
+            .filter(|f| f.name == name)
+            .map(|f| {
+                let l = &f.location;
+                (l.section_index, l.para_index, l.cell_path())
+            })
+            .collect();
+        if locs.is_empty() {
+            return Ok(0);
+        }
+        let mut d = self.core.document().clone();
+        let mut made: std::collections::HashMap<u16, u16> = Default::default();
+        let mut n = 0;
+        for (s, p, path) in locs {
+            let Some(mut para) = d.sections.get_mut(s).and_then(|x| x.paragraphs.get_mut(p)) else {
+                continue;
+            };
+            let mut target: Option<&mut Vec<rhwp::model::paragraph::Paragraph>> = None;
+            for (i, &(ctl, cell, cp)) in path.iter().enumerate() {
+                let last = i + 1 == path.len();
+                let paras = match para.controls.get_mut(ctl) {
+                    Some(Control::Table(t)) => t.cells.get_mut(cell).map(|c| &mut c.paragraphs),
+                    Some(Control::Shape(sh)) => sh
+                        .drawing_mut()
+                        .and_then(|dr| dr.text_box.as_mut())
+                        .map(|tb| &mut tb.paragraphs),
+                    _ => None,
+                };
+                let Some(paras) = paras else { break };
+                if last {
+                    target = Some(paras);
+                    break;
+                }
+                let Some(next) = paras.get_mut(cp) else { break };
+                para = next;
+            }
+            let Some(paras) = target else { continue };
+            for q in paras.iter_mut() {
+                let id = q.para_shape_id;
+                let new = match made.get(&id) {
+                    Some(&x) => x,
+                    None => {
+                        let Some(mut ps) = d.doc_info.para_shapes.get(id as usize).cloned() else {
+                            continue;
+                        };
+                        if (ps.attr1 >> 7) & 1 == 0 {
+                            made.insert(id, id);
+                            continue;
+                        }
+                        ps.attr1 &= !(1 << 7); // bit7 = 한글 줄 나눔 단위(0 어절 · 1 글자, HWP5 규격)
+                        ps.raw_data = None;
+                        d.doc_info.para_shapes.push(ps);
+                        let x = (d.doc_info.para_shapes.len() - 1) as u16;
+                        made.insert(id, x);
+                        x
+                    }
+                };
+                if new != id {
+                    q.para_shape_id = new;
+                    n += 1;
+                }
+            }
+        }
+        if n > 0 {
+            self.core.set_document(d);
+        }
+        Ok(n)
+    }
+
     /// 칸 자리(구역, 문단, 경로)의 첫 문단에 조각 글자 — 새로 더한 빈 칸용([`Doc::field_add_rows`]). 넣은 글 길이를 돌려준다
     pub fn rich_at(&mut self, loc: &CellLoc, runs: &[Run]) -> Result<usize> {
         let (s, p, path) = (loc.0, loc.1, &loc.2);
@@ -749,6 +825,18 @@ impl Doc {
         self.core
             .set_shape_properties_native(s, pi, ci, &props.to_string())
             .map_err(e)?;
+        // 글자처럼 취급한 도형은 아래 끝이 글자 바닥선에 앉아 꼭지가 글보다 내려가 보인다(사용자 2026-12-15 — 손으로 만든 문서와 견줌).
+        // 아래 바깥 여백만큼 위로 뜬다 — 동그라미 가운데가 글자 가운데쯤 오게
+        if let Some(Control::Shape(sh)) = self
+            .core
+            .document_mut()
+            .sections
+            .get_mut(s)
+            .and_then(|x| x.paragraphs.get_mut(pi))
+            .and_then(|x| x.controls.get_mut(ci))
+        {
+            sh.common_mut().margin.bottom = mm(d.lift_mm) as _;
+        }
         Ok(())
     }
 
@@ -1127,6 +1215,53 @@ impl Doc {
             .iter()
             .map(|p| p.char_shapes.iter().map(|x| x.char_shape_id).collect())
             .collect())
+    }
+
+    /// 칸(r, c) 글이 차지할 폭 어림(HWPUNIT, 칸 안 여백 포함) — 글자 모양의 크기 · 장평 · 자간으로 센다.
+    /// 한글 · 한자 · 기호는 크기만큼, 숫자 · 영문 · 빈칸 · 문장부호는 반. 가장 긴 문단 기준
+    pub fn cell_text_width(&self, t: &TableAt, r: u16, c: u16) -> Result<u32> {
+        let ci = self.cell_index(t, r, c)?;
+        let cell = &self.table_ref(t)?.cells[ci];
+        let shapes = &self.core.document().doc_info.char_shapes;
+        let mut best = 0f64;
+        for p in &cell.paragraphs {
+            let mut w = 0f64;
+            for (i, ch) in p.text.chars().enumerate() {
+                let id = p
+                    .char_shapes
+                    .iter()
+                    .rev()
+                    .find(|x| x.start_pos as usize <= i)
+                    .map(|x| x.char_shape_id as usize)
+                    .unwrap_or(0);
+                let Some(cs) = shapes.get(id) else { continue };
+                let wide = !(ch.is_ascii() || ch == '\u{2007}');
+                let lang = if wide { 0 } else { 1 };
+                let size = cs.base_size as f64 * cs.relative_sizes[lang].max(1) as f64 / 100.0;
+                let adv =
+                    size * if wide { 1.0 } else { 0.5 } * cs.ratios[lang].max(1) as f64 / 100.0;
+                w += adv + size * cs.spacings[lang] as f64 / 100.0;
+            }
+            best = best.max(w);
+        }
+        Ok(best.ceil() as u32 + cell.padding.left as u32 + cell.padding.right as u32)
+    }
+
+    /// 한 줄 표의 칸 폭을 글에 맞춘다 — `fit` 칸들은 글 폭 + `pad`, 남는 폭은 `rest` 칸에. 표 전체 폭은 그대로.
+    /// 남는 폭이 모자라면(글이 넘치면) 바꾸지 않는다
+    pub fn fit_cols(&mut self, t: &TableAt, fit: &[u16], rest: u16, pad: u32) -> Result<()> {
+        let total = self.table_width(t)?;
+        let mut w = vec![0u32; t.cols as usize];
+        for &c in fit {
+            w[c as usize] = self.cell_text_width(t, 0, c)? + pad;
+        }
+        let rest_min = self.cell_text_width(t, 0, rest)?;
+        let used: u32 = w.iter().sum();
+        if used + rest_min > total {
+            return Ok(());
+        }
+        w[rest as usize] = total - used;
+        self.set_col_widths(t, w)
     }
 
     /// 구역 수

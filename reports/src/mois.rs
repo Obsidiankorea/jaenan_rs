@@ -313,6 +313,7 @@ pub fn dot() -> jaenan_hwp::Dot {
         ch: '●',
         mm: 2.0,
         rgb: DOT_COLOR.into(),
+        lift_mm: 0.8, // 13pt 글 가운데쯤(사용자 2026-12-15 "꼭지가 좀 아래에")
     }
 }
 

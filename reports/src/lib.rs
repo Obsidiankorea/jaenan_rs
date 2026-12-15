@@ -553,6 +553,29 @@ mod trim_tests {
     }
 }
 
+/// 글 속 시각 괄호 '(06~12시)' · '(21~24)' 를 윗첨자 조각으로 — 앞말과 빈칸 없이 붙어 있어 어절 줄 나눔에서 함께 다닌다
+pub fn time_sup(t: &str) -> Vec<Run> {
+    static RE: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"\(\d{2}~\d{2}시?\)").unwrap());
+    let mut out = vec![];
+    let mut at = 0;
+    for m in RE.find_iter(t) {
+        if m.start() > at {
+            out.push(run(&t[at..m.start()]));
+        }
+        out.push(Run {
+            text: m.as_str().into(),
+            superscript: true,
+            ..Default::default()
+        });
+        at = m.end();
+    }
+    if at < t.len() || out.is_empty() {
+        out.push(run(&t[at..]));
+    }
+    out
+}
+
 /// [다우지점] 칸 머리(kma_data_processor.다우지점_머리글)
 pub const DAW_HEAD: &str = "※다우지점 : ";
 
@@ -800,7 +823,24 @@ pub fn situation(
     for i in 0..4 {
         let lines = &full.notice.precip[i];
         // 일일상황보고는 예상 강수량을 [강수량] 칸에 둔다 — 날마다 칸 아래로 나누지 않는다(사용자 2026-12-15 되돌림)
-        if lines.is_empty() || ctx.kind == Kind::Daily {
+        if ctx.kind == Kind::Daily {
+            // 오늘 · 내일 칸 — 글은 그날 것만, '(06~12시)' 시각은 윗첨자로 앞말에 붙인다(사용자 2026-12-15)
+            let k = format!("동네예보 통보문{}", i + 1);
+            let ok = |s: &str| !s.trim().is_empty() && s.trim() != "none";
+            let body = full
+                .v
+                .get(&k)
+                .filter(|s| ok(s))
+                .cloned()
+                .or_else(|| full.notice.days.get(i).filter(|s| ok(s)).cloned());
+            if let Some(b) = body
+                && names.contains(&k)
+            {
+                rich.push((k, time_sup(&b)));
+            }
+            continue;
+        }
+        if lines.is_empty() {
             continue;
         }
         let body = &full.notice.days[i];
@@ -859,6 +899,20 @@ pub fn situation(
             }
             Ok(_) => {}
             Err(e) => made.skipped.push(format!("{cell}: {e}")),
+        }
+    }
+    if ctx.kind == Kind::Daily {
+        // 낱말 가운데서 줄이 끊기지 않게('서/부내륙') — 오늘 · 내일 · 종합 칸은 한글 줄 나눔을 어절로
+        for k in [
+            "종합",
+            "동네예보 통보문1",
+            "동네예보 통보문2",
+            "동네예보 통보문3",
+            "동네예보 통보문4",
+        ] {
+            if let Err(er) = doc.keep_words(k) {
+                made.skipped.push(format!("{k} 어절 줄 나눔: {er}"));
+            }
         }
     }
     // 특보 둘째 줄부터 — 표에 줄을 더해 꼭지와 함께(못 더하면 첫 줄 칸 끝에 줄바꿈으로 이어 붙인다)
