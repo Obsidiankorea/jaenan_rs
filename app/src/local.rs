@@ -699,6 +699,43 @@ fn wx_ai(
     }
 }
 
+/// 상황판단회의 기상 글 AI 다듬기 — 기상상황보고와 같은 서버 길(/api/daily-ai kind wx) · 같은 프롬프트(wx_prompt).
+/// 못 하면 None(규칙 글 그대로)
+fn meeting_wx_ai(
+    texts: &std::collections::BTreeMap<String, String>,
+) -> Option<std::collections::BTreeMap<String, String>> {
+    use serde_json::{Value, json};
+    let p = crate::panels::prefs();
+    let prompt = p.get("wx_prompt").and_then(Value::as_str).unwrap_or("");
+    let body = json!({"kind": "wx", "texts": texts, "prompt": prompt});
+    match tauri::async_runtime::block_on(crate::server::post_json("/api/daily-ai", &body, 90)) {
+        Ok(r) if r["texts"].is_object() => {
+            jaenan_core::temps::push_note(
+                "기상 글을 AI 로 다듬었다(부산 · 울산 빼기 · 경남 강수량만)".into(),
+            );
+            Some(
+                r["texts"]
+                    .as_object()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
+                    .collect(),
+            )
+        }
+        Ok(r) => {
+            jaenan_core::temps::push_note(format!(
+                "기상 글 AI 다듬기 못 함 — 규칙으로만 ({})",
+                r["error"].as_str().unwrap_or("답 없음")
+            ));
+            None
+        }
+        Err(e) => {
+            jaenan_core::temps::push_note(format!("기상 글 AI 다듬기 못 함 — 규칙으로만 ({e})"));
+            None
+        }
+    }
+}
+
 /// 오늘 · 내일 통보문이 같은 글인가 — [`jaenan_reports::same_days`]
 pub fn same_days(days: &[String]) -> bool {
     jaenan_reports::same_days(days)
@@ -1099,6 +1136,10 @@ pub fn climate(
                         .then_some(crate::bangjae::sigun_avg as n::BangjaeRain),
                     wind_bangjae: (s("rain_src").as_deref() == Some("bangjae"))
                         .then_some(crate::bangjae::sigun_wind as n::BangjaeRain),
+                    // 기상 글 — 규칙 다음 AI(보고서 서버). 샘플 · 시험이면 규칙만
+                    polish: (!crate::sample::active() && !cfg!(test))
+                        .then_some(meeting_wx_ai as n::WxPolish),
+                    fit: Some(jaenan_reports::fit_from(&crate::panels::prefs())),
                 };
                 n::meeting(&mut ctx, &env, &a, &out).map(|b| basis = b)
             }

@@ -1218,6 +1218,9 @@ fn hangul(
                 // 스방은 행망 PC 에서만 — 서버는 늘 기상청 AWS
                 rain_bangjae: None,
                 wind_bangjae: None,
+                // 기상 글은 규칙만(부산 · 울산 빼기 · 경남 강수량만) — AI 다듬기는 PC 앱 길
+                polish: None,
+                fit: None,
             };
             if raw.get("rain_src").map(crate::jobs::as_text).as_deref() == Some("bangjae") {
                 jaenan_core::temps::push_note(

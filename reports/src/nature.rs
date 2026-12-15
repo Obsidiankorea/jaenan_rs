@@ -1041,6 +1041,54 @@ pub struct MeetingArgs {
     pub rain_bangjae: Option<BangjaeRain>,
     /// 순간최대 풍속 표를 스방에서 — 스방 [강우/강풍] 강풍 목록 {시군: m/s}. None 이면 기상청 AWS(못 받으면 기상청으로 채우고 알린다)
     pub wind_bangjae: Option<BangjaeRain>,
+    /// 기상 글 AI 다듬기 — {now · d1 · d2 · d3 · prc: 규칙 글} → 다듬은 글(못 하면 None). None 이면 규칙만(사용자 2026-12-15)
+    pub polish: Option<WxPolish>,
+    /// 조판 — 넘어간 글 끌어올리기 장평 · 자간 한도. None 이면 [`crate::FIT_DEFAULT`]
+    pub fit: Option<(i32, i32)>,
+}
+
+/// 기상 글 AI 다듬기 함수(PC 는 보고서 서버 /api/daily-ai 로)
+pub type WxPolish = fn(&BTreeMap<String, String>) -> Option<BTreeMap<String, String>>;
+
+/// 상황판단회의 [기상 상황] 칸(종합 · 기상전망1~3 · 예상강수량) 다듬기 — 일일 · 기상상황보고와 같은 규칙
+/// (부산 · 울산만인 마디 빼기 · 경남 줄여 쓰기 · 예상 강수량은 경남 것만), 그다음 AI(있으면). 강수량은 AI 글에도 규칙 한 번 더
+pub fn wx_polish(g: &mut BTreeMap<String, String>, ai: Option<WxPolish>) {
+    use jaenan_core::notice::{gn_precip, gn_rules};
+    const KEYS: [(&str, &str); 5] = [
+        ("종합", "now"),
+        ("기상전망1", "d1"),
+        ("기상전망2", "d2"),
+        ("기상전망3", "d3"),
+        ("예상강수량", "prc"),
+    ];
+    let ok = |s: &str| !s.trim().is_empty() && s.trim() != "-";
+    let put = |g: &mut BTreeMap<String, String>, f: &str, t: String| {
+        g.insert(f.into(), if t.trim().is_empty() { BLANK.into() } else { t });
+    };
+    let mut rule = BTreeMap::new();
+    for (f, k) in KEYS {
+        let Some(v) = g.get(f).filter(|v| ok(v)).cloned() else {
+            continue;
+        };
+        let t = if k == "prc" {
+            gn_precip(&v)
+        } else {
+            gn_rules(&v)
+        };
+        rule.insert(k.to_string(), t.clone());
+        put(g, f, t);
+    }
+    let Some(f) = ai.filter(|_| !rule.is_empty()) else {
+        return;
+    };
+    let Some(out) = f(&rule) else { return };
+    for (fld, k) in KEYS {
+        if rule.contains_key(k)
+            && let Some(t) = out.get(k).filter(|t| !t.trim().is_empty())
+        {
+            put(g, fld, if k == "prc" { gn_precip(t) } else { t.clone() });
+        }
+    }
 }
 
 /// (기간 시작, 끝) → 스방 시군 기간누적 {시군 이름: mm}
@@ -1700,6 +1748,8 @@ pub fn meeting(
         },
     );
     g.extend(outlook_cells(&lines));
+    step("기상 글 다듬기");
+    wx_polish(&mut g, a.polish);
     let groups = group_history(&hist.lines);
     let basis = nature_basis(
         ctx,
@@ -1933,6 +1983,50 @@ pub fn meeting(
     }
     let g: BTreeMap<String, String> = g.into_iter().filter(|(k, _)| names.contains(k)).collect();
     fill_text(&mut doc, &g)?;
+    // 조판 — 끝줄에 한두 글자만 넘어간 문단은 자간 · 장평으로 한 줄 덜(전역 설정 한도, 사용자 2026-12-15)
+    let (r, s) = a.fit.unwrap_or(crate::FIT_DEFAULT);
+    if let Err(e) = doc.squeeze_widows(r, s) {
+        jaenan_core::temps::push_note(format!("끝줄 끌어올리기 못 함 — {e}"));
+    }
     std::fs::write(out, doc.export_hwpx()?).map_err(|e| e.to_string())?;
     Ok(basis)
+}
+
+#[cfg(test)]
+mod wx_tests {
+    use super::*;
+
+    fn ai(t: &BTreeMap<String, String>) -> Option<BTreeMap<String, String>> {
+        let mut o = t.clone();
+        o.insert("d1".into(), "AI 글".into());
+        o.insert(
+            "prc".into(),
+            "* 예상 강수량- 부산: 10mm, 경상남도: 5~30mm".into(),
+        );
+        Some(o)
+    }
+
+    #[test]
+    fn 회의_기상_글은_규칙_다음_ai() {
+        let mut g = BTreeMap::new();
+        g.insert(
+            "종합".into(),
+            "오늘 오전까지 울산 가끔 비, 부산, 경상남도 빗방울.".into(),
+        );
+        g.insert("기상전망1".into(), "대체로 흐림".into());
+        g.insert("기상전망2".into(), "-".into());
+        g.insert(
+            "예상강수량".into(),
+            "* 예상 강수량- 부산: 10mm, 경상남도: 5~30mm".into(),
+        );
+        let mut r = g.clone();
+        wx_polish(&mut r, None);
+        assert_eq!(r["종합"], "오늘 오전까지 도내 빗방울.");
+        assert!(!r["예상강수량"].contains("부산"));
+        assert_eq!(r["기상전망2"], "-");
+        wx_polish(&mut g, Some(ai));
+        assert_eq!(g["기상전망1"], "AI 글");
+        assert!(!g["예상강수량"].contains("부산"));
+        assert_eq!(g["기상전망2"], "-");
+    }
 }

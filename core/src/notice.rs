@@ -603,17 +603,20 @@ mod tests {
 pub fn gn_rules(t: &str) -> String {
     use regex::Regex;
     use std::sync::LazyLock;
-    static CITY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"부산|울산").unwrap());
+    // 부산 · 울산 땅 이름 — '울산서부' 같은 붙은 구역까지 한 덩어리(아니면 '서부'가 경남 말로 보여 '…눈서부'로 깨졌다, 2026-12-15)
+    const CT: &str =
+        r"(?:부산|울산)(?:서부내륙|동부내륙|서부|동부|남부|북부|중부|내륙|해안|앞바다)?";
+    static CITY: LazyLock<Regex> = LazyLock::new(|| Regex::new(CT).unwrap());
     static GN: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"경남|도내|경상남도|서부|동부|남부|북부|중부|내륙|해안|산지|남해|지리산|곳에 따라|대체로|전역")
             .unwrap()
     });
     static AND: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"\s*(과|와)\s*(부산|울산)").unwrap());
+        LazyLock::new(|| Regex::new(&format!(r"\s*(과|와)\s*{CT}")).unwrap());
     static LIST1: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(부산|울산)\s*[,·ㆍ]\s*").unwrap());
+        LazyLock::new(|| Regex::new(&format!(r"{CT}\s*[,·ㆍ]\s*")).unwrap());
     static LIST2: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"\s*[,·ㆍ]\s*(부산|울산)").unwrap());
+        LazyLock::new(|| Regex::new(&format!(r"\s*[,·ㆍ]\s*{CT}")).unwrap());
     static PRE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"경남(서부내륙|동부내륙|남부내륙|북부내륙|중부내륙|서부|동부|남해안|내륙|해안)")
             .unwrap()
@@ -777,6 +780,17 @@ mod gn_rules_tests {
                 "대체로 흐림. 오늘 오전(06~12시)까지 울산 한때 비 조금, 부산, 경상남도 0.1mm 미만 빗방울"
             ),
             "대체로 흐림. 오늘 오전(06~12시)까지 도내 0.1mm 미만 빗방울"
+        );
+        // '울산서부' 같은 붙은 구역도 부산 · 울산 땅 — 글이 깨지지 않게('…눈서부' 였다)
+        assert_eq!(
+            gn_rules("모레 울산서부, 경남내륙 비 또는 눈. 모레 강한 바람"),
+            "모레 내륙 비 또는 눈. 모레 강한 바람"
+        );
+        assert_eq!(
+            gn_rules(
+                "경남서부내륙 오전(09~12시)부터 저녁(18~21시) 사이 가끔 비 또는 눈, 울산서부, 경남내륙(제외 경남서부내륙) 오후(12~18시) 한때 비"
+            ),
+            "서부내륙 오전(09~12시)부터 저녁(18~21시) 사이 가끔 비 또는 눈, 내륙(제외 서부내륙) 오후(12~18시) 한때 비"
         );
         assert_eq!(
             gn_rules("○ (모레~글피, 16~17일) 대체로 흐리다가\n맑아짐."),
