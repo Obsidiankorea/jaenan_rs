@@ -279,6 +279,25 @@ pub fn num(i: usize) -> String {
 pub const FONT: &str = "휴먼명조";
 pub const PT: f64 = 13.0;
 
+/// 꼭지 제목(□1 재난대응 …) 글꼴 — HY헤드라인M 15pt(사용자 2026-12-15)
+pub const HEAD_FONT: &str = "HY헤드라인M";
+pub const HEAD_PT: f64 = 15.0;
+
+/// 제목 줄 — 번호 상자 글자(휴먼명조에 있는 글자)는 그 글꼴 그대로 크기만 15pt, 제목 글은 HY헤드라인M 15pt
+fn head_runs(num: &str, title: &str) -> Vec<ParaRun> {
+    vec![
+        ParaRun {
+            pt: Some(HEAD_PT),
+            ..piece(num, false)
+        },
+        ParaRun {
+            pt: Some(HEAD_PT),
+            font: Some(HEAD_FONT.into()),
+            ..piece(&format!(" {title}"), false)
+        },
+    ]
+}
+
 /// ※ · * 표시 글꼴(사용자 — 돋움체 12pt)
 pub const MARK_FONT: &str = "돋움체";
 pub const MARK_PT: f64 = 12.0;
@@ -390,7 +409,7 @@ pub fn lines(p: &Page2) -> Vec<Vec<ParaRun>> {
     let mut out = vec![];
     let mut n = 0;
     let mut head = |out: &mut Vec<Vec<ParaRun>>, title: &str| {
-        out.push(marks(&format!("{} {title}", num(n)), true));
+        out.push(head_runs(&num(n), title));
         n += 1;
     };
     head(&mut out, "재난대응 능력강화 훈련 및 점검 실시");
@@ -697,6 +716,9 @@ mod tests {
                     r.font.as_deref() == Some(MARK_FONT) && r.pt == Some(MARK_PT)
                 } else if r.text == DOT {
                     r.pt == Some(DOT_PT)
+                } else if r.pt == Some(HEAD_PT) {
+                    // 꼭지 제목 — 번호 상자는 휴먼명조, 제목 글은 HY헤드라인M, 둘 다 15pt
+                    matches!(r.font.as_deref(), Some(FONT) | Some(HEAD_FONT))
                 } else {
                     r.font.as_deref() == Some(FONT) && r.pt == Some(PT)
                 })

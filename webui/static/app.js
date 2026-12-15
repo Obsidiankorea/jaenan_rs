@@ -791,7 +791,7 @@ async function dailyDlg(force, peek) {
       const row = (k, 이름) => {
         const raw = wxRaw(k); if (!raw) return "";
         const body = WX.view === "raw" ? esc(raw) : WX.view === "diff" ? diffH(raw, wxMine(k)) : esc(wxMine(k));
-        return `<div class="wl"><em>${이름}</em><div class="tx" data-k="${k}"${WX.view === "ai" ? ' contenteditable="true" spellcheck="false"' : ""}>${sup(body).replace(/\n/g, "<br>")}</div><i class="wtag" title="보고서에 들어갑니다">보고서</i></div>`;
+        return `<div class="wl"><em>${이름}</em><div class="tx" data-k="${k}"${WX.view === "ai" ? ' contenteditable="true" spellcheck="false"' : ""}>${sup(body).replace(/\n/g, "<br>")}</div></div>`;
       };
       const ref = lastR.wxtext.ref ? `<details class="wref"><summary>기상전망 원문 <i>참고 — 보고서에 넣지 않음</i></summary><div>${sup(esc(lastR.wxtext.ref)).replace(/\n/g, "<br>")}</div></details>` : "";
       const ch = ["now", "d1", "d2"].filter(k => wxRaw(k) && wxRaw(k) !== wxMine(k)).length;
@@ -1178,7 +1178,8 @@ async function dailyDlg(force, peek) {
         if (f) load(k, f, false); else nm.innerHTML = `<b style="color:var(--warn)">어제 것도 없음</b>`;
         return;
       }
-      const nmA = e.target.closest(".dnm"); if (nmA) { e.preventDefault(); if (nmA.dataset.fp) API.open_file(nmA.dataset.fp); return; }
+      const nmA = e.target.closest(".dnm"); if (nmA) { e.preventDefault(); if (nmA.dataset.fp) Promise.resolve(API.open_file(nmA.dataset.fp)).then(ok => { if (ok === false) toast(`<b style="color:var(--bad)">파일을 못 열었습니다</b> ${esc(nmA.dataset.fp)}`, 5000); }); return; }
+      const uA = e.target.closest(".dbx [data-url]"); if (uA) { e.preventDefault(); Promise.resolve(API.open_url(uA.dataset.url)).then(ok => { if (ok == null) window.open(uA.dataset.url, "_blank"); else if (ok === false) toast("기상청 페이지를 못 열었습니다", 4000); }); return; }
       if (e.target.closest("[data-q=wxnew]")) {   // 스방 06시 자료는 06:20쯤 — 그 전이면 알려만 주고 받는다
         const n = new Date(); if (n.getHours() === 6 && n.getMinutes() < 20 && dailyT().slice(0, 8) === baseT().slice(0, 8)) toast("스방 06시 자료는 06:20쯤 올라옵니다 — 지금은 기상청 값이 들어갈 수 있습니다", 5000);
         wantFresh = true; rainBusy(); preview(); return;

@@ -374,7 +374,12 @@ pub async fn api(
         }
         "open_file" => {
             let p = PathBuf::from(s(arg(a, 0)));
-            let ok = st.inner.lock().unwrap().made.contains(&p) && p.is_file();
+            // 만든 파일, 또는 받은 원문서(소방 · 행안부 한글 파일) — 한글 파일만 연다(실행 파일은 열지 않게)
+            let hwp = p
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("hwp") || e.eq_ignore_ascii_case("hwpx"));
+            let ok = (st.inner.lock().unwrap().made.contains(&p) || hwp) && p.is_file();
             json!(
                 ok && app
                     .opener()
