@@ -196,8 +196,18 @@ pub async fn call(app: &tauri::AppHandle, ns: &str, f: &str, a: &[Value]) -> Res
         // ✨ 기상상황 다듬기 — 원문 · 프롬프트를 서버 AI 로(열쇠는 서버에만)
         ("opt_daily" | "opt_weather" | "opt_kakao", "기상다듬기") => {
             let a = arg(0);
-            let body = json!({"kind": "wx", "texts": a["texts"], "prompt": a["prompt"], "prev": a["prev"], "ask": a["ask"]});
-            crate::server::post_json("/api/daily-ai", &crate::panels::with_model(body), 180).await
+            // 구 서버는 ask를 무조건 저장한다. 1회 지시는 별도 필드로만 보낸다.
+            let once =
+                a["share"] != true && a["ask"].as_str().is_some_and(|s| !s.trim().is_empty());
+            let mut body = json!({"kind": "wx", "texts": a["texts"], "prompt": a["prompt"], "prev": a["prev"], "share": a["share"]});
+            body[if once { "once" } else { "ask" }] = a["ask"].clone();
+            let result =
+                crate::server::post_json("/api/daily-ai", &crate::panels::with_model(body), 180)
+                    .await?;
+            if once && result["once"] != true {
+                return Err("서버를 업데이트해야 한 번만 고칠 수 있습니다".into());
+            }
+            Ok(result)
         }
         // 기상 다듬기에 쌓인 '고친 말'(서버) — 인자 0 {op: list|del, at, text}
         ("opt_daily" | "opt_weather" | "opt_kakao", "고친말") => {

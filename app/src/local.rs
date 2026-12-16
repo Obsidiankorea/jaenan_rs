@@ -1039,6 +1039,9 @@ pub fn respond_live(
 ) -> Result<serde_json::Value, String> {
     use serde_json::json;
     let tm12: String = tm.chars().take(12).collect();
+    if tm12.len() != 12 || !tm12.bytes().all(|b| b.is_ascii_digit()) {
+        return Err("기준 일시는 YYYYMMDDHHMM".into());
+    }
     let key = format!(
         "{tm12}|{}|{}|{}|{}|{}",
         over["start"].as_str().unwrap_or(""),
@@ -1089,7 +1092,17 @@ pub fn respond_live(
     let out = dir.join(format!("respond_{}.hwpx", std::process::id()));
     jaenan_reports::respond::fill(&env, d, &sh, &out)?;
     let pages = jaenan_reports::live_pages(&out)?;
+    let data = std::fs::read(&out);
     let _ = std::fs::remove_file(&out);
+    let id = crate::live::remember(
+        "respond",
+        &tm12,
+        vec![(
+            format!("대처상황보고_{tm12}.hwpx"),
+            data.map_err(|e| e.to_string())?,
+        )],
+        log,
+    );
     let alerts: Vec<serde_json::Value> = jaenan_reports::respond::alert_rows(&d.st, d.t)
         .iter()
         .map(|r| {
@@ -1099,7 +1112,7 @@ pub fn respond_live(
         .collect();
     Ok(json!({
         "pages": pages,
-        "alerts": alerts,
+        "snapshot":id, "tm":tm12, "alerts": alerts,
         "alert_ok": d.st.is_some(),
         "title": jaenan_reports::respond::title(d, &sh),
         "start": d.start.format("%Y%m%d").to_string(),
@@ -1144,9 +1157,26 @@ pub fn kakao_live(
     for (k, v) in &m.rule {
         wx.insert(format!("{k}_rule"), json!(v));
     }
+    let date =
+        chrono::NaiveDateTime::parse_from_str(&tm12, "%Y%m%d%H%M").map_err(|e| e.to_string())?;
+    let stem = date.format("카톡보고_%Y%m%d_%H시");
+    let png = base64::engine::general_purpose::STANDARD.encode(&m.png);
+    let id = crate::live::remember(
+        "kakao",
+        &tm12,
+        vec![
+            (
+                format!("{stem}.txt"),
+                jaenan_reports::kakao::file_text(&m.text),
+            ),
+            (format!("{stem}.png"), m.png),
+        ],
+        &log,
+    );
     Ok(json!({
+        "snapshot": id, "tm": tm12,
         "text": m.text,
-        "png": base64::engine::general_purpose::STANDARD.encode(&m.png),
+        "png": png,
         "wxtext": wx,
         "used": m.used,
         "basis": m.basis.iter().map(|(n, at)| json!({"name": n, "at": at})).collect::<Vec<_>>(),

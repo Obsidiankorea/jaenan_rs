@@ -924,7 +924,11 @@ async fn daily_ai_in(app: std::sync::Arc<crate::App>, v: Value) -> Response {
             &v["texts"],
             v["prompt"].as_str().unwrap_or(""),
             &v["prev"],
-            v["ask"].as_str().unwrap_or(""),
+            v["once"]
+                .as_str()
+                .or_else(|| v["ask"].as_str())
+                .unwrap_or(""),
+            v["share"] == true,
         )
         .await
         {

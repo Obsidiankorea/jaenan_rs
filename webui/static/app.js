@@ -32,11 +32,22 @@ const WX_PROMPT_OLD = `- 부산 · 울산만 해당하는 내용은 뺀다. (예
 - 뜻 · 숫자 · 시각 · 날짜는 바꾸지 않고, 빠진 곳 때문에 어색해진 문장만 고친다.
 - ○ · * 머리표와 줄바꿈은 그대로 둔다.`;
 const wxPrompt = s => !s || s.split("\n").slice(1).join("\n").trim() === WX_PROMPT_OLD ? WX_PROMPT0 : s;
-/* 기상 글 '말로 고치기'(사용자 2026-12-16) — ✨ 다듬은 글 아래 입력칸. 고칠 말은 서버에 쌓여 모든 PC 의 다듬기에 붙는다 */
-const wxAskH = WX => `<div class="wask"><input class="wq" placeholder="AI에게 고칠 말 — 예: 오전까지 빗방울은 그대로 둬" value="${esc(WX.askDraft || "")}"><button class="btn sm" data-wq>✨ 고치기</button></div>`;
-const wxAskBind = (b, go, WX) => {
+/* 기상 글 '말로 고치기'(사용자 2026-12-16) — ✨ 다듬은 글 아래 입력칸. 기본은 이번만, 명시적으로 고른 경우에만 공통 지시로 저장 */
+const wxAskH = WX => `<div class="wask"><input class="wq" placeholder="AI에게 고칠 말 — 예: 오전까지 빗방울은 그대로 둬" value="${esc(WX.askDraft || "")}"><button class="btn sm" data-wq>✨ 고치기</button></div><label class="wscope"><input type="checkbox" data-share> 다음부터 모든 PC에도 적용</label>`;
+const wxAskBind = (b, go, WX, restore) => {
   const i = b.querySelector(".wq"), bt = b.querySelector("[data-wq]"); if (!i) return;
-  const run = () => { const s = i.value.trim(); if (!s || WX.busy) return; WX.askDraft = s; go(s); };
+  const run = () => { const s = i.value.trim(); if (!s || WX.busy) return; WX.askDraft = s; go(s, b.querySelector("[data-share]").checked); };
+  if (WX.previous) {
+    const undo = document.createElement("button");
+    undo.className = "btn sm"; undo.textContent = "글 되돌리기";
+    undo.title = "직전 AI 요청 전의 문구를 복원합니다. 공유한 지시는 설정에서 지울 수 있습니다.";
+    undo.onclick = () => {
+      if (WX.busy) return;
+      Object.assign(WX, WX.previous); WX.previous = null;
+      restore();
+    };
+    bt.after(undo);
+  }
   bt.onclick = run; i.oninput = () => WX.askDraft = i.value;
   i.onkeydown = e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); run(); } };
 };
@@ -730,6 +741,148 @@ async function dailyWait() {
 const RAIN_OPT = (cur, first) => (first ? [["1", "1일"], ["2", "2일간"], ["3", "3일간"], ["5", "5일간"], ["7", "7일간"], ["0", "없음"]]
   : [["0", "없음"], ["1", "1일"], ["2", "2일간"], ["3", "3일간"], ["5", "5일간"], ["7", "7일간"]])
   .map(([k, t]) => `<option value="${k}"${String(cur) === k ? " selected" : ""}>${t}</option>`).join("");
+// SVG의 한 줄은 여러 글자 조각으로 나뉜다. 같은 높이의 글을 모아 바뀐 첫 줄을 표시한다.
+function markEditedLine(page, before, after) {
+  if (!before || page.hidden || before === after) return;
+  const rows = svg => {
+    const root = new DOMParser().parseFromString(svg, "image/svg+xml").documentElement;
+    const height = root.viewBox?.baseVal.height || parseFloat(root.getAttribute("height"));
+    const text = new Map();
+    root.querySelectorAll("text[y]").forEach(t => {
+      const y = Math.round(parseFloat(t.getAttribute("y")));
+      if (y > 0 && y <= height) text.set(y, (text.get(y) || "") + t.textContent);
+    });
+    return { height, text };
+  };
+  const old = rows(before), next = rows(after);
+  const y = [...next.text.keys()].sort((a,b) => a-b).find(y => next.text.get(y) !== old.text.get(y));
+  if (!y) return;
+  page.querySelector(".rv-line")?.remove();
+  const line = document.createElement("div");
+  line.className = "rv-line";
+  line.style.top = Math.max(0, y / next.height * 100) + "%";
+  page.append(line);
+  const sc = page.closest(".dp"), rect = line.getBoundingClientRect(), bounds = sc.getBoundingClientRect();
+  if (rect.top < bounds.top || rect.bottom > bounds.bottom) {
+    sc.scrollTop += rect.top - bounds.top - sc.clientHeight / 3;
+  }
+  setTimeout(() => line.remove(), 2200);
+}
+
+// PC 실시간 창 공통. 입력 직후부터 그림의 디코딩이 끝날 때까지 이전 검토본을 내보내지 않는다.
+function liveReview(ov, retry, sourceWarnings = () => []) {
+  const box = ov.querySelector(".dv3"), pane = box.querySelector(".dr"), sc = pane.querySelector(".dp");
+  const doc = sc.querySelector(".dpp"), ok = pane.querySelector('[data-q="ok"]');
+  box.classList.add("reviewing");
+  pane.insertAdjacentHTML("afterbegin", `<div class="rv-tools">
+    <button type="button" aria-label="축소">−</button><button type="button" title="너비에 맞추기">폭 맞춤</button><button type="button" aria-label="확대">＋</button>
+    <button type="button" class="rv-state" aria-live="polite"></button></div>
+    <div class="rv-divider" role="separator" aria-orientation="vertical" aria-label="설정 영역 너비" tabindex="0"></div>`);
+  const [minus, fit, plus, status] = pane.querySelectorAll(".rv-tools button");
+  const grip = pane.querySelector(".rv-divider");
+  function split(px) {
+    const size = Math.round(Math.min(box.clientWidth - 390, Math.max(440, px)));
+    box.style.setProperty("--left-width", size + "px");
+    grip.setAttribute("aria-valuenow", size);
+  }
+  grip.setAttribute("aria-valuemin", 440);
+  grip.setAttribute("aria-valuemax", box.clientWidth - 390);
+  grip.setAttribute("aria-valuenow", pane.offsetLeft);
+  grip.onpointerdown = e => grip.setPointerCapture(e.pointerId);
+  grip.onpointermove = e => { if (grip.hasPointerCapture(e.pointerId)) split(e.clientX - box.getBoundingClientRect().left); };
+  grip.onkeydown = e => {
+    if (!["ArrowLeft","ArrowRight"].includes(e.key)) return;
+    e.preventDefault();
+    split(pane.offsetLeft + (e.key === "ArrowLeft" ? -20 : 20));
+  };
+  let zoom = 100;
+  function scale(n) {
+    const old = zoom;
+    zoom = Math.min(250, Math.max(75, n));
+    const x = sc.scrollLeft + sc.clientWidth / 2, y = sc.scrollTop + sc.clientHeight / 2;
+    doc.style.width = zoom + "%";
+    fit.textContent = zoom === 100 ? "폭 맞춤" : zoom + "%";
+    minus.disabled = zoom === 75; plus.disabled = zoom === 250;
+    sc.scrollLeft = x * zoom / old - sc.clientWidth / 2;
+    sc.scrollTop = y * zoom / old - sc.clientHeight / 2;
+  }
+  minus.onclick = () => scale(zoom - 25); plus.onclick = () => scale(zoom + 25); fit.onclick = () => scale(100);
+  sc.addEventListener("wheel", e => {
+    if (!e.ctrlKey) return;
+    e.preventDefault(); scale(zoom + (e.deltaY < 0 ? 25 : -25));
+  }, { passive: false });
+
+  let version = 0, pending = 0, saving = false, current = null, error = "";
+  function update() {
+    ok.disabled = !current || !!pending || saving;
+    const ready = current && !pending;
+    const label = ready ? current.label : pending ? "자료 처리 중…" : "반영 중…";
+    status.textContent = error ? "실패 · 다시 시도" : saving ? "저장 중…" : label;
+    status.title = error || (ready ? "검토 내용 보기" : label);
+    status.disabled = saving || (!ready && !error);
+    status.classList.toggle("warn", !!error || !!current?.warnings.length);
+    pane.setAttribute("aria-busy", String(!error && ok.disabled));
+  }
+  update();
+  async function inspect(item, submit) {
+    const warnings = item.warnings.map(w => `<p class="rv-warning">${esc(w)}</p>`).join("");
+    const body = `<div class="rv-check">${warnings}${item.changes.length ? changeTable(item.changes) : ""}</div>` +
+      `<p>검토한 자료 그대로 저장합니다. 한글에서 최종 쪽 나눔을 확인하세요.</p>`;
+    return await askBox("만들기 전 검토", body, submit ? [["back","돌아가기"],["save","확인 후 만들기",1]] : [["back","닫기",1]], true) === "save";
+  }
+  status.onclick = () => error ? retry() : current && inspect(current, false);
+  return {
+    start() {
+      current = null; error = ""; pane.querySelector(".rv-error")?.remove(); update();
+      return ++version;
+    },
+    async wait(promise) {
+      pending++; update();
+      try { return await promise; } finally { pending--; update(); }
+    },
+    valid: id => id === version && ov.isConnected,
+    async finish(id, r, err) {
+      if (!this.valid(id)) return;
+      try {
+        if (err) throw err;
+        if (!r?.snapshot || !r.tm || !(r.pages?.length || r.png)) throw Error("검토할 결과가 없습니다");
+        const images = [...doc.querySelectorAll("img")];
+        if (!images.length) throw Error("문서를 표시하지 못했습니다");
+        await Promise.all(images.map(m => m.decode()));
+        if (!this.valid(id)) return;
+        const changes = r.changes || [];
+        const warnings = [...sourceWarnings(), ...(r.log || []).filter(s => /^[⚠📢]/u.test(s))];
+        if (r.skipped?.length) warnings.push("채우지 못한 항목 · " + r.skipped.join(", "));
+        if (r.alert_ok === false) warnings.push("특보 자료를 받지 못했습니다.");
+        if (r.age > 1800) warnings.push("조회한 지 30분이 지났습니다.");
+        const quantities = text => (String(text).normalize("NFKC").replace(/\s+/g, "").match(/[+−-]?\d+(?:[.,]\d+)*\s*(?:㎜|mm|㎝|cm|℃|도|명|건|시간|시|분|%|°C)?/gi) || []).join("|");
+        for (const c of changes) if (quantities(c.from) !== quantities(c.to)) warnings.push(c.at + " · 숫자 또는 단위 변경 확인");
+        const label = [warnings.length && "확인 " + warnings.length, changes.length && "변경 " + changes.length].filter(Boolean).join(" · ") || "반영 완료";
+        current = { snapshot: r.snapshot, tm: r.tm, changes, warnings, label };
+      } catch (e) {
+        if (!this.valid(id)) return;
+        error = e?.message || String(e);
+        pane.querySelectorAll(".dwload,.dz").forEach(n => n.remove());
+        pane.insertAdjacentHTML("beforeend", `<div role="alert" class="rv-error">${doc.querySelector("img") ? "이전 미리보기입니다. " : ""}${esc(error)} <button type="button">다시 시도</button></div>`);
+        pane.querySelector(".rv-error button").onclick = retry;
+      }
+      update();
+    },
+    async save(write) {
+      if (ok.disabled || !current || saving) return;
+      const item = current;
+      saving = true; update();
+      try {
+        if ((item.changes.length || item.warnings.length) && !await inspect(item, true)) return;
+        if (!ov.isConnected || current !== item || pending) return;
+        await write();
+        if (ov.isConnected && current === item && !pending) return { _snapshot: item.snapshot, _tm: item.tm };
+      } catch (e) { toast("저장 못 함 · " + esc(e.message || e), 6000); }
+      finally { saving = false; update(); }
+    },
+  };
+}
+
 async function dailyDlg(force, peek) {
   const P = (fn, ...a) => API.p("opt_daily", fn, a).then(r => { if (!r?.ok) throw new Error(r?.err || "실패"); return r.v; });
   let v = {}; try { v = (await P("읽기"))?.v || {}; } catch { }
@@ -755,7 +908,7 @@ async function dailyDlg(force, peek) {
   return new Promise(done => {
     const ov = document.createElement("div"); ov.className = "crop-ov";
     const BOARD = { fire: "https://www.gnfire.go.kr/gnfire/na/ntt/selectNttList.do?mi=292&bbsId=1", mois: "https://www.mois.go.kr/frt/bbs/type001/commonSelectBoardList.do?bbsId=BBSMSTR_000000000336" };
-    const HH = (dailyT().slice(8, 10) || "06");
+    const HH = (t.slice(8, 10) || "06");
     const 요일 = "일월화수목금토"[new Date(+t.slice(0, 4), M - 1, D).getDay()];
     /* 원자료 칸 — 제목 옆 작은 회색 파일 이름(누르면 열기) · [파일] [홈페이지] 🔗 · AI */
     const sec = (k, 제목, pg) => `<section data-src="${k}" data-pg="${pg}" data-hl="${k}"><h3 class="dh">${제목}<a class="dnm" href="#" title="받은 파일 열기"></a></h3>
@@ -786,6 +939,16 @@ async function dailyDlg(force, peek) {
         <div class="dlp" hidden></div>
       </div></div>`;
     document.body.append(ov);
+    const review = !LIVEP ? null : liveReview(ov, () => { wantFresh = true; preview(); }, () => {
+      const warnings = [];
+      for (const [key, title] of [["fire", "소방"], ["mois", "행안부"]]) {
+        const src = S2[key];
+        if (src.skip) continue;
+        if (!src.m) warnings.push(title + " 원자료를 확인하지 못했습니다.");
+        else if (src.wrongDay) warnings.push(title + " 원자료의 날짜를 확인하세요.");
+      }
+      return warnings;
+    });
     const box = ov.querySelector(".ddlg"), pv = ov.querySelector(".dpp"), pst = ov.querySelector(".dpst"), cnt = document.createElement("i");
     let R = [v.rain1 ?? "1", v.rain2 ?? "0"].map(x => +x || 0).filter(x => x > 0);   // 강수량 줄 — N일간(N일 앞 00시부터)
     const PROMPT0 = WX_PROMPT0;
@@ -794,11 +957,12 @@ async function dailyDlg(force, peek) {
     const el = k => ov.querySelector(`section[data-src="${k}"]`);
     const picks = (k, g) => [...(el(k)?.querySelectorAll(`${g ? `.p2g[data-k="${g}"] ` : ""}input[type=checkbox]:not(.dskip):checked`) || [])].map(i => i.value);
     const sameAI = () => { const a = ai.map(x => x.key).sort().join("\n"), b = picks("fire").sort().join("\n"); return !!a && a === b; };
+    const wxVals = () => ({ wx_pick: WX.mode, wx_day: ymd, wx_now: WX.now, wx_d1: WX.d1, wx_d2: WX.d2, wx_prc: WX.prc, wx_src: WX.src });
     const values = () => ({
       pick_day: ymd, pick_at: Date.now(), p1_ai: sameAI() ? ai.map(x => ({ key: x.key, body: x.body })) : [],
       p1_fire: S2.fire.skip ? skipKey : S2.fire.path, p1_pick: picks("fire"),
       rain1: String(R[0] || 0), rain2: String(R[1] || 0), daw_show: dawOn,
-      wx_pick: WX.mode, wx_day: ymd, wx_now: WX.now, wx_d1: WX.d1, wx_d2: WX.d2, wx_prc: WX.prc, wx_src: WX.src, ...(logoSel ? { logo: logoSel } : {}),
+      ...wxVals(), ...(logoSel ? { logo: logoSel } : {}),
       ...(p2on ? { p2_mois: S2.mois.path, p2_pick_b: picks("mois", "p2_pick_b"), p2_pick_a: picks("mois", "p2_pick_a"), p2_pick_x: picks("mois", "p2_pick_x"), p2_ai: ai2 || {} } : {}),
     });
     /* 오른쪽 — 고른 대로 서식을 채워 쪽마다(늦게 온 옛 답은 버린다) */
@@ -817,9 +981,10 @@ async function dailyDlg(force, peek) {
       st.textContent = warn.length ? `알림 ${warn.length}` : ""; st.title = (r.log || []).join("\n");
       st.classList.toggle("warn", r.age > 1800 || !!warn.length);
       const q = ov.querySelector(".dqt"); if (q) { q.textContent = r.when ? `${r.when} 조회` : ""; q.title = r.age > 1800 ? "받은 지 30분이 넘었습니다" : ""; q.classList.toggle("old", r.age > 1800); }
-      drawWx(); drawWxText();
+      drawWx();
       // 다듬은 글의 원문이 지금 원문과 다르면(기상청 새 발표) 버리고 다시 다듬는다 — 옛 원문을 다듬은 글이 남던 것(사용자 2026-12-15)
-      if (["now", "d1", "d2", "prc"].some(k => WX[k] && (WX.src[k] || "").trim() !== (r.wxtext?.[k] || "").trim())) { ["now", "d1", "d2", "prc"].forEach(k => WX[k] = ""); WX.src = {}; WX.ran = false; }
+      if (["now", "d1", "d2", "prc"].some(k => WX[k] && (WX.src[k] || "").trim() !== (r.wxtext?.[k] || "").trim())) { ["now", "d1", "d2", "prc"].forEach(k => WX[k] = ""); WX.src = {}; WX.ran = false; WX.previous = null; }
+      drawWxText();
       if (!WX.ran && !WX.now && !WX.d1 && !WX.d2 && !WX.prc && WX.mode === "ai" && (r.wxtext?.now || r.wxtext?.d1)) wxAI(true);   // 그날 다듬은 글이 없으면 한 번 저절로
     };
     /* 기상상황 — 원문 · ✨ 다듬은 글(손으로 고침) · 비교(빠진 곳 빨강 · 더한 곳 초록) */
@@ -845,7 +1010,10 @@ async function dailyDlg(force, peek) {
       const ref = lastR.wxtext.ref ? `<details class="wref"><summary>기상전망 원문 <i>참고 — 보고서에 넣지 않음</i></summary><div>${sup(esc(lastR.wxtext.ref)).replace(/\n/g, "<br>")}</div></details>` : "";
       const ch = ["now", "d1", "d2", "prc"].filter(k => wxRaw(k) && wxRaw(k) !== wxMine(k)).length;
       b.innerHTML = row("now", "현황") + row("d1", `오늘 ${M}.${D}.`) + row("d2", (() => { const x = new Date(+t.slice(0, 4), M - 1, D + 1); return `내일 ${x.getMonth() + 1}.${x.getDate()}.`; })()) + row("prc", "강수량") + (lastR.wxtext.same ? `<div class="wl"><em>내일</em><div class="tx" style="color:var(--ink3);font-size:12.5px">오늘과 같은 글(이틀 묶음) — 내일 칸은 비웁니다 · 칸 합치기는 나중에 조판 후처리에서</div></div>` : "") + ref + (WX.view === "ai" ? `<p class="dwn">${WX.now || WX.d1 || WX.d2 ? "✨ AI가 다듬은 글" : "규칙으로 다듬은 글"}${ch ? "" : " · 바뀐 곳 없음"} · 글을 눌러 바로 고칠 수 있습니다<a href="#" class="dlnk" data-q="wxai">✨ 다시 다듬기</a></p>${wxAskH(WX)}` : WX.view === "raw" ? `<p class="dwn">원문 그대로 넣습니다</p>` : "");
-      wxAskBind(b, s => wxAI(false, s), WX);
+      wxAskBind(b, (s, share) => wxAI(false, s, share), WX, () => {
+        drawWxText(); preview();
+        P("저장", wxVals()).catch(er => toast("복원한 글 저장 실패 · " + esc(er.message), 5000));
+      });
       b.querySelectorAll("[contenteditable]").forEach(d => d.onblur = () => {
         const t = d.innerText.replace(/ /g, " ").trim(); if (t === wxMine(d.dataset.k)) return;
         WX[d.dataset.k] = t; WX.src = Object.fromEntries(["now", "d1", "d2", "prc"].map(k => [k, wxRaw(k)]));
@@ -853,14 +1021,18 @@ async function dailyDlg(force, peek) {
         zone("wx"); preview();
       });
     };
-    const wxAI = async (auto, ask) => {
+    const track = p => review ? review.wait(p) : p;
+    const wxAI = (auto, ask, share) => track(doWxAI(auto, ask, share));
+    const doWxAI = async (auto, ask, share = false) => {
       if (WX.busy || !lastR?.wxtext) return;
       const texts = { now: wxRaw("now"), d1: wxRaw("d1"), d2: wxRaw("d2"), prc: wxRaw("prc") }; if (!texts.now && !texts.d1 && !texts.d2 && !texts.prc) return;
       WX.busy = true; WX.ran = true; ov.querySelector(".dwxs")?.classList.add("busy"); aiSay(ask ? "AI가 말씀대로 고치는 중" : "AI가 기상 글 다듬는 중");
       try {
-        const r = await P("기상다듬기", { texts, prompt: WX.prompt, ...(ask ? { ask, prev: Object.fromEntries(Object.keys(texts).map(k => [k, wxMine(k)])) } : {}) });
+        const r = await P("기상다듬기", { texts, prompt: WX.prompt, ...(ask ? { ask, share, prev: Object.fromEntries(Object.keys(texts).map(k => [k, wxMine(k)])) } : {}) });
         if (r?.ok === false) throw new Error(r.error || "서버 AI 실패");
-        if (ask) { WX.askDraft = ""; toast(r.saved ? "<b>✓</b> 고쳤습니다 — 이 말은 서버에 쌓여 다음 다듬기부터 모든 PC가 씁니다(⚙에서 보고 지우기)" : "<b>✓</b> 고쳤습니다", 6000); }
+        if (!ov.isConnected || Object.entries(texts).some(([k, text]) => wxRaw(k) !== text)) return;
+        WX.previous = auto ? null : { src: WX.src, ...Object.fromEntries(Object.keys(texts).map(k => [k, WX[k]])) };
+        if (ask) { WX.askDraft = ""; toast(r.saved ? "<b>✓</b> 고쳤습니다 — 이 말은 서버에 쌓여 다음 다듬기부터 모든 PC가 씁니다(⚙에서 보고 지우기)" : share ? "고쳤지만 공통 지시를 저장하지 못했습니다" : "이번 요청에만 적용했습니다", 6000); }
         for (const k of ["now", "d1", "d2", "prc"]) WX[k] = String(r.texts?.[k] || "").trim();
         WX.mode = "ai"; WX.view = "ai"; WX.src = texts;
         P("저장", { wx_day: ymd, wx_now: WX.now, wx_d1: WX.d1, wx_d2: WX.d2, wx_prc: WX.prc, wx_src: WX.src, wx_pick: "ai" }).catch(() => { });
@@ -916,7 +1088,7 @@ async function dailyDlg(force, peek) {
     const rainBusy = () => { ov.querySelector(".dwt")?.classList.add("busy"); zone("rain"); };
     let drawN = 0, svgs = [];
     const pgEls = () => [...pv.querySelectorAll(".dpg")];
-    const draw = async r => {
+    const draw = async (r, rev) => {
       const my = ++drawN, pages = r.pages || [];
       const jobs = pages.map((sv, i) => {
         if (svgs[i] === sv && pgEls()[i]) return null;          // 그대로인 쪽은 손대지 않는다
@@ -924,11 +1096,12 @@ async function dailyDlg(force, peek) {
         return m.decode().catch(() => { }).then(() => ({ i, m, u, sv }));
       });
       const got = (await Promise.all(jobs)).filter(Boolean);
-      if (my !== drawN) { got.forEach(g => URL.revokeObjectURL(g.u)); return; }   // 그새 더 새 것이 왔다
+      if (my !== drawN || !ov.isConnected || (review && (rev ? !review.valid(rev) : gotWx))) { got.forEach(g => URL.revokeObjectURL(g.u)); return; }   // 그새 더 새 것이 왔다
       for (const g of got) {
         let el = pgEls()[g.i];
         if (!el) { el = document.createElement("div"); el.className = "dpg"; el.innerHTML = `<span class="dpgb">${g.i + 1}쪽 ${g.i === 0 ? "기상 · 소방" : "행안부"}</span>`; pv.append(el); }
         const old = el.querySelector("img"); if (old) { URL.revokeObjectURL(old.src); old.replaceWith(g.m); } else el.prepend(g.m);
+        if (g.i === PG - 1) markEditedLine(el, svgs[g.i], g.sv);
         svgs[g.i] = g.sv; urls[g.i] = g.u; anchors[g.i] = null;
         if (g.i === 0) logoSpot(el, g.sv);
       }
@@ -1065,6 +1238,8 @@ async function dailyDlg(force, peek) {
     /* 가져오는 중 — 오른쪽 위 작은 AI 풍 알약(문서를 가리지 않게, 사용자 2026-12-15 "가져오는 건지 가만히 있는 건지") */
     const aiSay = t => { const d = ov.querySelector(".dload"); if (!d) return; if (!t) { d.hidden = true; return; } d.querySelector("span").textContent = t; d.hidden = false; };
     const preview = () => {
+      if (!ov.isConnected) return;
+      const rev = review?.start();
       clearTimeout(tmr);
       tmr = setTimeout(async () => {
         // 실시간은 한 번에 하나만 — 받는 중에 바뀐 것은 끝난 뒤 한 번 더(요청이 줄줄이 쌓여 마지막 것을 한참 기다리던 것), 기상 옵션 판이 그려진 뒤부터
@@ -1081,20 +1256,21 @@ async function dailyDlg(force, peek) {
         } else { pst.textContent = svgs.length ? "다시 그리는 중…" : "미리보기 그리는 중…"; aiSay(svgs.length ? "다시 그리는 중" : "미리보기 그리는 중"); }
         clearTimeout(pst._t); pst.classList.remove("gone");
         let r, err = null;
-        try { r = LIVEP ? await P("실시간", { ...wxOpts(), ...values() }, baseT(), fresh) : await P("미리보기", values(), t); } catch (e) { err = e; }
+        try { r = LIVEP ? await P("실시간", { ...wxOpts(), ...values() }, t, fresh) : await P("미리보기", values(), t); } catch (e) { err = e; }
         busy = false; clearInterval(tick);
         if (my === seq) aiSay(null);
-        if (my === seq) {
+        if (my === seq && (!review || review.valid(rev))) {
           if (err) pst.textContent = "⚠ 미리보기 못 그림 — " + (err?.message || err);
           else {
             if (LIVEP) { gotWx = true; showBasis(r); }
-            draw(r);
+            await draw(r, rev);
             const n = (r.pages || []).length, sec = r.ms != null ? `${(r.ms / 1000).toFixed(1)}초` : "";
             pst.textContent = LIVEP && sec ? (r.fresh ? `자료 받음 · ${sec}` : `${sec}`) : `${n}쪽`;
             pst.title = LIVEP ? (r.fresh ? "기상청 · 스방 자료를 새로 받아 그린 시간" : `다시 그린 시간 — 자료는 ${r.when || "앞서"} 받은 것 그대로`) : "";
             clearTimeout(pst._t); pst.classList.remove("gone"); pst._t = setTimeout(() => pst.classList.add("gone"), 3000);
           }
         }
+        await review?.finish(rev, r, err);
         if (again) { again = false; preview(); }
       }, 300);
     };
@@ -1110,7 +1286,8 @@ async function dailyDlg(force, peek) {
     };
     /* 🤖 AI 고르기 · 다듬기(서버) — 소방 파일을 새로 고르면 저절로(사용자 2026-12-13 "기본으로"), 단추는 다시 돌리기 */
     let aiRun = 0;
-    const runAI = async auto => {
+    const runAI = auto => track(pickAI(auto));
+    const pickAI = async auto => {
       const path = S2.fire.path, my = ++aiRun;
       const b = el("fire")?.querySelector("[data-q=ai]");
       const t0 = "🤖 AI로 고르기";
@@ -1127,7 +1304,8 @@ async function dailyDlg(force, peek) {
     /* 🤖 2쪽 — 행안부 글을 서버 AI 가 보고서체로 다듬는다(줄 수 · 숫자는 그대로, 검사에 떨어진 줄은 원문). 파일을 고르면 저절로 */
     let ai2Run = 0;
     const aiNote = (n, msg) => { const e = el("mois")?.querySelector(".dsum"); if (e) e.innerHTML = msg || (n != null ? `🤖 AI가 글 <b>${n}줄</b>을 다듬었습니다 — 오른쪽 미리보기 · 만든 문서에 들어갑니다` : ""); };
-    const runAI2 = async () => {
+    const runAI2 = () => track(polishAI());
+    const polishAI = async () => {
       const path = S2.mois.path, my = ++ai2Run;
       if (!path) return;
       aiNote(null, "🤖 AI가 행안부 글을 다듬는 중…(10초쯤)"); aiSay("AI가 행안부 글 다듬는 중");
@@ -1178,7 +1356,8 @@ async function dailyDlg(force, peek) {
     };
     /* 그날 원자료가 아직 없다 — 어제 것은 단추로만(새벽엔 아직 안 올라왔다, 사용자 2026-12-15) */
     const 아직 = (이름, why) => `<b style="color:var(--warn)">${esc(날)} ${이름} 자료 아직 없음</b>${why ? ` <span title="${esc(String(why))}">ⓘ</span>` : ""} · 보통 06시 조금 넘어 올라옵니다 <span class="dlnk dprev" data-q="prev">어제 것 가져오기</span>`;
-    const load = async (k, p, keep) => {
+    const load = (k, p, keep) => track(loadSource(k, p, keep));
+    const loadSource = async (k, p, keep) => {
       const s = S2[k], e = el(k); if (!e) return;
       const nm = e.querySelector(".dnm"), sum = e.querySelector(".dsum"), ls = e.querySelector(".dls");
       s.path = p; s.keep = keep; s.m = null; ls.innerHTML = ""; sum.textContent = ""; delete nm.dataset.fp;
@@ -1195,6 +1374,7 @@ async function dailyDlg(force, peek) {
       if (s.path !== p) return;
       s.m = m;
       const n = m.name || base(p), ok = k === "fire" ? (!m.end || m.end === ymd) : n.startsWith(yy);
+      s.wrongDay = !ok;
       nm.innerHTML = `${esc(n)}${ok ? "" : ` <b style="color:var(--warn)">⚠ ${esc(날)} 것이 아닌 듯</b>`}`; nm.title = `${p}\n— 눌러 열기`; nm.dataset.fp = p;
       if (k === "fire") { const ch = String(m.summary || "").replace(/^[(（]|[)）]$/g, "").split(/\s*,\s*/).filter(Boolean).map(x => { const q = x.match(/^(.*?)\s*([\d,]+)$/); return q ? `<span>${esc(q[1])}<b>${esc(q[2])}</b></span>` : `<span>${esc(x)}</span>`; }).join("");
         sum.innerHTML = `<div class="dtot" title="상황처리현황 — *창원 건수 포함"><b>${m.total}건</b><span class="chips">${ch}</span></div>`; ls.innerHTML = fireList(m, keep); if (!keep) ai = []; showAI(false); count();
@@ -1231,7 +1411,7 @@ async function dailyDlg(force, peek) {
       }, { passive: true });
     });
     const close = r => { window.removeEventListener("resize", onRz); clearTimeout(tmr); clearInterval(tick); seq++; urls.forEach(u => u && URL.revokeObjectURL(u)); un?.(); un2?.(); un3?.(); ov.remove(); document.removeEventListener("keydown", esck, true); done(r); };
-    const esck = e => { if (e.key === "Escape") { e.stopPropagation(); close(false); } };
+    const esck = e => { if (e.key === "Escape" && !document.querySelector(".crop-ov .crop-box.dwait")) { e.stopPropagation(); close(false); } };
     document.addEventListener("keydown", esck, true);
     ov.addEventListener("change", e => {
       if (e.target.closest(".dwp, .perp, .dpe, .dwxt")) return;           // 적용 · 확인을 눌러야 반영
@@ -1315,6 +1495,12 @@ async function dailyDlg(force, peek) {
       if (q === "pick") { const f = await API.pick_file(S2[k].path.replace(/[\\/][^\\/]*$/, ""), ["한글 (*.hwpx;*.hwp)"]); if (f) load(k, f, false); return; }
       if (q === "get") { S2[k].tried = false; load(k, "", false); return; }
       if (q === "ai") { if (!S2.fire.path) { toast("소방 파일을 먼저 고르세요", 4000); return; } runAI(false); return; }
+      if (q !== "ok") return;
+      if (review) {
+        const result = await review.save(async () => { if (wxEl) await P("저장", wxOpts()); await P("저장", values()); });
+        if (result) close(result);
+        return;
+      }
       try { if (wxEl) await P("저장", wxOpts()); await P("저장", values()); } catch (er) { toast(`<b style="color:var(--bad)">저장 못 함</b> ${esc(er.message || er)}`, 6000); return; }
       close(true);
     });
@@ -1325,13 +1511,13 @@ async function dailyDlg(force, peek) {
       wxEl?.querySelectorAll("[data-dpick]").forEach(b => b.closest(".card2")?.remove());
       const dw = wxEl?.querySelector('[data-sum="daw"]')?.closest("details"); if (dw) dw.hidden = true;   // 표의 다우지점 [수정]이 같은 칸을 고친다
     }).finally(() => { wxReady = true; preview(); });   // 기상 옵션 값이 갖춰진 뒤 실시간 첫 받기(그 전 값으로 한 번 받고 또 받지 않게)
-    (async () => {
+    track((async () => {
       if (!S2.fire.path) try { S2.fire.path = await P("소방찾기", ymd) || ""; } catch { }
       if (p2on && !S2.mois.path) try { S2.mois.path = await P("행안부찾기", ymd) || ""; } catch { }
       load("fire", S2.fire.path, S2.fire.keep);
       if (p2on) load("mois", S2.mois.path, S2.mois.keep);
       preview();
-    })();
+    })());
   });
 }
 window.dailyPick = () => dailyDlg(true);
@@ -1373,11 +1559,12 @@ async function weatherDlg() {
         <div class="dtpm" hidden></div>
       </div></div>`;
     document.body.append(ov);
+    const review = liveReview(ov, () => { wantFresh = true; preview(); });
     const pv = ov.querySelector(".dpp");
     let wxEl = null, wxReady = false, lastR = null, busy = false, again = false, wantFresh = false, tmr = 0, tick = 0, svgs = [], gotWx = false, waitT = 0, tplBack = false;
     const wxOpts = () => wxEl && window.OPT ? OPT.read(wxEl) : {};
     const wxVals = () => { const o = { wxw_pick: WX.mode, wxw_day: ymd, wxw_src: WX.src }; K.forEach(k => o["wxw_" + k] = WX[k]); return o; };
-    const close = ok => { clearTimeout(tmr); clearInterval(tick); clearTimeout(waitT); document.removeEventListener("keydown", onKey); ov.remove(); done(ok); };
+    const close = ok => { ov.querySelectorAll(".dpg img").forEach(img => URL.revokeObjectURL(img.src)); clearTimeout(tmr); clearInterval(tick); clearTimeout(waitT); window.removeEventListener("focus", onFocus); document.removeEventListener("keydown", onKey); ov.remove(); done(ok); };
     const onKey = e => { if (e.key === "Escape" && !ov.querySelector(".dtpm:not([hidden])")) close(false); };
     document.addEventListener("keydown", onKey);
     const aiSay = s => { const d = ov.querySelector(".dload"); if (!s) { d.hidden = true; return; } d.querySelector("span").textContent = s; d.hidden = false; };
@@ -1401,8 +1588,8 @@ async function weatherDlg() {
         w.innerHTML = `⏳ 단기예보 <b>17시</b> 발표를 기다리는 중 — 보통 <b>17:10</b>쯤 · 지금은 ${String(dan).padStart(2, "0")}시 발표로 그렸습니다 <a href="#" class="dlnk" data-q="wxnew">↻ 지금 다시 받기</a>`;
         w.hidden = false; waitT = setTimeout(() => { wantFresh = true; preview(); }, 120000);
       } else w.hidden = true;
+      if (K.some(k => WX[k] && (WX.src[k] || "").trim() !== (r.wxtext?.[k] || "").trim())) { K.forEach(k => WX[k] = ""); WX.src = {}; WX.ran = false; WX.previous = null; }   // 새 발표 — 옛 원문을 다듬은 글은 버린다
       drawWxText();
-      if (K.some(k => WX[k] && (WX.src[k] || "").trim() !== (r.wxtext?.[k] || "").trim())) { K.forEach(k => WX[k] = ""); WX.src = {}; WX.ran = false; }   // 새 발표 — 옛 원문을 다듬은 글은 버린다
       if (!WX.ran && !K.some(k => WX[k]) && WX.mode === "ai" && (r.wxtext?.now || r.wxtext?.d1)) wxAI(true);   // 그날 다듬은 글이 없으면 한 번 저절로
     };
     /* 기상상황 — 원문 · ✨ 다듬은 글 · 비교 */
@@ -1428,20 +1615,27 @@ async function weatherDlg() {
       };
       const ch = K.filter(k => wxRaw(k) && wxRaw(k) !== wxMine(k)).length;
       b.innerHTML = K.map(row).join("") + (WX.view === "ai" ? `<p class="dwn">${K.some(k => WX[k]) ? "✨ AI가 다듬은 글" : "규칙으로 다듬은 글"}${ch ? "" : " · 바뀐 곳 없음"} · 글을 눌러 바로 고칠 수 있습니다<a href="#" class="dlnk" data-q="wxai">✨ 다시 다듬기</a></p>${wxAskH(WX)}` : WX.view === "raw" ? `<p class="dwn">원문 그대로 넣습니다</p>` : "");
-      wxAskBind(b, s => wxAI(false, s), WX);
+      wxAskBind(b, (s, share) => wxAI(false, s, share), WX, () => {
+        drawWxText(); preview();
+        P("저장", wxVals()).catch(er => toast("복원한 글 저장 실패 · " + esc(er.message), 5000));
+      });
       b.querySelectorAll("[contenteditable]").forEach(d => d.onblur = () => {
         const s = d.innerText.replace(/ /g, " ").trim(); if (s === wxMine(d.dataset.k)) return;
         WX[d.dataset.k] = s; WX.src = Object.fromEntries(K.map(k => [k, wxRaw(k)])); P("저장", wxVals()).catch(() => { }); preview();
       });
     };
-    const wxAI = async (auto, ask) => {
+    const track = p => review ? review.wait(p) : p;
+    const wxAI = (auto, ask, share) => track(doWxAI(auto, ask, share));
+    const doWxAI = async (auto, ask, share = false) => {
       if (WX.busy || !lastR?.wxtext) return;
       const texts = {}; K.forEach(k => { const s = wxRaw(k); if (s) texts[k] = s; }); if (!Object.keys(texts).length) return;
       WX.busy = true; WX.ran = true; ov.querySelector(".dwxs").classList.add("busy"); aiSay(ask ? "AI가 말씀대로 고치는 중" : "AI가 기상 글 다듬는 중");
       try {
-        const r = await P("기상다듬기", { texts, prompt: WX.prompt, ...(ask ? { ask, prev: Object.fromEntries(Object.keys(texts).map(k => [k, wxMine(k)])) } : {}) });
+        const r = await P("기상다듬기", { texts, prompt: WX.prompt, ...(ask ? { ask, share, prev: Object.fromEntries(Object.keys(texts).map(k => [k, wxMine(k)])) } : {}) });
         if (r?.ok === false) throw new Error(r.error || "서버 AI 실패");
-        if (ask) { WX.askDraft = ""; toast(r.saved ? "<b>✓</b> 고쳤습니다 — 이 말은 서버에 쌓여 다음 다듬기부터 모든 PC가 씁니다(⚙에서 보고 지우기)" : "<b>✓</b> 고쳤습니다", 6000); }
+        if (!ov.isConnected || Object.entries(texts).some(([k, text]) => wxRaw(k) !== text)) return;
+        WX.previous = auto ? null : { src: WX.src, ...Object.fromEntries(Object.keys(texts).map(k => [k, WX[k]])) };
+        if (ask) { WX.askDraft = ""; toast(r.saved ? "<b>✓</b> 고쳤습니다 — 이 말은 서버에 쌓여 다음 다듬기부터 모든 PC가 씁니다(⚙에서 보고 지우기)" : share ? "고쳤지만 공통 지시를 저장하지 못했습니다" : "이번 요청에만 적용했습니다", 6000); }
         K.forEach(k => WX[k] = String(r.texts?.[k] || "").trim()); WX.src = texts;
         WX.mode = "ai"; WX.view = "ai";
         P("저장", wxVals()).catch(() => { });
@@ -1450,21 +1644,25 @@ async function weatherDlg() {
       finally { WX.busy = false; ov.querySelector(".dwxs").classList.remove("busy"); aiSay(null); drawWxText(); }
     };
     /* 미리보기 — 쪽 그림(바뀐 쪽만 바꿔 끼운다) */
-    const draw = async r => {
+    const draw = async (r, rev) => {
       const pages = r.pages || [];
       const els = [...pv.querySelectorAll(".dpg")];
       for (let i = 0; i < pages.length; i++) {
         if (svgs[i] === pages[i] && els[i]) continue;
         const u = URL.createObjectURL(new Blob([pages[i]], { type: "image/svg+xml" })), m = new Image(); m.src = u; m.alt = `${i + 1}쪽 미리보기`;
         await m.decode().catch(() => { });
+        if (!review.valid(rev)) { URL.revokeObjectURL(u); return; }
         let el = els[i]; if (!el) { el = document.createElement("div"); el.className = "dpg"; el.innerHTML = `<span class="dpgb">${i + 1}쪽</span>`; pv.append(el); }
         const old = el.querySelector("img"); if (old) { URL.revokeObjectURL(old.src); old.replaceWith(m); } else el.prepend(m);
+        if (i === 0) markEditedLine(el, svgs[i], pages[i]);
         svgs[i] = pages[i];
       }
       els.slice(pages.length).forEach(e => { URL.revokeObjectURL(e.querySelector("img")?.src || ""); e.remove(); });
       svgs.length = pages.length;
     };
     const preview = () => {
+      if (!ov.isConnected) return;
+      const rev = review?.start();
       clearTimeout(tmr);
       tmr = setTimeout(async () => {
         if (busy || !wxReady) { again = true; return; }
@@ -1481,9 +1679,9 @@ async function weatherDlg() {
         let r = null, err = null;
         try { r = await P("실시간", { ...wxOpts(), ...wxVals() }, t, fresh); } catch (e) { err = e; }
         busy = false; clearInterval(tick); aiSay(null);
-        if (err) toast(`<b style="color:var(--bad)">미리보기 못 그림</b> ${esc(err?.message || err)}`, 6000);
-        else { gotWx = true; showBasis(r); pv.querySelector(".dwload")?.remove(); await draw(r); }
+        if (!err && review.valid(rev)) { gotWx = true; showBasis(r); pv.querySelector(".dwload")?.remove(); await draw(r, rev); }
         pv.querySelectorAll(".dz").forEach(z => z.remove());
+        await review?.finish(rev, r, err);
         if (again) { again = false; preview(); }
       }, 300);
     };
@@ -1521,10 +1719,14 @@ async function weatherDlg() {
       if (q === "wxpx") { ov.querySelector(".dpe").hidden = true; return; }
       if (q === "wxp0") { ov.querySelector(".dpt2").value = PROMPT0; return; }
       if (q === "wxps") { WX.prompt = ov.querySelector(".dpt2").value.trim() || PROMPT0; ov.querySelector(".dpe").hidden = true; P("저장", { wx_prompt: WX.prompt === PROMPT0 ? "" : WX.prompt }).catch(() => { }); wxAI(false); return; }
-      if (q === "tmp" || q === "ok") {
+      if (q === "ok") {
+        const result = await review.save(() => P("저장", { ...wxOpts(), ...wxVals() }));
+        if (result) close(result);
+        return;
+      }
+      if (q === "tmp") {
         try { await P("저장", { ...wxOpts(), ...wxVals() }); } catch (er) { toast(`<b style="color:var(--bad)">저장 못 함</b> ${esc(er.message || er)}`, 6000); return; }
-        if (q === "tmp") { toast("<b>✓</b> 임시저장했습니다 — 다시 열면 이어서 합니다", 3000); return; }
-        window.removeEventListener("focus", onFocus); close(true);
+        toast("<b>✓</b> 임시저장했습니다 — 다시 열면 이어서 합니다", 3000);
       }
     });
     drawerPanel("weather", ov.querySelector(".dwxbox")).then(() => {
@@ -1569,11 +1771,12 @@ async function kakaoDlg() {
         <div class="dload" hidden><i>✨</i><span></span></div>
       </div></div>`;
     document.body.append(ov);
+    const review = liveReview(ov, () => { wantFresh = true; preview(); });
     const pv = ov.querySelector(".dpp");
     let wxEl = null, wxReady = false, lastR = null, busy = false, again = false, wantFresh = false, tmr = 0, tick = 0, gotWx = false, pngU = "";
     const wxOpts = () => wxEl && window.OPT ? OPT.read(wxEl) : {};
     const wxVals = () => { const o = { kkw_pick: WX.mode, kkw_day: ymd, kkw_src: WX.src }; K.forEach(k => o["kkw_" + k] = WX[k]); return o; };
-    const close = ok => { clearTimeout(tmr); clearInterval(tick); clearTimeout(waitK); if (pngU) URL.revokeObjectURL(pngU); document.removeEventListener("keydown", onKey); ov.remove(); done(ok); };
+    const close = ok => { ov.querySelectorAll(".dpg img").forEach(img => URL.revokeObjectURL(img.src)); clearTimeout(tmr); clearInterval(tick); clearTimeout(waitK); if (pngU) URL.revokeObjectURL(pngU); document.removeEventListener("keydown", onKey); ov.remove(); done(ok); };
     const onKey = e => { if (e.key === "Escape") close(false); };
     document.addEventListener("keydown", onKey);
     const aiSay = s => { const d = ov.querySelector(".dload"); if (!s) { d.hidden = true; return; } d.querySelector("span").textContent = s; d.hidden = false; };
@@ -1599,20 +1802,27 @@ async function kakaoDlg() {
       const ch = K.filter(k => wxRaw(k) && wxRaw(k) !== wxMine(k)).length;
       b.innerHTML = (K.some(wxRaw) ? K.map(row).join("") : `<div class="hint" style="padding:6px 4px">통보문을 받지 못했습니다 — 새로 받기를 눌러 보세요</div>`)
         + (WX.view === "ai" ? `<p class="dwn">${K.some(k => WX[k]) ? "✨ AI가 다듬은 글" : "규칙으로 다듬은 글"}${ch ? "" : " · 바뀐 곳 없음"} · 글을 눌러 바로 고칠 수 있습니다<a href="#" class="dlnk" data-q="wxai">✨ 다시 다듬기</a></p>${wxAskH(WX)}` : WX.view === "raw" ? `<p class="dwn">원문 그대로 넣습니다</p>` : "");
-      wxAskBind(b, s => wxAI(false, s), WX);
+      wxAskBind(b, (s, share) => wxAI(false, s, share), WX, () => {
+        drawWxText(); preview();
+        P("저장", wxVals()).catch(er => toast("복원한 글 저장 실패 · " + esc(er.message), 5000));
+      });
       b.querySelectorAll("[contenteditable]").forEach(d => d.onblur = () => {
         const s = d.innerText.replace(/ /g, " ").trim(); if (s === wxMine(d.dataset.k)) return;
         WX[d.dataset.k] = s; WX.src = Object.fromEntries(K.filter(wxRaw).map(k => [k, wxRaw(k)])); P("저장", wxVals()).catch(() => { }); preview();
       });
     };
-    const wxAI = async (auto, ask) => {
+    const track = p => review ? review.wait(p) : p;
+    const wxAI = (auto, ask, share) => track(doWxAI(auto, ask, share));
+    const doWxAI = async (auto, ask, share = false) => {
       if (WX.busy || !lastR?.wxtext) return;
       const texts = {}; K.forEach(k => { const s = wxRaw(k); if (s) texts[k] = s; }); if (!Object.keys(texts).length) return;
       WX.busy = true; WX.ran = true; ov.querySelector(".dwxs").classList.add("busy"); aiSay(ask ? "AI가 말씀대로 고치는 중" : "AI가 기상 글 다듬는 중");
       try {
-        const r = await P("기상다듬기", { texts, prompt: WX.prompt, ...(ask ? { ask, prev: Object.fromEntries(Object.keys(texts).map(k => [k, wxMine(k)])) } : {}) });
+        const r = await P("기상다듬기", { texts, prompt: WX.prompt, ...(ask ? { ask, share, prev: Object.fromEntries(Object.keys(texts).map(k => [k, wxMine(k)])) } : {}) });
         if (r?.ok === false) throw new Error(r.error || "서버 AI 실패");
-        if (ask) { WX.askDraft = ""; toast(r.saved ? "<b>✓</b> 고쳤습니다 — 이 말은 서버에 쌓여 다음 다듬기부터 모든 PC가 씁니다(⚙에서 보고 지우기)" : "<b>✓</b> 고쳤습니다", 6000); }
+        if (!ov.isConnected || Object.entries(texts).some(([k, text]) => wxRaw(k) !== text)) return;
+        WX.previous = auto ? null : { src: WX.src, ...Object.fromEntries(Object.keys(texts).map(k => [k, WX[k]])) };
+        if (ask) { WX.askDraft = ""; toast(r.saved ? "<b>✓</b> 고쳤습니다 — 이 말은 서버에 쌓여 다음 다듬기부터 모든 PC가 씁니다(⚙에서 보고 지우기)" : share ? "고쳤지만 공통 지시를 저장하지 못했습니다" : "이번 요청에만 적용했습니다", 6000); }
         K.forEach(k => WX[k] = String(r.texts?.[k] || "").trim()); WX.src = texts;
         WX.mode = "ai"; WX.view = "ai";
         P("저장", wxVals()).catch(() => { });
@@ -1648,14 +1858,14 @@ async function kakaoDlg() {
     const autoGo = async () => {
       toast(`<b>✓</b> 통보문 ${String(ISS).padStart(2, "0")}시 발표가 나왔습니다 — ${WX.mode === "ai" ? "다듬고 " : ""}만듭니다`, 5000);
       for (let i = 0; i < 4 && !WX.busy && WX.mode === "ai" && !K.some(k => WX[k]); i++) await new Promise(r => setTimeout(r, 500));   // 저절로 다듬기가 시작되기를 잠깐
-      while (WX.busy) await new Promise(r => setTimeout(r, 500));
+      while (ov.isConnected && (WX.busy || (ov.querySelector('[data-q="ok"]').disabled && !ov.querySelector(".rv-error")))) await new Promise(r => setTimeout(r, 500));
       ov.querySelector('[data-q="ok"]')?.click();
     };
     const showWx = r => {
       lastR = r; showBasis(r);
       const warn = (r.log || []).filter(l => /^(⚠|📢)/.test(l)), st = ov.querySelector(".dwxst");
       st.textContent = warn.length ? `알림 ${warn.length}` : (r.when ? `${r.when} 조회` : ""); st.title = (r.log || []).join("\n"); st.classList.toggle("warn", !!warn.length);
-      if (K.some(k => WX[k] && (WX.src[k] || "").trim() !== (r.wxtext?.[k] || "").trim())) { K.forEach(k => WX[k] = ""); WX.src = {}; WX.ran = false; }   // 새 발표 — 옛 원문을 다듬은 글은 버린다
+      if (K.some(k => WX[k] && (WX.src[k] || "").trim() !== (r.wxtext?.[k] || "").trim())) { K.forEach(k => WX[k] = ""); WX.src = {}; WX.ran = false; WX.previous = null; }   // 새 발표 — 옛 원문을 다듬은 글은 버린다
       drawWxText();
       if (!WX.ran && !K.some(k => WX[k]) && WX.mode === "ai" && K.some(k => r.wxtext?.[k])) wxAI(true);   // 그날 다듬은 글이 없으면 한 번 저절로
     };
@@ -1666,6 +1876,8 @@ async function kakaoDlg() {
       pv.innerHTML = `<div class="kkb"><span class="dpgb">글</span><pre>${esc(r.text || "")}</pre></div>${pngU ? `<div class="kki"><span class="dpgb">그림</span><img src="${pngU}" alt="카톡보고 그림 미리보기"></div>` : ""}`;
     };
     const preview = () => {
+      if (!ov.isConnected) return;
+      const rev = review?.start();
       clearTimeout(tmr);
       tmr = setTimeout(async () => {
         if (busy || !wxReady) { again = true; return; }
@@ -1678,8 +1890,8 @@ async function kakaoDlg() {
         let r = null, err = null;
         try { r = await P("실시간", { ...wxOpts(), ...wxVals() }, t, fresh); } catch (e) { err = e; }
         busy = false; clearInterval(tick); aiSay(null);
-        if (err) toast(`<b style="color:var(--bad)">미리보기 못 그림</b> ${esc(err?.message || err)}`, 6000);
-        else { gotWx = true; draw(r); showWx(r); }
+        if (!err && review.valid(rev)) { gotWx = true; draw(r); showWx(r); }
+        await review?.finish(rev, r, err);
         if (again) { again = false; preview(); }
       }, 300);
     };
@@ -1699,10 +1911,14 @@ async function kakaoDlg() {
       if (q === "wxpx") { ov.querySelector(".dpe").hidden = true; return; }
       if (q === "wxp0") { ov.querySelector(".dpt2").value = PROMPT0; return; }
       if (q === "wxps") { WX.prompt = ov.querySelector(".dpt2").value.trim() || PROMPT0; ov.querySelector(".dpe").hidden = true; P("저장", { wx_prompt: WX.prompt === PROMPT0 ? "" : WX.prompt }).catch(() => { }); wxAI(false); return; }
-      if (q === "tmp" || q === "ok") {
+      if (q === "ok") {
+        const result = await review.save(() => P("저장", { ...wxOpts(), ...wxVals() }));
+        if (result) close(result);
+        return;
+      }
+      if (q === "tmp") {
         try { await P("저장", { ...wxOpts(), ...wxVals() }); } catch (er) { toast(`<b style="color:var(--bad)">저장 못 함</b> ${esc(er.message || er)}`, 6000); return; }
-        if (q === "tmp") { toast("<b>✓</b> 임시저장했습니다 — 다시 열면 이어서 합니다", 3000); return; }
-        close(true);
+        toast("<b>✓</b> 임시저장했습니다 — 다시 열면 이어서 합니다", 3000);
       }
     });
     drawerPanel("kakao", ov.querySelector(".dwxbox")).then(() => {
@@ -1781,9 +1997,10 @@ async function respondDlg() {
         <div class="dload" hidden><i>✨</i><span></span></div>
       </div></div>`;
     document.body.append(ov);
+    const review = liveReview(ov, () => { wantFresh = true; preview(); });
     const pv = ov.querySelector(".dpp"), svgs = [];
     let busy = false, again = false, tmr = 0, tick = 0, wantFresh = false, got = false;
-    const close = ok => { clearTimeout(tmr); clearInterval(tick); document.removeEventListener("keydown", onKey); ov.remove(); done(ok ? { ...args(), _tm: tmOf() } : false); };
+    const close = ok => { ov.querySelectorAll(".dpg img").forEach(img => URL.revokeObjectURL(img.src)); clearTimeout(tmr); clearInterval(tick); document.removeEventListener("keydown", onKey); ov.remove(); done(ok); };
     const onKey = e => { if (e.key === "Escape") close(false); };
     document.addEventListener("keydown", onKey);
     const say = s => { const d = ov.querySelector(".dload"); if (!s) { d.hidden = true; return; } d.querySelector("span").textContent = s; d.hidden = false; };
@@ -1796,20 +2013,24 @@ async function respondDlg() {
         + (alerts.length ? `<div class="rw" style="margin-top:6px">${ck("etc", O.alert_etc, "고르지 않은 특보는 '기타'로 붙이기")}<span class="hint"> (끄면 뺍니다)</span></div>` : "")
         + (O.alert_mode === "table" ? `<p class="hint">표: 특보 · 수준 · 발효일시 · 해당지역 — 고른 특보가 없으면 줄로 씁니다.</p>` : "");
     };
-    const draw = async r => {
+    const draw = async (r, rev) => {
       const pages = r.pages || [], els = [...pv.querySelectorAll(".dpg")];
       for (let i = 0; i < pages.length; i++) {
         if (svgs[i] === pages[i] && els[i]) continue;
         const u = URL.createObjectURL(new Blob([pages[i]], { type: "image/svg+xml" })), m = new Image(); m.src = u; m.alt = `${i + 1}쪽 미리보기`;
         await m.decode().catch(() => { });
+        if (!review.valid(rev)) { URL.revokeObjectURL(u); return; }
         let el = els[i]; if (!el) { el = document.createElement("div"); el.className = "dpg"; el.innerHTML = `<span class="dpgb">${i + 1}쪽</span>`; pv.append(el); }
         const old = el.querySelector("img"); if (old) { URL.revokeObjectURL(old.src); old.replaceWith(m); } else el.prepend(m);
+        if (i === 0) markEditedLine(el, svgs[i], pages[i]);
         svgs[i] = pages[i];
       }
       els.slice(pages.length).forEach(e => { URL.revokeObjectURL(e.querySelector("img")?.src || ""); e.remove(); });
       svgs.length = pages.length;
     };
     const preview = () => {
+      if (!ov.isConnected) return;
+      const rev = review?.start();
       clearTimeout(tmr);
       tmr = setTimeout(async () => {
         if (busy) { again = true; return; }
@@ -1822,8 +2043,7 @@ async function respondDlg() {
         let r = null, err = null;
         try { r = await P("실시간", args(), tmOf(), fresh); } catch (e) { err = e; }
         busy = false; clearInterval(tick); say(null);
-        if (err) toast(`<b style="color:var(--bad)">미리보기 못 그림</b> ${esc(err?.message || err)}`, 6000);
-        else {
+        if (!err && review.valid(rev)) {
           const first = !got; got = true;
           const before = alerts.map(a => a.name).join("|");
           alerts = r.alerts || []; alertOk = r.alert_ok !== false;
@@ -1832,9 +2052,10 @@ async function respondDlg() {
           const b = r.base || ""; ov.querySelector(".rbase").textContent = b ? `${+b.slice(4, 6)}. ${+b.slice(6, 8)}. ${b.slice(8, 10)}시 기준` : "";
           const warn = (r.log || []).filter(l => /^(⚠|📢)/.test(l)), st = ov.querySelector(".dwxst");
           st.textContent = warn.length ? `알림 ${warn.length}` : r.when ? `${r.when} 조회` : ""; st.title = (r.log || []).join("\n"); st.classList.toggle("warn", !!warn.length);
-          pv.querySelector(".dwload")?.remove(); await draw(r);
+          pv.querySelector(".dwload")?.remove(); await draw(r, rev);
           if (first && alerts.length && picked().length !== alerts.length) again = true;   // 처음엔 특보를 몰라 모두로 그렸다 — 종류에 맞게 다시
         }
+        await review?.finish(rev, r, err);
         if (again) { again = false; preview(); }
       }, 300);
     };
@@ -1857,10 +2078,14 @@ async function respondDlg() {
       const b = e.target.closest("[data-q]"), q = b?.dataset.q; if (!q) return;
       if (q === "x") return close(false);
       if (q === "new") { wantFresh = true; preview(); return; }
-      if (q === "tmp" || q === "ok") {
+      if (q === "ok") {
+        const result = await review.save(() => P("저장", saved()));
+        if (result) close(result);
+        return;
+      }
+      if (q === "tmp") {
         try { await P("저장", saved()); } catch (er) { toast(`<b style="color:var(--bad)">저장 못 함</b> ${esc(er.message || er)}`, 6000); return; }
-        if (q === "tmp") { toast("<b>✓</b> 임시저장했습니다 — 다시 열면 이어서 합니다", 3000); return; }
-        close(true);
+        toast("<b>✓</b> 임시저장했습니다 — 다시 열면 이어서 합니다", 3000);
       }
     });
     ov.addEventListener("change", e => {
@@ -1942,13 +2167,16 @@ function wdiff(a, b) {
   return o.replace(/\n/g, "<br>");
 }
 /* 만든 뒤 확인 — 원문에서 바뀐 글만 표로(자리 · 원문 · 바뀐 글), 원문 열기(사용자 2026-12-16) */
+function changeTable(changes) {
+  return changes.length
+    ? `<div class="chg"><table><thead><tr><th>자리</th><th>원문</th><th>바뀐 글</th></tr></thead><tbody>${changes.map(c => `<tr><td class="at">${esc(c.at)}</td><td>${esc(c.from).replace(/\n/g, "<br>")}</td><td>${wdiff(c.from || "", c.to || "")}</td></tr>`).join("")}</tbody></table></div>`
+    : `<p style="margin:4px 0 8px">바뀐 글 없음 — 원문 그대로 넣었습니다.</p>`;
+}
 async function srcAsk(src, changes = [], key = "daily") {
   const seen = new Set(), L = src.filter(x => x.path && !seen.has(x.path) && seen.add(x.path));
   if (!L.length && !changes.length) return;
   const nm = p => p.split(/[\\/]/).pop();
-  const tbl = changes.length
-    ? `<div class="chg"><table><thead><tr><th>자리</th><th>원문</th><th>바뀐 글</th></tr></thead><tbody>${changes.map(c => `<tr><td class="at">${esc(c.at)}</td><td>${esc(c.from).replace(/\n/g, "<br>")}</td><td>${wdiff(c.from || "", c.to || "")}</td></tr>`).join("")}</tbody></table></div>`
-    : `<p style="margin:4px 0 8px">바뀐 글 없음 — 원문 그대로 넣었습니다.</p>`;
+  const tbl = changeTable(changes);
   const nmK = { daily: "일일상황보고", weather: "기상상황보고" }[key] || "보고서";
   const a = await askBox(`${nmK} — 원문에서 바뀐 글 ${changes.length}곳`,
     tbl + (L.length ? `<p style="margin:10px 0 0;font-size:12.5px;color:var(--ink2)">원문: ${L.map(x => `<b>${esc(x.name)}</b> ${esc(nm(x.path))}`).join(" · ")}</p>` : ""),
@@ -1994,25 +2222,24 @@ function cardBusyAll() {
 async function make(k, task, opts) {
   const r = S.all.find(x => x.key === k);
   // 일일상황보고 — 손으로 바꿀 게 많아 [만들기]마다 고르기 창(앞서 고른 것을 채워서). 사용자 2026-12-13
-  if (k === "daily" && !task && window.__TAURI__ && !opts?._sample && !(await dailyDlg(true))) return;
+  const runReviewed = result => {
+    if (result) return API.run(k, "", result._tm, { _snapshot: result._snapshot });
+  };
+  if (k === "daily" && !task && window.__TAURI__ && !opts?._sample) {
+    const result = await dailyDlg(true);
+    if (result !== true) return runReviewed(result);
+  }
   // 기상상황보고 — PC 는 실시간 창(옵션 · 기상 글 다듬기 · 미리보기)을 거쳐 만든다(사용자 2026-12-15)
   if (k === "weather" && !task && window.__TAURI__ && window.PANELS?.opt_weather && !opts?._sample) {
-    if (!(await weatherDlg())) return;
-    await API.run(k, "", runT(k, opts), opts || {});
-    return;
+    return runReviewed(await weatherDlg());
   }
   // 카톡보고 — PC 는 실시간 창(옵션 · 기상 글 다듬기 · 미리보기)을 거쳐 만든다(사용자 2026-12-15)
   if (k === "kakao" && !task && window.__TAURI__ && window.PANELS?.opt_kakao && !opts?._sample) {
-    if (!(await kakaoDlg())) return;
-    await API.run(k, "", runT(k, opts), opts || {});
-    return;
+    return runReviewed(await kakaoDlg());
   }
   // 대처상황 보고 — PC 는 실시간 창(기간 · 종류 · 특보 고르기 · 넣을 것 · 미리보기)을 거쳐 만든다(사용자 2026-12-16)
   if (k === "respond" && !task && window.__TAURI__ && !opts?._sample) {
-    const o = await respondDlg(); if (!o) return;
-    const tm = o._tm; delete o._tm;
-    await API.run(k, "", tm, o);
-    return;
+    return runReviewed(await respondDlg());
   }
   if (k === "daily" && !task && !window.__TAURI__ && !opts?._sample) {
     if (!(await dailyDlg(false, true))) {   // 웹 — 그날 안 골랐으면 올라왔나 확인부터

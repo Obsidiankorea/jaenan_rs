@@ -584,13 +584,14 @@ pub fn lessons_block(l: &[Lesson]) -> String {
 }
 
 /// ✨ 기상상황 다듬기 — `texts` {키: 글}(현황 · 오늘 · 내일) → `{texts, usage}`. 빈 글은 그대로.
-/// `ask` 가 있으면 '말로 고치기' — 원문 · 지금 글(`prev`) · 고칠 말을 함께 보내 지금 글을 고치고, 그 말을 쌓는다(사용자 2026-12-16)
+/// `ask` 가 있으면 '말로 고치기' — 원문 · 지금 글(`prev`) · 고칠 말을 함께 보내 지금 글을 고치고, 공유를 고른 경우에만 그 말을 쌓는다(사용자 2026-12-16)
 pub async fn polish_wx(
     app: &App,
     texts: &Value,
     prompt: &str,
     prev: &Value,
     ask: &str,
+    share: bool,
 ) -> Result<Value, String> {
     let src: serde_json::Map<String, Value> = texts
         .as_object()
@@ -659,13 +660,19 @@ pub async fn polish_wx(
             "(말로 고치기)"
         }
     );
-    let saved = if ask.is_empty() {
+    let saved = save_instruction(&lp, ask, share);
+    Ok(
+        json!({"texts": v, "usage": usage, "fixed": fixed, "saved": saved, "once": !share && !ask.is_empty()}),
+    )
+}
+
+fn save_instruction(lp: &std::path::Path, ask: &str, share: bool) -> bool {
+    if !share || ask.is_empty() {
         false
     } else {
         let at = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string();
-        lessons_add(&lp, ask, &at).is_ok()
-    };
-    Ok(json!({"texts": v, "usage": usage, "fixed": fixed, "saved": saved}))
+        lessons_add(lp, ask, &at).is_ok()
+    }
 }
 
 /// 기상 글 다듬기에 늘 붙이는 지킴 말 — 강도 · 때 · 숫자는 원문 그대로(사용자 2026-12-15 '오전까지 빗방울' 이 '저녁까지 가끔 비' 로)
@@ -738,6 +745,8 @@ mod tests {
         let d = std::env::temp_dir().join(format!("wxl_{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let p = d.join("wx_lessons.json");
+        assert!(!save_instruction(&p, "이번 문서에만", false));
+        assert!(!p.exists());
         assert!(lessons_read(&p).is_empty());
         assert_eq!(lessons_block(&[]), "");
         lessons_add(&p, "  빗방울은   그대로 둬 ", "2026-12-16 09:00").unwrap();

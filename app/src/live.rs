@@ -8,8 +8,86 @@ use chrono::NaiveDateTime;
 use jaenan_core::Kind;
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 use std::time::Instant;
+
+// 화면마다 마지막으로 그린 결과만 보관한다. 새 자료를 받거나 다시 조판하지 않는다.
+struct Snapshot {
+    id: u64,
+    tm: String,
+    files: Vec<(String, Vec<u8>)>,
+    log: Vec<String>,
+}
+static SNAPSHOTS: LazyLock<Mutex<HashMap<&'static str, Snapshot>>> = LazyLock::new(Mutex::default);
+
+pub fn remember(job: &'static str, tm: &str, files: Vec<(String, Vec<u8>)>, log: &[String]) -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    SNAPSHOTS.lock().unwrap_or_else(|e| e.into_inner()).insert(
+        job,
+        Snapshot {
+            id,
+            tm: tm.into(),
+            files,
+            log: log.to_vec(),
+        },
+    );
+    id
+}
+
+fn take(job: &str, tm: &str, id: u64) -> Result<Snapshot, String> {
+    let mut all = SNAPSHOTS.lock().unwrap_or_else(|e| e.into_inner());
+    if !all.get(job).is_some_and(|s| s.id == id && s.tm == tm) {
+        return Err("미리보기가 바뀌었습니다. 다시 확인하고 만들어 주세요.".into());
+    }
+    Ok(all.remove(job).expect("확인한 미리보기"))
+}
+
+pub fn save(
+    job: &str,
+    tm: &str,
+    id: u64,
+) -> Result<(Vec<std::path::PathBuf>, Vec<String>), String> {
+    use std::{fs, io::Write};
+    let snapshot = take(job, tm, id)?;
+    let dir = home::out_dir();
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut paths = vec![];
+    for (name, data) in snapshot.files {
+        let path = crate::api::unique(&dir, &name);
+        let result = fs::File::create_new(&path).and_then(|mut file| {
+            paths.push(path);
+            file.write_all(&data).and_then(|_| file.flush())
+        });
+        if let Err(e) = result {
+            for p in paths {
+                let _ = fs::remove_file(p);
+            }
+            return Err(e.to_string());
+        }
+    }
+    Ok((paths, snapshot.log))
+}
+
+#[test]
+fn reviewed_output_is_bound_to_job_and_time_and_consumed_once() {
+    let keep = || {
+        remember(
+            "test",
+            "202612171700",
+            vec![("preview".into(), vec![1, 2])],
+            &[],
+        )
+    };
+    let old = keep();
+    let id = keep();
+    assert!(take("test", "202612171700", old).is_err());
+    assert!(take("test", "202612171800", id).is_err());
+    assert!(take("other", "202612171700", id).is_err());
+    assert_eq!(take("test", "202612171700", id).unwrap().files[0].1, [1, 2]);
+    assert!(take("test", "202612171700", id).is_err());
+}
 
 /// 기상 자료를 정하는 옵션 — 이것이 바뀌면 자료를 다시 모은다(받은 주소 · 스방 기간은 기억해 두어 다시 묻지 않는다).
 /// 나머지 옵션(날씨 칸 · 1 · 2쪽 고르기 · 문구)은 채우기만 다시
@@ -101,6 +179,7 @@ struct Cache {
     bang: Bang,
     wkey: String,
     g: local::Gathered,
+    gather_log: Vec<String>,
 }
 
 static CACHE: Mutex<Option<Cache>> = Mutex::new(None);
@@ -124,7 +203,7 @@ fn names(kind: Kind) -> (&'static str, &'static str, &'static str) {
 /// 기준 일시나 종류가 바뀌어도 새로 받는다. 막히는 일이라 일꾼 스레드에서
 pub fn render(kind: Kind, tm: &str, over: &Value, fresh: bool) -> Result<Value, String> {
     let mut tm12: String = tm.chars().take(12).collect();
-    if tm12.len() != 12 {
+    if tm12.len() != 12 || !tm12.bytes().all(|b| b.is_ascii_digit()) {
         return Err("기준 일시는 YYYYMMDDHHMM".into());
     }
     if kind == Kind::Daily {
@@ -173,26 +252,42 @@ pub fn render(kind: Kind, tm: &str, over: &Value, fresh: bool) -> Result<Value, 
             f,
             bang,
             wkey,
+            gather_log: std::mem::take(&mut log),
             g,
         });
     }
     let cache = c.as_ref().expect("방금 채움");
+    log.clone_from(&cache.gather_log);
     let t_data = t0.elapsed().as_millis();
     let dir = std::env::temp_dir().join("jaenan_live");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let out = dir.join(format!("live_{}.hwpx", std::process::id()));
     let made = local::fill(&cache.g, &p, tpl, wicon_key, &out, &mut log, true)?;
     let pages = jaenan_reports::live_pages(&out)?;
+    let data = std::fs::read(&out);
     let _ = std::fs::remove_file(&out);
-    if regather {
-        log.extend(cache.g.tail.iter().cloned());
-    }
+    log.extend(cache.g.tail.iter().cloned());
     log.extend(
         jaenan_core::temps::take_notes()
             .into_iter()
             .map(|n| format!("📢 {n}")),
     );
+    let (job, name) = match kind {
+        Kind::Daily => ("daily", "일일상황보고"),
+        Kind::Weather => ("weather", "기상상황보고"),
+    };
+    let id = remember(
+        job,
+        &tm12,
+        vec![(
+            format!("{name}_{}00.hwpx", &tm12[..10]),
+            data.map_err(|e| e.to_string())?,
+        )],
+        &log,
+    );
     Ok(json!({
+        "snapshot": id, "tm": tm12,
+        "changes": log.iter().filter_map(|l| crate::api::change_of(l)).collect::<Vec<_>>(),
         "pages": pages,
         "log": log,
         "fresh": fresh,
@@ -345,6 +440,20 @@ mod tests {
                 false,
             )
             .unwrap();
+            let tm = c["tm"].as_str().unwrap();
+            let id = c["snapshot"].as_u64().unwrap();
+            assert!(super::take("daily", tm, b["snapshot"].as_u64().unwrap()).is_err());
+            let (paths, _) = super::save("daily", tm, id).unwrap();
+            let pages = jaenan_reports::live_pages(&paths[0]).unwrap();
+            std::fs::remove_file(&paths[0]).unwrap();
+            assert_eq!(pages.len(), c["pages"].as_array().unwrap().len());
+            for (i, page) in pages.iter().enumerate() {
+                assert!(
+                    c["pages"][i] == *page,
+                    "저장한 파일의 {}쪽이 검토본과 달라짐",
+                    i + 1
+                );
+            }
             assert_eq!(c["fresh"], false, "기상 옵션만 바뀜 — 새로 받지 않는다");
             assert_eq!(c["regather"], true, "기상 옵션이 바뀌면 다시 모은다");
             assert_eq!(b["regather"], false, "문구만 바뀜 — 채우기만");

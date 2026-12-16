@@ -771,6 +771,21 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
     let result: Result<(Vec<PathBuf>, Value), String> = async {
         let (job, extra) = job_of(&key, &task)
             .ok_or_else(|| format!("{NOT_YET} — '{name}' 은 이 PC 길(한글 · 스방)만 있습니다"))?;
+        if let Some(token) = opts.get("_snapshot") {
+            let id = token.as_u64().ok_or("미리보기 번호 오류")?;
+            let tm = dt.clone();
+            let (files, lines) =
+                tauri::async_runtime::spawn_blocking(move || crate::live::save(job, &tm, id))
+                    .await
+                    .map_err(|e| e.to_string())??;
+            for l in lines {
+                push(&mut log, l);
+            }
+            for f in &files {
+                push(&mut log, format!("[검토본] 만듦 {}", f.display()));
+            }
+            return Ok((files, json!({"basis":[],"warn":[],"base":dt})));
+        }
         // 3단계 — 옮긴 보고서는 이 PC 에서(Rust core · reports). 나머지는 서버
         if task == key && matches!(job, "weather" | "daily") {
             let kind = if job == "weather" {
@@ -832,14 +847,7 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
                 for f in &files {
                     push(&mut log, format!("만듦 {}", f.display()));
                 }
-                // 카톡보고 — 글(txt)을 바로 연다(메모장 등에서 고쳐 카톡에 붙여 넣기)
-                if job == "kakao"
-                    && let Some(t) = files
-                        .iter()
-                        .find(|p| p.extension().is_some_and(|x| x == "txt"))
-                {
-                    let _ = app.opener().open_path(t.to_string_lossy(), None::<&str>);
-                }
+
                 return Ok((files, json!({"basis": [], "warn": [], "base": dt})));
             }
             let sm = smp.clone();
@@ -912,14 +920,7 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
             push(&mut log, format!("받음 {}", q.display()));
             files.push(q);
         }
-        // 카톡보고 — 받은 글(txt)을 바로 연다(메모장 등에서 고쳐 카톡에 붙여 넣기). 파이썬 판 파일로두기 와 같다
-        if job == "kakao"
-            && let Some(t) = files
-                .iter()
-                .find(|p| p.extension().is_some_and(|x| x == "txt"))
-        {
-            let _ = app.opener().open_path(t.to_string_lossy(), None::<&str>);
-        }
+
         Ok((files, r))
     }
     .await;
@@ -930,6 +931,13 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
     let took = t0.elapsed().as_secs();
     match result {
         Ok((files, r)) => {
+            if key == "kakao"
+                && let Some(txt) = files
+                    .iter()
+                    .find(|p| p.extension().is_some_and(|x| x == "txt"))
+            {
+                let _ = app.opener().open_path(txt.to_string_lossy(), None::<&str>);
+            }
             // 한글 조판 확장(설정 › 한글 조판 확장) — 켜져 있으면 한글로 다시 조판해 hwp 로. 실패하면 rhwp 결과 그대로
             if crate::hwpjob::enabled() {
                 ev(json!({"t": "job", "id": jid, "step": "한글로 다시 조판"}));
@@ -998,7 +1006,7 @@ fn src_line(l: &str) -> Option<(String, String)> {
 }
 
 /// 「바뀜 [자리] {from, to}」 줄 → {at, from, to}
-fn change_of(l: &str) -> Option<Value> {
+pub(crate) fn change_of(l: &str) -> Option<Value> {
     let r = l.trim().strip_prefix("바뀜 [")?;
     let (at, j) = r.split_once("] ")?;
     let mut v: Value = serde_json::from_str(j).ok()?;
