@@ -952,8 +952,28 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
                 .map(|p| p.to_string_lossy().into_owned())
                 .collect();
             let file = log.save(json!({"state": "done", "files": fl, "basis": r["basis"], "warn": warn, "base": r["base"]}));
+            // 쓴 원문(소방 · 행안부) — 화면이 만든 뒤 「원문을 여시겠습니까?」 로 묻는다(AI · 규칙이 사고를 잘못 나눌 수 있어, 사용자 2026-12-16)
+            let src: Vec<Value> = log
+                .lines
+                .iter()
+                .filter_map(|l| src_line(l))
+                .map(|(n, p)| json!({"name": n, "path": p}))
+                .collect();
+            // 완성된 문서 바로 열기(설정 › 일반, 기본 켬)
+            let open = home::prefs()
+                .get("open_after_make")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
+            if open && key != "kakao" {
+                for p in files
+                    .iter()
+                    .filter(|p| p.extension().is_some_and(|x| x == "hwp" || x == "hwpx"))
+                {
+                    let _ = app.opener().open_path(p.to_string_lossy(), None::<&str>);
+                }
+            }
             ev(
-                json!({"t": "job", "id": jid, "state": "done", "took": took, "log": file, "warn": n_warn,
+                json!({"t": "job", "id": jid, "key": key, "src": src, "state": "done", "took": took, "log": file, "warn": n_warn,
                       "files": files.iter().map(|p| json!({"path": p, "name": p.file_name().map(|x| x.to_string_lossy()).unwrap_or_default()})).collect::<Vec<_>>()}),
             );
         }
@@ -966,6 +986,13 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
         }
     }
     st.inner.lock().unwrap().running.remove(&jid);
+}
+
+/// 「원문 [소방] 경로」 줄 → (소방, 경로). 같은 원문이 두 번 찍혀도 화면이 한 번만 연다
+fn src_line(l: &str) -> Option<(String, String)> {
+    let r = l.trim().strip_prefix("원문 [")?;
+    let (n, p) = r.split_once("] ")?;
+    (!p.trim().is_empty()).then(|| (n.to_string(), p.trim().to_string()))
 }
 
 /// 서버 출력 이름 → 원래 이름 — jaenan-ui(웹 입구와 같은 것)

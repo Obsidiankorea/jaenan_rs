@@ -161,6 +161,7 @@ pub(crate) fn page2(
         .unwrap_or_default();
     match mois::read(f) {
         Ok(mut m) => {
+            log.push(format!("원문 [행안부] {path}")); // 만든 뒤 [원문 열기] 확인 창(사용자 2026-12-16)
             // 🤖 AI 다듬은 글(고르기 창 — 서버가) — 이 파일로 고른 것일 때만
             if let Some(ai) = p.get("p2_ai").filter(|v| v.is_object() && keep) {
                 let n = mois::polish(&mut m, ai);
@@ -261,7 +262,10 @@ pub(crate) fn page1(
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_default();
     let m = match fire::read(f) {
-        Ok(m) => m,
+        Ok(m) => {
+            log.push(format!("원문 [소방] {path}")); // 만든 뒤 [원문 열기] 확인 창(사용자 2026-12-16)
+            m
+        }
         Err(e) => {
             log.push(format!("⚠️ [소방] {name} 을 읽지 못했습니다: {e}"));
             return None;

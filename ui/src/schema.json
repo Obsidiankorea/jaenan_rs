@@ -1,6 +1,7 @@
 {
  "defaults": {
   "hwp_open_mode": "new",
+  "open_after_make": true,
   "do_precip": true,
   "precip_start": "",
   "precip_days": 2,
@@ -22,6 +23,11 @@
   "dashboard_dir": "..\\monitoring"
  },
  "global_opts": [
+  [
+   "open_after_make",
+   "완성된 문서 바로 열기",
+   "보고서를 다 만들면 한글로 바로 엽니다(카톡보고 글은 늘 메모장으로)"
+  ],
   [
    "hide_console",
    "콘솔창 숨기기",

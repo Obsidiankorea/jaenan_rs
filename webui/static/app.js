@@ -1732,6 +1732,20 @@ function waitDaily(ymd, got0) {
   cardBusyAll();
   toast("<b>일일상황보고 — 기다리는 중</b> 1분마다 게시판을 보고, 올라오면 바로 만듭니다(▶ 다시 누르면 그만두기)", 6000);
 }
+/* 일일상황보고를 만든 뒤 — 사고를 원문과 맞춰 보라고 묻고, [원문 열기]면 소방 · 행안부 파일을 한글로(사용자 2026-12-16).
+   AI · 규칙이 같은 원문을 한 건 · 두 건으로 달리 나눌 수 있다(행안부 ※ 줄에 붙은 ② 화재 같은 것) */
+async function srcAsk(src) {
+  const seen = new Set(), L = src.filter(x => x.path && !seen.has(x.path) && seen.add(x.path));
+  if (!L.length) return;
+  const nm = p => p.split(/[\\/]/).pop();
+  const a = await askBox("일일상황보고 — 원문을 확인하세요",
+    `<p style="margin:4px 0 8px">사고 · 화재를 한 건으로 묶거나 둘로 나눈 것이 원문과 다를 수 있습니다. 만든 보고서를 원문과 맞춰 보세요.</p>`
+    + `<ul style="margin:0 0 4px 18px;padding:0">${L.map(x => `<li><b>${esc(x.name)}</b> ${esc(nm(x.path))}</li>`).join("")}</ul>`
+    + `<p style="margin:8px 0 0">원문을 여시겠습니까?</p>`,
+    [["no", "나중에"], ["open", "원문 열기", 1]], true);
+  if (a !== "open") return;
+  for (const x of L) if ((await API.open_file(x.path)) === false) toast(`<b style="color:var(--bad)">원문을 못 열었습니다</b> ${esc(x.path)}`, 5000);
+}
 /* 물음 창 — btns [[값, 글, 주(1)]]. 고른 값(Esc · 바깥 = false) */
 function askBox(title, html, btns, raw) {
   return new Promise(done => {
@@ -1812,6 +1826,7 @@ const ui = window.ui = {
     if (d.step) { j.step = d.step; j.stepped = true; }
     if (d.t === "log") { j.log.push(d.text); if (!j.stepped && !j.stopping) j.step = d.text; if (j.log.length > 200) j.log.shift(); }   // 단계 알림이 없는 작업(서버판)은 마지막 로그 줄 — 첫 줄에 박혀 멈춘 것처럼 보였다
     if (d.state === "done") { j.step = `다 됐다 · ${d.took}초`; j.files = d.files || []; toast(`<b>✓</b> ${esc(j.name)} 만들었다`); loadFiles(); dot("jobs"); if (j.files.length) dot("files"); if (d.warn) { dot("basis"); dot("logs"); } }
+    if (d.state === "done" && d.key === "daily" && d.src?.length && window.__TAURI__) srcAsk(d.src);
     if (d.log && (S.tt === "logs" || S.tt === "basis")) loadLogs();
     if (d.state === "stop") { j.step = d.text || "중지했습니다"; toast(`<b style="color:var(--warn)">■</b> ${esc(j.name)} — ${esc(d.text || "중지했습니다")}`, d.text ? 7000 : undefined); }   // text = 만들 수 없는 까닭(태풍이 없다 등)
     if (d.state === "fail") { dot("jobs"); dot("logs"); j.step = d.text; toast(`<b style="color:var(--bad)">✕</b> ${esc(j.name)} — ${esc(d.text).slice(0, 120)}`, 7000); }
