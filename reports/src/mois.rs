@@ -155,7 +155,7 @@ fn t(l: &str) -> &str {
 
 /// 한 줄로 고르게 — 문단 안 줄 바꿈(제목 뒤 ※ 줄) · 탭 · 한글 고정폭 빈칸(U+2007)은 보통 빈칸으로, 글 사이 빈칸 여럿은 하나로(앞 들여쓰기는 둔다)
 fn norm(l: &str) -> String {
-    let l = l.replace(['\n', '\r', '\t', '\u{2007}'], " ");
+    let l = l.replace(BREAKS, " ").replace(['\t', '\u{2007}'], " ");
     let body = l.trim_start();
     let lead = &l[..l.len() - body.len()];
     let mut out = lead.to_string();
@@ -195,7 +195,7 @@ pub fn parse(lines: &[String]) -> Mois {
             }
         }
     };
-    for l in &lines[start.min(lines.len())..] {
+    for l in &split_breaks(&lines[start.min(lines.len())..]) {
         let l = &norm(l);
         let s = t(l);
         if s.starts_with("참고") {
@@ -269,6 +269,40 @@ pub fn parse(lines: &[String]) -> Mois {
     }
     flush(&mut cur, &mut m, acc);
     m
+}
+
+/// 줄 바꿈 글자 — 한글 강제 줄 나눔(Shift+Enter: hwpx `<hp:lineBreak/>` · hwp 0x0A)은 rhwp 가 '\n' 으로 읽는다.
+/// 윈도 '\r\n' · 옛 맥 '\r' · 세로 탭 · 유니코드 줄/문단 나눔도 같이 본다
+const BREAKS: [char; 5] = ['\n', '\r', '\u{b}', '\u{2028}', '\u{2029}'];
+
+/// 주요 사고 묶음 안에서만 — 한 문단 안 강제 줄 나눔 뒤가 ① ~ ⑳ 로 시작하면 거기서 문단을 나눈다.
+/// '※ … (1회)' 줄과 '② 12.16. …' 가 한 문단(Shift+Enter)이라 ② 가 앞 사고에 붙던 것(사용자 2026-12-16).
+/// 다른 줄 바꿈(제목 뒤 ※ 줄 등)은 그대로 두어 [`norm`] 이 한 줄로 잇는다
+fn split_breaks(lines: &[String]) -> Vec<String> {
+    let mut out = vec![];
+    let mut acc = false;
+    for l in lines {
+        let s = t(l);
+        if let Some(title) = s.strip_prefix('□') {
+            acc = t(title).replace(' ', "").starts_with("주요사고");
+        }
+        if !acc || !l.contains(BREAKS) {
+            out.push(l.clone());
+            continue;
+        }
+        let mut cur = String::new();
+        for seg in l.split(BREAKS) {
+            let head = t(seg).trim_start_matches(['*', ' ']).trim_start();
+            if strip_circled(head).is_some() && !t(&cur).is_empty() {
+                out.push(std::mem::take(&mut cur));
+            } else if !cur.is_empty() {
+                cur.push('\n'); // norm 이 빈칸으로
+            }
+            cur.push_str(seg);
+        }
+        out.push(cur);
+    }
+    out
 }
 
 /// '○ (화재) 나머지' → ("(화재)", "나머지"). 괄호가 없으면 ("", 나머지)
@@ -898,6 +932,46 @@ mod tests {
         let mut k: Vec<&str> = m.accidents.iter().map(|a| a.title.as_str()).collect();
         k.dedup();
         assert_eq!(k.len(), 7);
+    }
+
+    #[test]
+    fn 강제_줄_나눔_뒤_번호도_다른_사고() {
+        // 한글 Shift+Enter(강제 줄 나눔) → '\n'. 윈도 '\r\n' · 옛 맥 '\r' 도 같다
+        for br in ["\n", "\r\n", "\r", "\u{2028}"] {
+            let l: Vec<String> = vec![
+                "2. 주요 재난안전".into(),
+                "□ 주요 사고".into(),
+                format!(
+                    " ○ (화재) ① 12.15. 10:39경 / 경기 안성시 원곡면 / 공장 화재 / 인명피해 없음{br} ※ 자력 대피(4명), 소방 대응1단계 / 안전안내문자 발송(1회){br}② 12.16. 03:29경 / 서울 서대문구 남가좌동 / 주택 화재 / 중상 5명"
+                ),
+                "참고 1. 기상 상황".into(),
+            ];
+            let m = parse(&l);
+            assert_eq!(m.accidents.len(), 2, "{br:?}");
+            assert_eq!(
+                m.accidents[0].lines[0],
+                " ○ (화재) 12.15. 10:39경 / 경기 안성시 원곡면 / 공장 화재 / 인명피해 없음 ※ 자력 대피(4명), 소방 대응1단계 / 안전안내문자 발송(1회)"
+            );
+            assert_eq!(
+                m.accidents[1].lines[0],
+                " ○ (화재) 12.16. 03:29경 / 서울 서대문구 남가좌동 / 주택 화재 / 중상 5명"
+            );
+        }
+    }
+
+    #[test]
+    fn 사고_밖_줄_나눔은_그대로_잇는다() {
+        let l: Vec<String> = [
+            "2. 주요 재난안전",
+            "□ 대처상황",
+            " ○ (날씨) 오늘 맑음\n① 내일 비",
+            "참고",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let m = parse(&l);
+        assert_eq!(m.blocks[0].lines, vec![" ○ (날씨) 오늘 맑음 ① 내일 비"]);
     }
 
     #[test]
