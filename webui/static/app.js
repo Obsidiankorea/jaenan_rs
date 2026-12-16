@@ -770,7 +770,7 @@ function markEditedLine(page, before, after) {
 }
 
 // PC 실시간 창 공통. 입력 직후부터 그림의 디코딩이 끝날 때까지 이전 검토본을 내보내지 않는다.
-function liveReview(ov, retry, sourceWarnings = () => []) {
+function liveReview(ov, retry, { advisory = false, sourceWarnings = () => [] } = {}) {
   const box = ov.querySelector(".dv3"), pane = box.querySelector(".dr"), sc = pane.querySelector(".dp");
   const doc = sc.querySelector(".dpp"), ok = pane.querySelector('[data-q="ok"]');
   box.classList.add("reviewing");
@@ -814,20 +814,20 @@ function liveReview(ov, retry, sourceWarnings = () => []) {
 
   let version = 0, pending = 0, saving = false, current = null, error = "";
   function update() {
-    ok.disabled = !current || !!pending || saving;
+    if (!advisory) ok.disabled = !current || !!pending || saving;
     const ready = current && !pending;
     const label = ready ? current.label : pending ? "자료 처리 중…" : "반영 중…";
     status.textContent = error ? "실패 · 다시 시도" : saving ? "저장 중…" : label;
     status.title = error || (ready ? "검토 내용 보기" : label);
     status.disabled = saving || (!ready && !error);
     status.classList.toggle("warn", !!error || !!current?.warnings.length);
-    pane.setAttribute("aria-busy", String(!error && ok.disabled));
+    pane.setAttribute("aria-busy", String(!error && (!ready || saving)));
   }
   update();
   async function inspect(item, submit) {
     const warnings = item.warnings.map(w => `<p class="rv-warning">${esc(w)}</p>`).join("");
     const body = `<div class="rv-check">${warnings}${item.changes.length ? changeTable(item.changes) : ""}</div>` +
-      `<p>검토한 자료 그대로 저장합니다. 한글에서 최종 쪽 나눔을 확인하세요.</p>`;
+      (advisory ? "<p>만들기를 누른 시점의 선택으로 새로 생성합니다.</p>" : "<p>검토한 자료 그대로 저장합니다. 한글에서 최종 쪽 나눔을 확인하세요.</p>");
     return await askBox("만들기 전 검토", body, submit ? [["back","돌아가기"],["save","확인 후 만들기",1]] : [["back","닫기",1]], true) === "save";
   }
   status.onclick = () => error ? retry() : current && inspect(current, false);
@@ -939,7 +939,7 @@ async function dailyDlg(force, peek) {
         <div class="dlp" hidden></div>
       </div></div>`;
     document.body.append(ov);
-    const review = !LIVEP ? null : liveReview(ov, () => { wantFresh = true; preview(); }, () => {
+    const sourceWarnings = () => {
       const warnings = [];
       for (const [key, title] of [["fire", "소방"], ["mois", "행안부"]]) {
         const src = S2[key];
@@ -948,7 +948,9 @@ async function dailyDlg(force, peek) {
         else if (src.wrongDay) warnings.push(title + " 원자료의 날짜를 확인하세요.");
       }
       return warnings;
-    });
+    };
+    // 일일상황보고의 검토는 선택 사항이다. 자료 조회와 AI가 끝나기 전에도 만들 수 있다.
+    const review = LIVEP ? liveReview(ov, () => { wantFresh = true; preview(); }, { advisory: true, sourceWarnings }) : null;
     const box = ov.querySelector(".ddlg"), pv = ov.querySelector(".dpp"), pst = ov.querySelector(".dpst"), cnt = document.createElement("i");
     let R = [v.rain1 ?? "1", v.rain2 ?? "0"].map(x => +x || 0).filter(x => x > 0);   // 강수량 줄 — N일간(N일 앞 00시부터)
     const PROMPT0 = WX_PROMPT0;
@@ -1495,14 +1497,30 @@ async function dailyDlg(force, peek) {
       if (q === "pick") { const f = await API.pick_file(S2[k].path.replace(/[\\/][^\\/]*$/, ""), ["한글 (*.hwpx;*.hwp)"]); if (f) load(k, f, false); return; }
       if (q === "get") { S2[k].tried = false; load(k, "", false); return; }
       if (q === "ai") { if (!S2.fire.path) { toast("소방 파일을 먼저 고르세요", 4000); return; } runAI(false); return; }
-      if (q !== "ok") return;
-      if (review) {
-        const result = await review.save(async () => { if (wxEl) await P("저장", wxOpts()); await P("저장", values()); });
-        if (result) close(result);
-        return;
+      if (q !== "ok" || b.disabled) return;
+      b.disabled = true;
+      b.textContent = "저장 중…";
+      try {
+        const at = window.__TAURI__ ? baseT() : true;
+        const selected = { ...wxOpts(), ...values() };
+        // 원자료를 읽는 중인 빈 체크 목록은 사용자가 전부 해제한 것이 아니다.
+        for (const [src, keys] of [
+          [S2.fire, ["p1_pick", "p1_ai"]],
+          [S2.mois, ["p2_pick_b", "p2_pick_a", "p2_pick_x", "p2_ai"]],
+        ]) {
+          if (src.m) continue;
+          for (const key of keys) selected[key] = src.keep ? v[key] ?? null : null;
+        }
+        const warnings = sourceWarnings();
+        await P("저장", selected);
+        if (!ov.isConnected) return;
+        close(at);
+        if (LIVEP && warnings.length) toast(esc(warnings.join(" ")) + " 완성된 보고서에서 확인하세요.", 7000);
+      } catch (er) {
+        b.disabled = false;
+        b.textContent = "만들기";
+        toast(`<b style="color:var(--bad)">저장 못 함</b> ${esc(er.message || er)}`, 6000);
       }
-      try { if (wxEl) await P("저장", wxOpts()); await P("저장", values()); } catch (er) { toast(`<b style="color:var(--bad)">저장 못 함</b> ${esc(er.message || er)}`, 6000); return; }
-      close(true);
     });
     if (S2.fire.skip) el("fire").querySelector(".dls").style.opacity = .45;
     count(); showPage();
@@ -1520,7 +1538,7 @@ async function dailyDlg(force, peek) {
     })());
   });
 }
-window.dailyPick = () => dailyDlg(true);
+window.dailyPick = () => window.__TAURI__ ? make("daily") : dailyDlg(true);
 
 /* 기상상황보고 — 실시간 창(일일상황보고 창과 같은 꼴 dv3, 사용자 2026-12-15 "기상상황보고 실시간 창 앱에 적용").
    왼쪽: 기상청 발표 시각 · 17시 발표 대기 띠 · 기상상황(현황 · 오늘 · 내일 · 모레 · 강수량 — 원문 / ✨ 다듬은 글 / 비교, 손으로 고침) · 기상 옵션 판
@@ -2226,8 +2244,9 @@ async function make(k, task, opts) {
     if (result) return API.run(k, "", result._tm, { _snapshot: result._snapshot });
   };
   if (k === "daily" && !task && window.__TAURI__ && !opts?._sample) {
-    const result = await dailyDlg(true);
-    if (result !== true) return runReviewed(result);
+    const at = await dailyDlg(true);
+    if (!at) return;
+    return API.run(k, "", at, opts || {});
   }
   // 기상상황보고 — PC 는 실시간 창(옵션 · 기상 글 다듬기 · 미리보기)을 거쳐 만든다(사용자 2026-12-15)
   if (k === "weather" && !task && window.__TAURI__ && window.PANELS?.opt_weather && !opts?._sample) {
