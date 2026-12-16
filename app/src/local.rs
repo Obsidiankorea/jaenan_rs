@@ -164,8 +164,11 @@ pub(crate) fn page2(
             log.push(format!("원문 [행안부] {path}")); // 만든 뒤 [원문 열기] 확인 창(사용자 2026-12-16)
             // 🤖 AI 다듬은 글(고르기 창 — 서버가) — 이 파일로 고른 것일 때만
             if let Some(ai) = p.get("p2_ai").filter(|v| v.is_object() && keep) {
-                let n = mois::polish(&mut m, ai);
-                log.push(format!("[행안부] AI 가 다듬은 글 {n}줄 넣음"));
+                let ch = mois::polish_diff(&mut m, ai);
+                log.push(format!("[행안부] AI 가 다듬은 글 {}줄 넣음", ch.len()));
+                for (a, b) in ch {
+                    log.push(change_line("행안부", &a, &b));
+                }
             }
             // 고른 것 — 저장된 목록이 없으면(처음) 다
             let picked = |k: &str, t: &str| match p.get(k).and_then(|v| v.as_array()) {
@@ -291,6 +294,21 @@ pub(crate) fn page1(
     };
     let rows = if keep && same {
         log.push("[소방] AI 가 다듬은 글로 넣음".into());
+        for (k, body) in &ai {
+            if let Some(it) = m.items.iter().find(|i| &i.id == k)
+                && !body.is_empty()
+            {
+                let (a, b) = (it.row().body, body.join("\n"));
+                let flat = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+                if flat(&a) != flat(&b) {
+                    log.push(change_line(
+                        &format!("소방 · {}", it.label),
+                        a.trim(),
+                        b.trim(),
+                    ));
+                }
+            }
+        }
         fire::rows_with(&m.items, &ai)
     } else {
         fire::rows(&items)
@@ -628,7 +646,27 @@ pub fn fill(
     };
     // 기상 글 다듬기 — 일일 · 기상상황보고 둘 다(jaenan_reports::wx_text)
     let full = if matches!(kind, Kind::Daily | Kind::Weather) {
-        jaenan_reports::wx_text(&g.full, kind, p, &g.tm12)
+        let f = jaenan_reports::wx_text(&g.full, kind, p, &g.tm12);
+        // 바뀐 기상 글 — 만든 뒤 확인 창 표(원문 → 바뀐 글)
+        let ok = |s: &str| !s.trim().is_empty() && s != "none";
+        for (k, name) in [("종합", "기상 · 현황"), ("강수량", "기상 · 강수량")] {
+            if let (Some(a), Some(b)) = (g.full.v.get(k), f.v.get(k))
+                && ok(a)
+                && a.trim() != b.trim()
+            {
+                log.push(change_line(name, a.trim(), b.trim()));
+            }
+        }
+        for (i, (a, b)) in g.full.notice.days.iter().zip(&f.notice.days).enumerate() {
+            if ok(a) && ok(b) && a.trim() != b.trim() {
+                log.push(change_line(
+                    &format!("기상 · {}일째", i + 1),
+                    a.trim(),
+                    b.trim(),
+                ));
+            }
+        }
+        f
     } else {
         g.full.clone()
     };
@@ -636,7 +674,7 @@ pub fn fill(
 }
 
 /// 기상상황보고 — 고르기 창이 없어 만들 때 서버 AI 로 기상 글(기상현황 · 3일 · 예상 강수량)을 한 번 다듬는다(사용자 2026-12-15).
-/// 답은 이번 만들기에만(wxw_* — 저장하지 않는다). 못 하면 규칙만(jaenan_reports::wx_text). 설정 wxw_ai=false · wxw_mode=raw · 샘플이면 안 부른다
+/// 답은 이번 만들기에만(wxw_* — 저장하지 않는다). 못 하면 규칙만(jaenan_reports::wx_text). wxw_pick 이 ai 가 아니면(기본 원문, 사용자 2026-12-16) · 샘플이면 안 부른다
 fn wx_ai(
     g: &Gathered,
     kind: Kind,
@@ -651,7 +689,7 @@ fn wx_ai(
     if crate::sample::active()
         || cfg!(test)
         || p.get(&format!("{pre}ai")).and_then(Value::as_bool) == Some(false)
-        || p.get(&format!("{pre}mode")).and_then(Value::as_str) == Some("raw")
+        || p.get(&format!("{pre}pick")).and_then(Value::as_str) != Some("ai")
     {
         return;
     }
@@ -708,7 +746,11 @@ fn wx_ai(
         .unwrap_or("")
         .to_string();
     let body = json!({"kind": "wx", "texts": texts, "prompt": prompt});
-    match tauri::async_runtime::block_on(crate::server::post_json("/api/daily-ai", &body, 90)) {
+    match tauri::async_runtime::block_on(crate::server::post_json(
+        "/api/daily-ai",
+        &crate::panels::with_model(body),
+        90,
+    )) {
         Ok(r) if r["texts"].is_object() => {
             for (k, v) in r["texts"].as_object().into_iter().flatten() {
                 if let Some(s) = v.as_str().filter(|s| !s.trim().is_empty()) {
@@ -741,7 +783,11 @@ fn meeting_wx_ai(
     let p = crate::panels::prefs();
     let prompt = p.get("wx_prompt").and_then(Value::as_str).unwrap_or("");
     let body = json!({"kind": "wx", "texts": texts, "prompt": prompt});
-    match tauri::async_runtime::block_on(crate::server::post_json("/api/daily-ai", &body, 90)) {
+    match tauri::async_runtime::block_on(crate::server::post_json(
+        "/api/daily-ai",
+        &crate::panels::with_model(body),
+        90,
+    )) {
         Ok(r) if r["texts"].is_object() => {
             jaenan_core::temps::push_note(
                 "기상 글을 AI 로 다듬었다(부산 · 울산 빼기 · 경남 강수량만)".into(),
@@ -770,7 +816,7 @@ fn meeting_wx_ai(
 }
 
 /// 카톡보고 옵션 → KakaoArgs — 만들기 · 카톡보고 창 미리보기가 함께 쓴다. `p` 는 설정(창이면 창 값을 얹은 것), `args` 는 이번 값.
-/// 기상 글: kkw_mode raw 면 원문, 그날 창에서 다듬은 글(kkw_*)이 같은 원문이면 그것, 아니면 규칙 다음 AI(`ai` · kkw_ai 꺼짐 · 샘플 · 시험이면 규칙만)
+/// 기상 글: 기본 원문(kkw_pick 이 ai 일 때만 다듬기, 사용자 2026-12-16), 그날 창에서 다듬은 글(kkw_*)이 같은 원문이면 그것, 아니면 규칙 다음 AI(`ai` · kkw_ai 꺼짐 · 샘플 · 시험이면 규칙만)
 pub fn kakao_args(
     p: &serde_json::Map<String, serde_json::Value>,
     args: &serde_json::Value,
@@ -780,7 +826,7 @@ pub fn kakao_args(
 ) -> jaenan_reports::kakao::KakaoArgs {
     use serde_json::Value;
     let pb = |k: &str, d: bool| p.get(k).and_then(Value::as_bool).unwrap_or(d);
-    let raw_mode = p.get("kkw_mode").and_then(Value::as_str) == Some("raw");
+    let raw_mode = p.get("kkw_pick").and_then(Value::as_str) != Some("ai");
     let mut a = jaenan_reports::kakao::KakaoArgs {
         do_precip: args
             .get("do_precip")
@@ -799,7 +845,8 @@ pub fn kakao_args(
         ..Default::default()
     };
     // 그날 창에서 다듬은 글 — 원문이 같을 때만 쓴다(kakao::make_ex 가 견준다)
-    if p.get("kkw_day").and_then(Value::as_str) == tm12.get(..8)
+    if !raw_mode
+        && p.get("kkw_day").and_then(Value::as_str) == tm12.get(..8)
         && let Some(src) = p.get("kkw_src").and_then(Value::as_object)
     {
         let strs = |it: &mut dyn Iterator<Item = (String, String)>| -> std::collections::BTreeMap<String, String> {
@@ -1466,9 +1513,14 @@ pub fn climate(
                         .then_some(crate::bangjae::sigun_avg as n::BangjaeRain),
                     wind_bangjae: (s("rain_src").as_deref() == Some("bangjae"))
                         .then_some(crate::bangjae::sigun_wind as n::BangjaeRain),
-                    // 기상 글 — 규칙 다음 AI(보고서 서버). 샘플 · 시험이면 규칙만
-                    polish: (!crate::sample::active() && !cfg!(test))
-                        .then_some(meeting_wx_ai as n::WxPolish),
+                    // 기상 글 — 규칙만. AI 는 설정 wx_ai_meeting 을 켤 때만(기본 끔, 사용자 2026-12-16). 샘플 · 시험이면 규칙만
+                    polish: (crate::panels::prefs()
+                        .get("wx_ai_meeting")
+                        .and_then(serde_json::Value::as_bool)
+                        == Some(true)
+                        && !crate::sample::active()
+                        && !cfg!(test))
+                    .then_some(meeting_wx_ai as n::WxPolish),
                     fit: Some(jaenan_reports::fit_from(&crate::panels::prefs())),
                 };
                 n::meeting(&mut ctx, &env, &a, &out).map(|b| basis = b)
@@ -2070,4 +2122,12 @@ fn apply_temp_src(
     } else {
         pre.push("[자연재난과] 현재기온 — 기상청 AWS 대표지점(옵션)".into());
     }
+}
+
+/// 「바뀜 [자리] {from, to}」 줄 — 만든 뒤 확인 창이 원문 → 바뀐 글 표로 보인다(api.rs `change_of`, 사용자 2026-12-16)
+pub fn change_line(at: &str, from: &str, to: &str) -> String {
+    format!(
+        "바뀜 [{at}] {}",
+        serde_json::json!({"from": from, "to": to})
+    )
 }

@@ -609,7 +609,7 @@ pub fn same_days(days: &[String]) -> bool {
 
 /// 기상 글 다듬기 — 일일상황보고 · 기상상황보고 공용(사용자 2026-12-15 "기상상황보고에도 다 적용").
 /// [기상현황](종합) · 날마다 통보문(일일 2일 · 기상 3일) · [강수량](예상 강수량)에 — 그날 다듬은 글(옵션 wx_now · wx_d1~3 · wx_prc,
-/// wx_day 가 그날)이 있으면 그것, 없으면 원문에 규칙(부산 · 울산 빼기 · 경남 줄여 쓰기, 강수량은 경남 것만). wx_mode 'raw' 면 원문 그대로.
+/// wx_day 가 그날)이 있으면 그것, 없으면 원문에 규칙(부산 · 울산 빼기 · 경남 줄여 쓰기, 강수량은 경남 것만). 기본은 기상청 원문 그대로 — wx_pick 'ai' 일 때만 다듬는다(사용자 2026-12-16 "AI 가 불안정, 기상청 것 그대로").
 /// 일일상황보고는 [기상전망](동네예보 통보문) 칸을 비우고(참고용), 이틀 묶음이면 내일 칸도 비운다
 pub fn wx_text(
     full: &jaenan_core::Full,
@@ -639,7 +639,7 @@ pub fn wx_text(
     }
     // 옵션 키 — 일일상황보고 wx_* (고르기 창), 기상상황보고 wxw_* (만들 때 AI). 섞이면 아침에 다듬은 글이 저녁 보고에 들어간다
     let pre = if kind == Kind::Daily { "wx_" } else { "wxw_" };
-    if p.get(&format!("{pre}mode")).and_then(|v| v.as_str()) == Some("raw") {
+    if p.get(&format!("{pre}pick")).and_then(|v| v.as_str()) != Some("ai") {
         return f;
     }
     let today = p.get(&format!("{pre}day")).and_then(|v| v.as_str()) == tm12.get(..8);

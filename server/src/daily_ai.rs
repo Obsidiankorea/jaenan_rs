@@ -51,7 +51,26 @@ pub fn on() -> bool {
     !std::env::var("DAILY_AI").is_ok_and(|v| v.trim() == "0")
 }
 
+tokio::task_local! {
+    /// 이번 요청이 고른 모델(PC 설정 › AI 모델 — sonnet · opus, 사용자 2026-12-16). 없으면 DAILY_AI_MODEL · 기본
+    pub static PICKED: String;
+}
+
+/// PC 가 보낸 고르기 → 모델 이름(정해진 둘만)
+pub fn model_of(v: &str) -> String {
+    match v {
+        "opus" => "claude-opus-5-5".into(),
+        "sonnet" => "claude-sonnet-5-5".into(),
+        _ => String::new(),
+    }
+}
+
 fn model() -> String {
+    if let Ok(m) = PICKED.try_with(|m| m.clone())
+        && !m.is_empty()
+    {
+        return m;
+    }
     std::env::var("DAILY_AI_MODEL")
         .ok()
         .filter(|s| !s.trim().is_empty())
@@ -492,8 +511,87 @@ pub const PROMPT_WX: &str =
 - 뜻 · 숫자 · 시각 · 날짜는 바꾸지 않고, 빠진 곳 때문에 어색해진 문장만 고친다.
 - ○ · * 머리표와 줄바꿈은 그대로 둔다.";
 
-/// ✨ 기상상황 다듬기 — `texts` {키: 글}(현황 · 오늘 · 내일) → `{texts, usage}`. 빈 글은 그대로
-pub async fn polish_wx(app: &App, texts: &Value, prompt: &str) -> Result<Value, String> {
+/// 사용자들이 AI 에게 '이렇게 고쳐' 라고 한 말 — 서버에 쌓아 모든 PC 의 다듬기에 지킬 점으로 붙인다(사용자 2026-12-16 "기여할 수 있게")
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Lesson {
+    /// 쌓은 때(YYYY-MM-DD HH:MM) — 지울 때 열쇠
+    pub at: String,
+    pub text: String,
+}
+
+/// 쌓는 말 수 · 한 말 길이 끝
+const LESSONS_MAX: usize = 40;
+const LESSON_CHARS: usize = 200;
+
+pub fn lessons_path(app: &App) -> std::path::PathBuf {
+    app.conf.config.join("wx_lessons.json")
+}
+
+pub fn lessons_read(path: &std::path::Path) -> Vec<Lesson> {
+    std::fs::read(path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+fn lessons_write(path: &std::path::Path, l: &[Lesson]) -> Result<(), String> {
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(
+        &tmp,
+        serde_json::to_vec_pretty(l).map_err(|e| e.to_string())?,
+    )
+    .and_then(|_| std::fs::rename(&tmp, path))
+    .map_err(|e| format!("고친 말을 못 씀 — {e}"))
+}
+
+/// 하나 더 — 같은 말은 한 번만(맨 뒤로), 넘치면 오래된 것부터 버린다
+pub fn lessons_add(path: &std::path::Path, text: &str, at: &str) -> Result<Vec<Lesson>, String> {
+    let t: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let t: String = t.chars().take(LESSON_CHARS).collect();
+    let mut l = lessons_read(path);
+    if t.is_empty() {
+        return Ok(l);
+    }
+    l.retain(|x| x.text != t);
+    l.push(Lesson {
+        at: at.into(),
+        text: t,
+    });
+    let n = l.len().saturating_sub(LESSONS_MAX);
+    l.drain(..n);
+    lessons_write(path, &l)?;
+    Ok(l)
+}
+
+/// 지우기 — 쌓은 때 · 글이 같은 것
+pub fn lessons_del(path: &std::path::Path, at: &str, text: &str) -> Result<Vec<Lesson>, String> {
+    let mut l = lessons_read(path);
+    l.retain(|x| !(x.at == at && x.text == text));
+    lessons_write(path, &l)?;
+    Ok(l)
+}
+
+/// 시스템 프롬프트에 붙이는 '사용자들이 고친 말' 덩이. 없으면 빈 글
+pub fn lessons_block(l: &[Lesson]) -> String {
+    if l.is_empty() {
+        return String::new();
+    }
+    let lines: Vec<String> = l.iter().map(|x| format!("- {}", x.text)).collect();
+    format!(
+        "\n\n담당자들이 전에 고쳐 달라고 한 말(이것도 따른다 — 단, 위 '꼭 지킬 것' 과 부딪히면 그쪽이 먼저):\n{}",
+        lines.join("\n")
+    )
+}
+
+/// ✨ 기상상황 다듬기 — `texts` {키: 글}(현황 · 오늘 · 내일) → `{texts, usage}`. 빈 글은 그대로.
+/// `ask` 가 있으면 '말로 고치기' — 원문 · 지금 글(`prev`) · 고칠 말을 함께 보내 지금 글을 고치고, 그 말을 쌓는다(사용자 2026-12-16)
+pub async fn polish_wx(
+    app: &App,
+    texts: &Value,
+    prompt: &str,
+    prev: &Value,
+    ask: &str,
+) -> Result<Value, String> {
     let src: serde_json::Map<String, Value> = texts
         .as_object()
         .into_iter()
@@ -514,13 +612,37 @@ pub async fn polish_wx(app: &App, texts: &Value, prompt: &str) -> Result<Value, 
     };
     let keys: Vec<&String> = src.keys().collect();
     // 원문 충실 — 사용자가 고쳐 저장한 프롬프트에도 늘 덧붙인다(옛 프롬프트에 이 줄이 없어도)
-    let system = json!([{"type": "text", "text": format!("{p}\n\n{WX_GUARD}\n\n받은 JSON 의 키마다 다듬은 글을 같은 키로 — JSON 하나만 답한다.")}]);
+    let lp = lessons_path(app);
+    let lessons = lessons_block(&lessons_read(&lp));
+    let ask = ask.trim();
+    let how = if ask.is_empty() {
+        "받은 JSON 의 키마다 다듬은 글을 같은 키로 — JSON 하나만 답한다."
+    } else {
+        "받은 것은 {원문, 지금 글, 고칠 말}. 담당자의 '고칠 말' 대로 '지금 글' 을 고친다(말과 상관없는 칸은 지금 글 그대로). 원문의 키마다 같은 키로 — JSON 하나만 답한다."
+    };
+    let system = json!([{"type": "text", "text": format!("{p}\n\n{WX_GUARD}{lessons}\n\n{how}")}]);
+    let user = if ask.is_empty() {
+        Value::Object(src.clone()).to_string()
+    } else {
+        let now: serde_json::Map<String, Value> = src
+            .keys()
+            .map(|k| {
+                let t = prev[k.as_str()]
+                    .as_str()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| src[k].as_str().unwrap_or(""));
+                (k.clone(), json!(t))
+            })
+            .collect();
+        json!({"원문": src, "지금 글": now, "고칠 말": ask}).to_string()
+    };
     let schema = json!({"type": "object", "additionalProperties": false, "required": keys,
         "properties": keys.iter().map(|k| ((*k).clone(), json!({"type": "string"}))).collect::<serde_json::Map<_, _>>()});
     let (text, usage) = crate::wiki_ai::call_with(
         app,
         system,
-        &Value::Object(src.clone()).to_string(),
+        &user,
+        // 생각 단계 low — high 는 너무 오래 걸렸다(사용자 2026-12-16). 대신 기본은 원문 · 말로 고치기 · 답 검사
         json!({"effort": "low", "format": {"type": "json_schema", "schema": schema}}),
         &model(),
         8000,
@@ -529,8 +651,21 @@ pub async fn polish_wx(app: &App, texts: &Value, prompt: &str) -> Result<Value, 
     let mut v: Value =
         serde_json::from_str(text.trim()).map_err(|e| format!("AI 답을 못 읽음 — {e}"))?;
     let fixed = wx_check(&src, &mut v);
-    tracing::info!("[일일상황보고] AI 기상상황 다듬기 · 규칙 글로 바꾼 칸 {fixed:?} · {usage}");
-    Ok(json!({"texts": v, "usage": usage, "fixed": fixed}))
+    tracing::info!(
+        "[일일상황보고] AI 기상상황 다듬기{} · 규칙 글로 바꾼 칸 {fixed:?} · {usage}",
+        if ask.is_empty() {
+            ""
+        } else {
+            "(말로 고치기)"
+        }
+    );
+    let saved = if ask.is_empty() {
+        false
+    } else {
+        let at = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string();
+        lessons_add(&lp, ask, &at).is_ok()
+    };
+    Ok(json!({"texts": v, "usage": usage, "fixed": fixed, "saved": saved}))
 }
 
 /// 기상 글 다듬기에 늘 붙이는 지킴 말 — 강도 · 때 · 숫자는 원문 그대로(사용자 2026-12-15 '오전까지 빗방울' 이 '저녁까지 가끔 비' 로)
@@ -597,6 +732,29 @@ fn wx_check(src: &serde_json::Map<String, Value>, out: &mut Value) -> Vec<String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 고친_말_쌓기_지우기() {
+        let d = std::env::temp_dir().join(format!("wxl_{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("wx_lessons.json");
+        assert!(lessons_read(&p).is_empty());
+        assert_eq!(lessons_block(&[]), "");
+        lessons_add(&p, "  빗방울은   그대로 둬 ", "2026-12-16 09:00").unwrap();
+        lessons_add(&p, "도내 대신 경남", "2026-12-16 09:01").unwrap();
+        // 같은 말은 하나만(맨 뒤로)
+        let l = lessons_add(&p, "빗방울은 그대로 둬", "2026-12-16 09:02").unwrap();
+        assert_eq!(l.len(), 2);
+        assert_eq!(l[1].text, "빗방울은 그대로 둬");
+        assert!(lessons_block(&l).contains("- 도내 대신 경남"));
+        let l = lessons_del(&p, "2026-12-16 09:01", "도내 대신 경남").unwrap();
+        assert_eq!(l.len(), 1);
+        for i in 0..50 {
+            lessons_add(&p, &format!("말 {i}"), "t").unwrap();
+        }
+        assert_eq!(lessons_read(&p).len(), LESSONS_MAX);
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn 기상_다듬기_답에_없는_숫자면_규칙_글로() {

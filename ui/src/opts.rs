@@ -46,7 +46,7 @@ pub const KEYS_WEATHER: &[&str] = &[
     "alert_end_below", // 덧말을 아래에
     "prc_days",        // 날마다 칸에 예상 강수량 줄(기본 끔)
     // 기상상황보고 창 — 그날 다듬은 기상 글(wxw_*, 일일상황보고 wx_* 와 따로) · 다듬기 프롬프트(함께 씀)
-    "wxw_mode",
+    "wxw_pick", // 기상 글 원문(raw, 기본) · AI(ai)
     "wxw_day",
     "wxw_now",
     "wxw_d1",
@@ -92,7 +92,7 @@ pub const KEYS_DAILY: &[&str] = &[
     "logo",            // 미리보기에서 고른 로고 — 설정 › 일반 [로고]와 같은 칸
     "alert_end",       // 특보 해제 표시 plain · sup · ruby
     "alert_end_below", // 덧말을 아래에
-    "wx_mode",         // 기상상황 원문(raw) · 다듬은 글(ai)
+    "wx_pick",         // 기상상황 원문(raw, 기본) · 다듬은 글(ai)
     "wx_now",          // 그날 다듬은 [기상현황]
     "wx_d1",           // 그날 다듬은 오늘 칸
     "wx_d2",
@@ -108,7 +108,7 @@ pub const KEYS_KAKAO: &[&str] = &[
     "precip_src",
     "wait_0500",
     // 카톡보고 창 — 그날 다듬은 기상 글(kkw_*: 종합 now · 전망 d1 · 예상 강수 prc) · 다듬기 프롬프트(일일 · 기상상황보고와 함께 씀)
-    "kkw_mode",
+    "kkw_pick", // 기상 글 원문(raw, 기본) · AI(ai)
     "kkw_day",
     "kkw_now",
     "kkw_d1",

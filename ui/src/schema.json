@@ -2,6 +2,8 @@
  "defaults": {
   "hwp_open_mode": "new",
   "open_after_make": true,
+  "wx_ai_meeting": false,
+  "ai_opus": false,
   "do_precip": true,
   "precip_start": "",
   "precip_days": 2,
@@ -27,6 +29,16 @@
    "open_after_make",
    "완성된 문서 바로 열기",
    "보고서를 다 만들면 한글로 바로 엽니다(카톡보고 글은 늘 메모장으로)"
+  ],
+  [
+   "ai_opus",
+   "AI 다듬기에 Opus 쓰기",
+   "끄면(기본) Sonnet — 더 빠릅니다. 켜면 Opus — 느리지만 더 꼼꼼합니다(기상 글 · 소방 · 행안부 AI 모두)"
+  ],
+  [
+   "wx_ai_meeting",
+   "상황판단회의 기상 글 AI 다듬기",
+   "끄면(기본) 기상청 글에 정해진 규칙만 씁니다. 다른 보고서는 창의 ✨ 다듬은 글을 고를 때만 AI"
   ],
   [
    "hide_console",

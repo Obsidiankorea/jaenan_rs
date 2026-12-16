@@ -179,7 +179,7 @@ pub async fn call(app: &tauri::AppHandle, ns: &str, f: &str, a: &[Value]) -> Res
                 .unwrap_or_default();
             let body =
                 json!({"name": name, "b64": base64::engine::general_purpose::STANDARD.encode(&b)});
-            crate::server::post_json("/api/daily-ai", &body, 180).await
+            crate::server::post_json("/api/daily-ai", &crate::panels::with_model(body), 180).await
         }
         // 🤖 2쪽 다듬기 — 고른 행안부 파일을 서버로
         ("opt_daily", "AI다듬기") => {
@@ -191,13 +191,20 @@ pub async fn call(app: &tauri::AppHandle, ns: &str, f: &str, a: &[Value]) -> Res
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_default();
             let body = json!({"kind": "mois", "name": name, "b64": base64::engine::general_purpose::STANDARD.encode(&b)});
-            crate::server::post_json("/api/daily-ai", &body, 180).await
+            crate::server::post_json("/api/daily-ai", &crate::panels::with_model(body), 180).await
         }
         // ✨ 기상상황 다듬기 — 원문 · 프롬프트를 서버 AI 로(열쇠는 서버에만)
         ("opt_daily" | "opt_weather" | "opt_kakao", "기상다듬기") => {
             let a = arg(0);
-            let body = json!({"kind": "wx", "texts": a["texts"], "prompt": a["prompt"]});
-            crate::server::post_json("/api/daily-ai", &body, 180).await
+            let body = json!({"kind": "wx", "texts": a["texts"], "prompt": a["prompt"], "prev": a["prev"], "ask": a["ask"]});
+            crate::server::post_json("/api/daily-ai", &crate::panels::with_model(body), 180).await
+        }
+        // 기상 다듬기에 쌓인 '고친 말'(서버) — 인자 0 {op: list|del, at, text}
+        ("opt_daily" | "opt_weather" | "opt_kakao", "고친말") => {
+            let a = arg(0);
+            let body =
+                json!({"kind": "wx_lessons", "op": a["op"], "at": a["at"], "text": a["text"]});
+            crate::server::post_json("/api/daily-ai", &crate::panels::with_model(body), 30).await
         }
         // 카톡보고 창 실시간 미리보기 — 받은 자료를 기억해 두고 옵션 · 글만 바뀌면 다시 그린다. 인자 0 옵션 · 1 기준 일시 · 2 새로 받기
         ("opt_kakao", "실시간") => {
@@ -699,6 +706,16 @@ async fn keys_check(key: &str) -> Value {
             )
         ]),
     }
+}
+
+/// 보고서 서버 AI 에 보낼 모델 — 설정 › 일반 「AI 다듬기에 Opus」(끄면 Sonnet, 기본 Sonnet — 빠르다, 사용자 2026-12-16)
+pub fn with_model(mut body: serde_json::Value) -> serde_json::Value {
+    let opus = prefs()
+        .get("ai_opus")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    body["model"] = serde_json::json!(if opus { "opus" } else { "sonnet" });
+    body
 }
 
 #[cfg(test)]

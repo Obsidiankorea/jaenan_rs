@@ -185,6 +185,7 @@ pub fn parse(lines: &[String]) -> Mois {
     let mut cur: Option<Block> = None; // 지금 묶음(대처상황)
     let mut acc = false; // 주요 사고 묶음 안
     let mut skip = false; // < … > 꼬리표 뒤(표) — 다음 ○ · □ 까지 건너뛴다
+    let mut group: Option<(String, Option<String>, bool)> = None; // 지금 사고 (구분, 머리 날짜, 머리 줄만 있나)
     let flush = |cur: &mut Option<Block>, m: &mut Mois, acc: bool| {
         if let Some(b) = cur.take() {
             if acc {
@@ -224,13 +225,36 @@ pub fn parse(lines: &[String]) -> Mois {
             continue;
         }
         if acc {
+            // ① ② … 은 저마다 다른 사고 — 꼭 따로 나눈다(사용자 2026-12-16). '○ (화재) ① …' 다음 줄 '② …',
+            // '○ (사업장사고) 11.23. 2건 …' 아래 '① …' · '* ① …' 꼴. 머리 줄의 날짜가 번호 줄에 없으면 붙인다
+            let num = s.trim_start_matches(['*', ' ']).trim_start();
             if s.starts_with('○') {
                 flush(&mut cur, &mut m, acc);
                 skip = false;
-                cur = Some(Block {
-                    title: s.to_string(),
-                    lines: vec![l.trim_end().to_string()],
-                });
+                let (kind, rest) = acc_kind(s);
+                if let Some(one) = strip_circled(rest) {
+                    group = Some((kind.to_string(), None, false));
+                    cur = Some(acc_block(kind, one, None));
+                } else {
+                    group = Some((kind.to_string(), lead_date(rest), true));
+                    cur = Some(Block {
+                        title: s.to_string(),
+                        lines: vec![l.trim_end().to_string()],
+                    });
+                }
+            } else if !skip
+                && let Some(one) = strip_circled(num)
+                && let Some((kind, date, head)) = group.as_mut()
+            {
+                // 머리 줄('2건 …')만 있는 묶음은 번호 사고들로 바꾼다
+                if *head {
+                    if cur.as_ref().is_some_and(|b| b.lines.len() == 1) {
+                        cur = None;
+                    }
+                    *head = false;
+                }
+                flush(&mut cur, &mut m, acc);
+                cur = Some(acc_block(kind, one, date.as_deref()));
             } else if !skip && let Some(b) = cur.as_mut() {
                 b.lines.push(l.trim_end().to_string());
             }
@@ -245,6 +269,56 @@ pub fn parse(lines: &[String]) -> Mois {
     }
     flush(&mut cur, &mut m, acc);
     m
+}
+
+/// '○ (화재) 나머지' → ("(화재)", "나머지"). 괄호가 없으면 ("", 나머지)
+fn acc_kind(s: &str) -> (&str, &str) {
+    let r = s.trim_start_matches('○').trim_start();
+    if r.starts_with('(')
+        && let Some(i) = r.find(')')
+    {
+        return (&r[..=i], r[i + 1..].trim_start());
+    }
+    ("", r)
+}
+
+/// 앞의 ① ~ ⑳ 를 떼고 나머지(없으면 None)
+fn strip_circled(s: &str) -> Option<&str> {
+    let c = s.chars().next()?;
+    ('①'..='⑳')
+        .contains(&c)
+        .then(|| s[c.len_utf8()..].trim_start())
+}
+
+/// 글 앞 날짜 '11.23.' (없으면 None)
+fn lead_date(s: &str) -> Option<String> {
+    let mut it = s.splitn(3, '.');
+    let (a, b) = (it.next()?, it.next()?);
+    (!a.is_empty()
+        && a.len() <= 2
+        && a.chars().all(|c| c.is_ascii_digit())
+        && !b.is_empty()
+        && b.len() <= 2
+        && b.chars().all(|c| c.is_ascii_digit()))
+    .then(|| format!("{a}.{b}."))
+}
+
+/// 번호 사고 하나 — ' ○ (구분) [날짜] 글'
+fn acc_block(kind: &str, body: &str, date: Option<&str>) -> Block {
+    let body = match date {
+        Some(d) if lead_date(body).is_none() => format!("{d} {body}"),
+        _ => body.to_string(),
+    };
+    let first = [kind, body.as_str()]
+        .iter()
+        .filter(|x| !x.is_empty())
+        .copied()
+        .collect::<Vec<_>>()
+        .join(" ");
+    Block {
+        title: format!("○ {first}"),
+        lines: vec![format!(" ○ {first}")],
+    }
 }
 
 /// 그날(`yymmdd`) 행안부 일일상황 파일 찾기 — 폴더들(내려받기 · 바탕화면 · 지난번 고른 곳)에서 이름이 그 날짜로 시작하는
@@ -661,7 +735,12 @@ fn polish_line(orig: &str, new: &str) -> Option<String> {
 /// AI 가 다듬은 2쪽 글(`p2_ai` — `{blocks: [{key, lines}], accidents: [{key, lines}]}`, key = 묶음 제목)을 얹는다.
 /// 줄 수가 같은 묶음만, 줄마다 [`polish_line`] 검사를 거친 것만 바꾼다. 바꾼 줄 수를 돌려준다
 pub fn polish(m: &mut Mois, ai: &serde_json::Value) -> usize {
-    let mut n = 0;
+    polish_diff(m, ai).len()
+}
+
+/// [`polish`] 와 같고, 바뀐 줄마다 (원문, 바뀐 글) — 만든 뒤 확인 창 표(사용자 2026-12-16 "원문 -> 바뀐점")
+pub fn polish_diff(m: &mut Mois, ai: &serde_json::Value) -> Vec<(String, String)> {
+    let mut n = vec![];
     for (bs, k) in [(&mut m.blocks, "blocks"), (&mut m.accidents, "accidents")] {
         for x in ai[k].as_array().into_iter().flatten() {
             let Some(b) = bs
@@ -683,8 +762,8 @@ pub fn polish(m: &mut Mois, ai: &serde_json::Value) -> usize {
                 if let Some(l) = polish_line(o, nw)
                     && &l != o
                 {
+                    n.push((o.trim().to_string(), l.trim().to_string()));
                     *o = l;
-                    n += 1;
                 }
             }
         }
@@ -777,6 +856,48 @@ mod tests {
         .iter()
         .map(|s| s.to_string())
         .collect()
+    }
+
+    #[test]
+    fn 동그라미_번호는_저마다_다른_사고() {
+        let l: Vec<String> = [
+            "2. 주요 재난안전",
+            "□ 주요 사고",
+            " ○ (화재) ① 11.23. 20:04경 / 부산 사하구 단독주택 화재 / 사망 3명",
+            "    ② 11.24. 02:06경 / 경기 고양시 아파트 화재 / 중상 1명",
+            "     ※ 재난문자 1회",
+            " ○ (사업장사고) 11.23. 2건(경남1, 충남1) / 사망 2명",
+            "     ① 15:34경 / 경남 창원시 용원동 / 트레일러 부딪힘 / 사망 1명",
+            "     ② 15:40경 / 충남 부여군 / 크레인 깔림 / 사망 1명",
+            " ○ (산불) 11.26. 완진 2건*(경기, 충남)       ※ 인명피해 없음",
+            "    * ① 경기 안성시 대덕면(15:41~16:11)",
+            "② 충남 태안군 원북면(17:04~17:50)",
+            " ○ (교통사고) 11.23. 09:53경 / 강원 횡성군 / 다중 추돌 / 경상 30명",
+            "참고 1. 기상 상황",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let m = parse(&l);
+        let t: Vec<&str> = m.accidents.iter().map(|a| a.lines[0].as_str()).collect();
+        assert_eq!(
+            t,
+            vec![
+                " ○ (화재) 11.23. 20:04경 / 부산 사하구 단독주택 화재 / 사망 3명",
+                " ○ (화재) 11.24. 02:06경 / 경기 고양시 아파트 화재 / 중상 1명",
+                " ○ (사업장사고) 11.23. 15:34경 / 경남 창원시 용원동 / 트레일러 부딪힘 / 사망 1명",
+                " ○ (사업장사고) 11.23. 15:40경 / 충남 부여군 / 크레인 깔림 / 사망 1명",
+                " ○ (산불) 11.26. 경기 안성시 대덕면(15:41~16:11)",
+                " ○ (산불) 11.26. 충남 태안군 원북면(17:04~17:50)",
+                " ○ (교통사고) 11.23. 09:53경 / 강원 횡성군 / 다중 추돌 / 경상 30명",
+            ]
+        );
+        // ② 아래 ※ 줄은 ② 사고에
+        assert_eq!(m.accidents[1].lines.len(), 2);
+        // 제목(열쇠)이 겹치지 않는다
+        let mut k: Vec<&str> = m.accidents.iter().map(|a| a.title.as_str()).collect();
+        k.dedup();
+        assert_eq!(k.len(), 7);
     }
 
     #[test]

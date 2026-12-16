@@ -959,6 +959,8 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
                 .filter_map(|l| src_line(l))
                 .map(|(n, p)| json!({"name": n, "path": p}))
                 .collect();
+            // 원문에서 바뀐 글(AI · 규칙) — 확인 창 표
+            let changes: Vec<Value> = log.lines.iter().filter_map(|l| change_of(l)).collect();
             // 완성된 문서 바로 열기(설정 › 일반, 기본 켬)
             let open = home::prefs()
                 .get("open_after_make")
@@ -973,7 +975,7 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
                 }
             }
             ev(
-                json!({"t": "job", "id": jid, "key": key, "src": src, "state": "done", "took": took, "log": file, "warn": n_warn,
+                json!({"t": "job", "id": jid, "key": key, "src": src, "changes": changes, "state": "done", "took": took, "log": file, "warn": n_warn,
                       "files": files.iter().map(|p| json!({"path": p, "name": p.file_name().map(|x| x.to_string_lossy()).unwrap_or_default()})).collect::<Vec<_>>()}),
             );
         }
@@ -993,6 +995,15 @@ fn src_line(l: &str) -> Option<(String, String)> {
     let r = l.trim().strip_prefix("원문 [")?;
     let (n, p) = r.split_once("] ")?;
     (!p.trim().is_empty()).then(|| (n.to_string(), p.trim().to_string()))
+}
+
+/// 「바뀜 [자리] {from, to}」 줄 → {at, from, to}
+fn change_of(l: &str) -> Option<Value> {
+    let r = l.trim().strip_prefix("바뀜 [")?;
+    let (at, j) = r.split_once("] ")?;
+    let mut v: Value = serde_json::from_str(j).ok()?;
+    v["at"] = json!(at);
+    Some(v)
 }
 
 /// 서버 출력 이름 → 원래 이름 — jaenan-ui(웹 입구와 같은 것)

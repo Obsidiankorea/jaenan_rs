@@ -951,3 +951,19 @@ body.side-on .wback,body.set-on .wback{display:inline-flex;margin-left:4px}
 .drsp .ral em{font-style:normal;font-size:11.5px;color:var(--acc);justify-self:start}
 .drsp .ral.pend b{color:var(--acc)}
 .drsp .rbase{margin-left:8px}
+
+/* 기상 글 말로 고치기 · 쌓인 고친 말 */
+.wask{display:flex;gap:6px;margin:2px 4px 6px}
+.wask .wq{flex:1;min-width:0;font-size:12.5px;padding:5px 8px;border:1px solid var(--line, #ccc);border-radius:6px;background:transparent;color:inherit}
+.dles .dlr{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12.5px;border-top:1px dashed var(--line, #ddd)}
+.dles .dlr span{flex:1}
+.dles .dlr i{font-style:normal;font-size:11px;color:var(--ink3)}
+
+/* 만든 뒤 확인 — 원문 → 바뀐 글 표 */
+.chg{max-height:60vh;overflow:auto;margin:4px 0}
+.chg table{border-collapse:collapse;width:100%;font-size:12.5px;line-height:1.5}
+.chg th{position:sticky;top:0;background:var(--bg);text-align:left;padding:5px 8px;border-bottom:1px solid var(--line)}
+.chg td{vertical-align:top;padding:5px 8px;border-bottom:1px solid var(--line2)}
+.chg td.at{white-space:nowrap;color:var(--ink2);font-size:12px}
+.chg del{background:rgba(220,60,60,.14);color:#b33;text-decoration:line-through}
+.chg ins{background:rgba(40,160,80,.16);color:#1a7a3a;text-decoration:none}

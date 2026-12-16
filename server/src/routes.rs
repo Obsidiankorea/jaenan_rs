@@ -881,7 +881,6 @@ async fn daily_ai(
     RawQuery(raw): RawQuery,
     body: Bytes,
 ) -> Response {
-    use base64::Engine;
     if !ok_token(&app, &headers, &query(&raw)) {
         return unauthorized();
     }
@@ -894,12 +893,38 @@ async fn daily_ai(
             );
         }
     };
+    // PC 가 고른 모델(sonnet · opus) — 이 요청 안에서만
+    let m = crate::daily_ai::model_of(v["model"].as_str().unwrap_or(""));
+    crate::daily_ai::PICKED.scope(m, daily_ai_in(app, v)).await
+}
+
+async fn daily_ai_in(app: std::sync::Arc<crate::App>, v: Value) -> Response {
+    use base64::Engine;
+    if v["kind"].as_str() == Some("wx_lessons") {
+        // 기상 다듬기에 쌓인 '고친 말' — 보기 · 지우기(설정)
+        let p = crate::daily_ai::lessons_path(&app);
+        let r = if v["op"].as_str() == Some("del") {
+            crate::daily_ai::lessons_del(
+                &p,
+                v["at"].as_str().unwrap_or(""),
+                v["text"].as_str().unwrap_or(""),
+            )
+        } else {
+            Ok(crate::daily_ai::lessons_read(&p))
+        };
+        return match r {
+            Ok(l) => send(StatusCode::OK, json!({"ok": true, "lessons": l})),
+            Err(e) => send(StatusCode::OK, json!({"ok": false, "error": e})),
+        };
+    }
     if v["kind"].as_str() == Some("wx") {
-        // ✨ 기상상황 다듬기 — 글만(파일 없음)
+        // ✨ 기상상황 다듬기 — 글만(파일 없음). ask 가 있으면 말로 고치기(prev = 지금 글)
         return match crate::daily_ai::polish_wx(
             &app,
             &v["texts"],
             v["prompt"].as_str().unwrap_or(""),
+            &v["prev"],
+            v["ask"].as_str().unwrap_or(""),
         )
         .await
         {
