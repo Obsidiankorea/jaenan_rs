@@ -642,3 +642,64 @@ fn fit_limits_from_prefs() {
     p.insert("fit_min_ratio".into(), Value::from(120));
     assert_eq!(jaenan_reports::fit_from(&p).0, 100);
 }
+
+#[test]
+fn daily_wave_advisory_one_row() {
+    struct Wave;
+    impl Fetch for Wave {
+        fn get(&mut self, url: &str) -> Result<Vec<u8>, String> {
+            if !url.contains("wrn_now_data") {
+                return Err("특보 외 자료 없음".into());
+            }
+            let rows = [
+                ("바깥", "17일 밤(21~24)"),
+                ("안쪽", "17일 늦은 오후(15~18)"),
+                ("중간", "17일 밤(21~24)"),
+            ];
+            Ok(rows.iter().map(|(part,end)|format!("L0,남해동부전해상,X,남해동부{part}먼바다,202612160500,202612160700,풍랑,주의,발표,{end},=")).collect::<Vec<_>>().join("\n").into_bytes())
+        }
+    }
+    let mut ctx = Ctx {
+        tm: "202612170600".into(),
+        now: chrono_now("2026-12-17T07:00:00"),
+        kind: Kind::Daily,
+        fetch: &mut Wave,
+    };
+    let fl = full(&mut ctx, &Opts::default());
+    assert_eq!(fl.alert_lines.len(), 1);
+    assert_eq!(fl.alert_lines[0][1].text, "3개소");
+    let out = root().join("target/daily_wave_advisory.hwpx");
+    let o = WeatherOpts {
+        icons: false,
+        icon_mm: 8.0,
+        icon_dir: root().join("template/icons/weather"),
+        logo: None,
+        maps: vec![],
+        daw: vec![],
+        daw_off: false,
+        alert_end: jaenan_reports::AlertEnd::Ruby { below: false },
+        page2: None,
+        fit: jaenan_reports::FIT_DEFAULT,
+        page1: None,
+    };
+    situation(
+        &ctx,
+        &fl,
+        &root().join("template/서버/재난상황과/02_일일상황보고.template"),
+        &out,
+        &o,
+    )
+    .unwrap();
+    let doc = Doc::open_path(&out).unwrap();
+    assert_eq!(doc.all_lines().join("").matches("풍랑주의보").count(), 1);
+    assert_eq!(
+        doc.rubies(),
+        vec![(
+            "남해동부먼바다(안쪽,중간,바깥)".into(),
+            "해제 안쪽 17일 15~18시 / 중간·바깥 17일 21~24시".into(),
+            false
+        )]
+    );
+    let pages = jaenan_reports::live_pages(&out).unwrap();
+    assert!(pages[0].contains("<svg"));
+}

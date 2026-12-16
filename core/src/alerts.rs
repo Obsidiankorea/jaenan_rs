@@ -546,6 +546,68 @@ pub fn report_text(lines: &[String], base_tm: &str, o: TextOpts) -> String {
 /// [특보] 칸 줄별 조각(파이썬 특보_runs_lines) — 머리 '<호우경보' 굵게 · 집계 윗첨자 굵게 · 세부구역 윗첨자 · 예정 안내 파랑.
 /// 특보가 없으면 빈 목록
 pub fn report_lines(lines: &[String], base_tm: &str, o: TextOpts) -> Vec<Vec<Run>> {
+    report_lines_for(lines, base_tm, o, false)
+}
+
+// 일일상황보고의 풍랑주의보는 해제 시각이 달라도 제목을 한 번만 쓴다.
+// 해역 셋이 실제로 모두 있을 때만 먼바다 이름을 줄인다.
+fn daily_wave(rs: &[Row]) -> (Vec<Run>, String) {
+    const OFFSHORE: [(&str, &str); 3] = [
+        ("남해동부안쪽먼바다", "안쪽"),
+        ("남해동부중간먼바다", "중간"),
+        ("남해동부바깥먼바다", "바깥"),
+    ];
+    let rank = |name: &str| OFFSHORE.iter().position(|&(area, _)| area == name);
+    let mut areas: Vec<_> = rs.iter().map(|r| r.cleaned.as_str()).collect();
+    areas.sort_by_key(|name| rank(name).unwrap_or(OFFSHORE.len()));
+    areas.dedup();
+    let compact = OFFSHORE.iter().all(|(name, _)| areas.contains(name));
+    let mut times: Vec<(&str, Vec<&str>)> = vec![];
+    for &name in &areas {
+        let label = match rank(name) {
+            Some(i) => OFFSHORE[i].1,
+            _ => name,
+        };
+        for r in rs.iter().filter(|r| r.cleaned == name) {
+            let end = r.ed.trim();
+            if let Some((_, group)) = times.iter_mut().find(|(t, _)| *t == end) {
+                group.push(label);
+            } else {
+                times.push((end, vec![label]));
+            }
+        }
+    }
+    if compact {
+        areas.splice(..OFFSHORE.len(), ["남해동부먼바다(안쪽,중간,바깥)"]);
+    }
+    let end = if times.len() == 1 {
+        times[0].0.to_string()
+    } else {
+        times
+            .iter()
+            .map(|(time, names)| {
+                // 해제 덧말이 길어지지 않게 '17일 늦은 오후(15시~18시)'는 '17일 15~18시'로.
+                let short = time.split_once("일 ").and_then(|(date, part)| {
+                    let (_, range) = part.strip_suffix(')')?.rsplit_once('(')?;
+                    let (from, to) = range.split_once('~')?;
+                    let from = from.trim_end_matches('시');
+                    let to = to.trim_end_matches('시');
+                    (from.parse::<u8>().is_ok() && to.parse::<u8>().is_ok())
+                        .then(|| format!("{date}일 {from}~{to}시"))
+                });
+                let time =
+                    short
+                        .as_deref()
+                        .unwrap_or(if time.is_empty() { "미정" } else { time });
+                format!("{} {time}", names.join("·"))
+            })
+            .collect::<Vec<_>>()
+            .join(" / ")
+    };
+    (vec![Run::plain(&areas.join(", "))], end)
+}
+
+fn report_lines_for(lines: &[String], base_tm: &str, o: TextOpts, daily: bool) -> Vec<Vec<Run>> {
     if lines.is_empty() {
         return vec![];
     }
@@ -646,14 +708,16 @@ pub fn report_lines(lines: &[String], base_tm: &str, o: TextOpts) -> Vec<Vec<Run
     }
     // 묶음 — (group_key, LVLWRN, ED_TM) 차례(pandas groupby 정렬) 뒤 특보 차례로
     let mut groups: BTreeMap<(String, String, String), Vec<Row>> = BTreeMap::new();
+    let merge_wave = |name: &str| daily && matches!(name, "풍랑주의" | "풍랑주의보");
     for r in &active {
-        let gk = if r.ed.is_empty() {
+        let end = if merge_wave(&r.lvlwrn) { "" } else { &r.ed };
+        let gk = if end.is_empty() {
             r.lvlwrn.clone()
         } else {
             format!("{}_{}", r.lvlwrn, r.ed)
         };
         groups
-            .entry((gk, r.lvlwrn.clone(), r.ed.clone()))
+            .entry((gk, r.lvlwrn.clone(), end.to_string()))
             .or_default()
             .push(r.clone());
     }
@@ -748,7 +812,7 @@ pub fn report_lines(lines: &[String], base_tm: &str, o: TextOpts) -> Vec<Vec<Run
         end: false,
     };
     for ((_, lvlwrn, ed), rs) in gs {
-        let n_places = rs.len();
+        let n_places = rs.iter().map(|r| &r.cleaned).collect::<BTreeSet<_>>().len();
         let n_sigun = rs.iter().map(|r| &r.base).collect::<BTreeSet<_>>().len();
         let is_sea = rs.iter().any(|r| r.is_sea);
         let cnt = count_label(
@@ -765,11 +829,16 @@ pub fn report_lines(lines: &[String], base_tm: &str, o: TextOpts) -> Vec<Vec<Run
             bold(">".into(), false),
             Run::plain(" "),
         ];
-        let folded = o
-            .compact
-            .filter(|_| !is_sea)
-            .and_then(|n| compact_runs(&rg, n));
-        line.extend(folded.unwrap_or_else(|| region_runs(&sg, &rg)));
+        let (areas, ed) = if merge_wave(&lvlwrn) {
+            daily_wave(&rs)
+        } else {
+            let folded = o
+                .compact
+                .filter(|_| !is_sea)
+                .and_then(|n| compact_runs(&rg, n));
+            (folded.unwrap_or_else(|| region_runs(&sg, &rg)), ed)
+        };
+        line.extend(areas);
         if !ed.is_empty() {
             line.push(Run {
                 end: true,
@@ -830,7 +899,7 @@ pub fn fill(ctx: &mut crate::Ctx, v: &mut crate::Values, o: TextOpts) -> Vec<Vec
             lines.extend(restore(&data_lines(&t), &keys, &base));
         }
     }
-    let rl = report_lines(&lines, &tm, o);
+    let rl = report_lines_for(&lines, &tm, o, ctx.kind == crate::Kind::Daily);
     v.insert(
         "특보".into(),
         if rl.is_empty() {
@@ -849,6 +918,48 @@ pub fn fill(ctx: &mut crate::Ctx, v: &mut crate::Values, o: TextOpts) -> Vec<Vec
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn 일일_풍랑주의보_해역별_해제시각() {
+        let row = |area: &str, end: &str| {
+            format!(
+                "L0,남해동부전해상,X,남해동부{area}먼바다,202612160500,202612160700,풍랑,주의,발표,{end},="
+            )
+        };
+        let daily =
+            |lines: &[String]| report_lines_for(lines, "202612170600", TextOpts::default(), true);
+        let night = "17일 밤(21시~24시)";
+        let mut lines = vec![
+            row("바깥", night),
+            row("중간", night),
+            row("안쪽", "17일 늦은 오후(15시~18시)"),
+            row("바깥", night),
+        ];
+        let result = daily(&lines);
+        assert_eq!(result.len(), 1);
+        assert_eq!(
+            concat(&result[0]),
+            "<풍랑주의3개소> 남해동부먼바다(안쪽,중간,바깥) 해제 안쪽 17일 15~18시 / 중간·바깥 17일 21~24시"
+        );
+        assert_eq!(
+            report_lines(&lines, "202612170600", TextOpts::default()).len(),
+            2
+        );
+        lines[2] = row("안쪽", night);
+        assert_eq!(
+            concat(&daily(&lines)[0]),
+            "<풍랑주의3개소> 남해동부먼바다(안쪽,중간,바깥) 해제 17일 밤(21~24)"
+        );
+        lines[2] = row("안쪽", "18일 새벽(00~03)");
+        assert!(concat(&daily(&lines)[0]).ends_with("안쪽 18일 00~03시 / 중간·바깥 17일 21~24시"));
+        lines[2] = row("안쪽", "");
+        assert!(concat(&daily(&lines)[0]).contains("안쪽 미정"));
+        lines.truncate(2);
+        assert_eq!(
+            concat(&daily(&lines)[0]),
+            "<풍랑주의2개소> 남해동부중간먼바다, 남해동부바깥먼바다 해제 17일 밤(21~24)"
+        );
+    }
 
     /// 저장본 원문 24개 — 목록 · [특보] 칸 글 모두 파이썬과 같다(golden/alerts, tools/golden_alerts.py)
     #[test]
