@@ -850,6 +850,220 @@ static KAKAO_LIVE: std::sync::Mutex<Option<(String, crate::kma::JobFetch)>> =
     std::sync::Mutex::new(None);
 
 /// 카톡보고 창 실시간 미리보기 — 글 · 그림(base64) · 기상 글 원문과 규칙 글. AI 는 부르지 않는다(창이 ✨ 다듬기로 따로)
+/// 대처상황 보고 자료 모으기 — 강수량 · 다우 지역은 무조건 스방(평균강수량 · 다우지점 스방 순위 상위 셋). 못 닿으면 기상청 AWS
+fn respond_gather(
+    args: &serde_json::Value,
+    tm12: &str,
+    ctx: &mut Ctx,
+    env: &jaenan_reports::climate::Env,
+    pre: &mut Vec<String>,
+) -> jaenan_reports::respond::Data {
+    let s = |k: &str| {
+        args.get(k)
+            .and_then(|v| v.as_str())
+            .map(|v| v.chars().filter(|c| c.is_ascii_digit()).collect::<String>())
+            .filter(|v| v.len() >= 8)
+    };
+    let start = s("start")
+        .and_then(|v| chrono::NaiveDate::parse_from_str(&v[..8], "%Y%m%d").ok())
+        .unwrap_or_else(|| ctx.now.date() - chrono::Duration::days(1))
+        .format("%Y%m%d0000")
+        .to_string();
+    let mut bp = home::prefs();
+    for (k, v) in [
+        ("precip_src", serde_json::json!("avg")),
+        ("daw_src", serde_json::json!("bangjae")),
+        ("rain_report_basis", serde_json::json!(false)),
+        ("daw_per_sigun", serde_json::json!(1)),
+        ("daw_total", serde_json::json!(3)),
+    ] {
+        bp.insert(k.into(), v);
+    }
+    let mut blog = vec![];
+    let (_, plan, _) = daily_plan(
+        &bp,
+        &Some(start.clone()),
+        tm12,
+        &mut blog,
+        &mut crate::daily::Live,
+    );
+    pre.extend(blog);
+    let daw = match plan.daw {
+        crate::daily::Daw::Picks(v) => v,
+        _ => vec![],
+    };
+    pre.push(format!(
+        "[대처상황] 강수량 {} · 다우 지역 {}",
+        if matches!(plan.rain, Some(jaenan_core::rain::Given::Avg(_))) {
+            "스방 평균강수량"
+        } else {
+            "기상청 AWS(스방을 못 받음)"
+        },
+        if daw.is_empty() {
+            "기상청 AWS 상위"
+        } else {
+            "스방 순위"
+        }
+    ));
+    let pics: Vec<String> = ["pic1", "pic2", "pic3"]
+        .iter()
+        .map(|k| {
+            args.get(*k)
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string()
+        })
+        .collect();
+    let boxes = pic_boxes();
+    jaenan_reports::climate::set_boxes(&boxes);
+    jaenan_reports::respond::gather(
+        ctx,
+        env,
+        &jaenan_reports::respond::GatherArgs {
+            start: Some(start),
+            rain: plan.rain,
+            daw,
+            pics,
+            boxes,
+        },
+    )
+}
+
+/// 대처상황 보고 고른 것(실시간 창 · 만들기 인자) — 종류 글 · 특보(표 · 줄 · 넣지 않음) · 고른 특보 · 기타 · 표 줄 · 다우 · 결빙 · 기간 끝
+fn respond_show(args: &serde_json::Value, tm12: &str) -> jaenan_reports::respond::Show {
+    use jaenan_reports::respond::{AlertMode, Show};
+    let str_of = |k: &str| {
+        args.get(k)
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string()
+    };
+    let on = |k: &str, d: bool| match args.get(k) {
+        Some(serde_json::Value::Bool(b)) => *b,
+        Some(serde_json::Value::String(x)) => matches!(x.as_str(), "1" | "true" | "on"),
+        Some(serde_json::Value::Number(n)) => n.as_i64() == Some(1),
+        _ => d,
+    };
+    let d0 = Show::default();
+    let day = |v: String| {
+        let v: String = v.chars().filter(|c| c.is_ascii_digit()).collect();
+        chrono::NaiveDate::parse_from_str(v.get(..8)?, "%Y%m%d").ok()
+    };
+    Show {
+        title: Some(str_of("title")).filter(|x| !x.is_empty()),
+        kind: Some(str_of("kind"))
+            .filter(|x| !x.is_empty())
+            .unwrap_or(d0.kind),
+        plan: str_of("plan"),
+        act: str_of("act"),
+        alert: match str_of("alert_mode").as_str() {
+            "table" => AlertMode::Table,
+            "none" => AlertMode::None,
+            _ => AlertMode::Line,
+        },
+        pick: args.get("alert_pick").and_then(|v| v.as_array()).map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(String::from))
+                .collect()
+        }),
+        others: on("alert_etc", true),
+        rows: [
+            on("row_now", true),
+            on("row_min", true),
+            on("row_snow", true),
+            on("row_rain", true),
+        ],
+        daw: on("show_daw", true),
+        icing: on("show_icing", true),
+        end: day(str_of("end")).or_else(|| day(tm12.to_string())),
+    }
+}
+
+/// 대처상황 보고 실시간 — 자료는 기준 일시 · 기간 시작 · 기온 출처 · 그림이 같으면 기억해 둔 것으로, 고른 것만 바꿔 채워 쪽 그림(SVG)
+static RESPOND_LIVE: std::sync::Mutex<
+    Option<(String, jaenan_reports::respond::Data, Vec<String>)>,
+> = std::sync::Mutex::new(None);
+
+pub fn respond_live(
+    tm: &str,
+    over: &serde_json::Value,
+    fresh: bool,
+) -> Result<serde_json::Value, String> {
+    use serde_json::json;
+    let tm12: String = tm.chars().take(12).collect();
+    let key = format!(
+        "{tm12}|{}|{}|{}|{}|{}",
+        over["start"].as_str().unwrap_or(""),
+        over["temp_src"].as_str().unwrap_or(""),
+        over["pic1"].as_str().unwrap_or(""),
+        over["pic2"].as_str().unwrap_or(""),
+        over["pic3"].as_str().unwrap_or("")
+    );
+    let env = jaenan_reports::climate::Env {
+        root: home::root(),
+        logo: logo(&home::prefs()),
+    };
+    let mut g = RESPOND_LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let regather = fresh || g.as_ref().is_none_or(|x| x.0 != key);
+    if regather {
+        jaenan_core::temps::take_notes();
+        let mut f = crate::kma::JobFetch::default();
+        let mut ctx = Ctx {
+            tm: tm12.clone(),
+            now: crate::sample::now(),
+            kind: Kind::Weather,
+            fetch: &mut f,
+        };
+        let mut pre = vec![];
+        let _ = jaenan_reports::climate::set_temp_override(None);
+        apply_temp_src(
+            over["temp_src"]
+                .as_str()
+                .filter(|v| !v.is_empty())
+                .map(String::from),
+            &tm12,
+            ctx.now,
+            &mut pre,
+        );
+        let d = respond_gather(over, &tm12, &mut ctx, &env, &mut pre);
+        let _ = jaenan_reports::climate::set_temp_override(None);
+        pre.extend(
+            jaenan_core::temps::take_notes()
+                .into_iter()
+                .map(|n| format!("📢 {n}")),
+        );
+        *g = Some((key, d, pre));
+    }
+    let (_, d, log) = g.as_ref().expect("바로 위에서 채움");
+    let sh = respond_show(over, &tm12);
+    let dir = std::env::temp_dir().join("jaenan_live");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let out = dir.join(format!("respond_{}.hwpx", std::process::id()));
+    jaenan_reports::respond::fill(&env, d, &sh, &out)?;
+    let pages = jaenan_reports::live_pages(&out)?;
+    let _ = std::fs::remove_file(&out);
+    let alerts: Vec<serde_json::Value> = jaenan_reports::respond::alert_rows(&d.st, d.t)
+        .iter()
+        .map(|r| {
+            json!({"name": r.name, "wrn": r.wrn, "lvl": r.lvl, "pending": r.pending, "regions": r.regions, "sigun": r.sigun,
+                   "ef": r.ef.map(|e| e.format("%m.%d. %H:%M").to_string())})
+        })
+        .collect();
+    Ok(json!({
+        "pages": pages,
+        "alerts": alerts,
+        "alert_ok": d.st.is_some(),
+        "title": jaenan_reports::respond::title(d, &sh),
+        "start": d.start.format("%Y%m%d").to_string(),
+        "base": d.t.format("%Y%m%d%H%M").to_string(),
+        "basis": d.basis.iter().map(|b| json!({"name": b.name, "at": b.at})).collect::<Vec<_>>(),
+        "log": log,
+        "fresh": regather,
+        "when": chrono::Local::now().format("%H:%M").to_string(),
+    }))
+}
+
 pub fn kakao_live(
     tm: &str,
     over: &serde_json::Value,
@@ -1015,7 +1229,7 @@ pub const LOCAL_JOBS: [&str; 21] = [
     "weather",
     "daily",
     "cold",
-    "icing",
+    "respond",
     "snow",
     "winter",
     "winter5",
@@ -1044,7 +1258,7 @@ pub fn climate(
     use jaenan_reports::climate as c;
     let name = match job {
         "cold" => "한파대처상황보고",
-        "icing" => "강우결빙대처상황보고",
+        "respond" => "대처상황보고",
         "snow" => "대설대처상황보고",
         "winter" => "기후기상전망보고",
         "winter5" => "상세기상전망보고",
@@ -1102,58 +1316,8 @@ pub fn climate(
         let t0 = std::time::Instant::now();
         let mut pre = vec![];
         // 현재기온 출처(한파 · 대설 · 기상전망) — 스방 [기온] 화면 먼저(행망), 못 받으면 기상청 AWS 대표지점(climate.현재기온)
-        if matches!(job, "cold" | "icing" | "snow" | "winter") {
-            // 고르지 않았으면(카드 ▶) 행망이면 스방, 밖이면 기상서버
-            let src = if crate::sample::active() {
-                "kma".into()
-            } else {
-                s("temp_src").unwrap_or_else(|| {
-                    if crate::bangjae::reachable() {
-                        "bangjae".into()
-                    } else {
-                        "gisang".into()
-                    }
-                })
-            }; // 샘플은 녹화(기상청)만
-            if src == "gisang" {
-                match gisang_temps() {
-                    Ok((m, used)) => {
-                        if c::set_temp_override(Some((m, used.format("%Y%m%d%H%M").to_string()))) {
-                            pre.push(format!(
-                                "[자연재난과] 현재기온 — 기상서버(gisang.day) 시군 최저 지점({}시)",
-                                used.format("%m.%d. %H")
-                            ));
-                        } else {
-                            pre.push("[자연재난과] 현재기온 — 기상서버 기온에 빠진 시군이 있어 기상청 AWS 대표지점으로".into());
-                        }
-                    }
-                    Err(e) => pre.push(format!(
-                        "[자연재난과] 현재기온 — 기상서버를 못 받아 기상청 AWS 대표지점으로({e})"
-                    )),
-                }
-            } else if src != "kma" {
-                let at =
-                    chrono::NaiveDateTime::parse_from_str(&format!("{tm12:0<12}"), "%Y%m%d%H%M")
-                        .unwrap_or(ctx.now)
-                        .min(ctx.now);
-                match crate::bangjae::current_temps(at) {
-                    Ok((m, used)) => {
-                        if c::set_temp_override(Some((m, used.format("%Y%m%d%H%M").to_string()))) {
-                            pre.push(format!(
-                                "[자연재난과] 현재기온 — 스방 기온 화면({}시)",
-                                used.format("%m.%d. %H")
-                            ));
-                        } else {
-                            pre.push("[자연재난과] 현재기온 — 스방 기온에 빠진 시군이 있어 기상청 AWS 대표지점으로".into());
-                        }
-                    }
-                    Err(e) => pre.push(format!(
-                        "[자연재난과] 현재기온 — 스방을 못 받아 기상청 AWS 대표지점으로({e})"
-                    )),
-                }
-            } else {
-                pre.push("[자연재난과] 현재기온 — 기상청 AWS 대표지점(옵션)".into());
-            }
+        if matches!(job, "cold" | "respond" | "snow" | "winter") {
+            apply_temp_src(s("temp_src"), &tm12, ctx.now, &mut pre);
         }
         let pics: Vec<String> = ["pic1", "pic2", "pic3"]
             .iter()
@@ -1192,66 +1356,10 @@ pub fn climate(
                 &out,
             )
             .map(|b| basis = b),
-            "icing" => {
-                // 강수량 · 다우 지역은 무조건 스방(사용자 2026-12-16) — 평균강수량 · 다우지점 스방 순위 상위 셋. 못 닿으면 기상청 AWS
-                let start = dt("start")
-                    .map(|d| d.date())
-                    .unwrap_or_else(|| ctx.now.date() - chrono::Duration::days(1))
-                    .format("%Y%m%d0000")
-                    .to_string();
-                let mut bp = home::prefs();
-                for (k, v) in [
-                    ("precip_src", serde_json::json!("avg")),
-                    ("daw_src", serde_json::json!("bangjae")),
-                    ("rain_report_basis", serde_json::json!(false)),
-                    ("daw_per_sigun", serde_json::json!(1)),
-                    ("daw_total", serde_json::json!(3)),
-                ] {
-                    bp.insert(k.into(), v);
-                }
-                let mut blog = vec![];
-                let (_, plan, _) = daily_plan(
-                    &bp,
-                    &Some(start.clone()),
-                    &tm12,
-                    &mut blog,
-                    &mut crate::daily::Live,
-                );
-                pre.extend(blog);
-                let daw = match plan.daw {
-                    crate::daily::Daw::Picks(v) => v,
-                    _ => vec![],
-                };
-                pre.push(format!(
-                    "[강우·결빙] 강수량 {} · 다우 지역 {}",
-                    if matches!(plan.rain, Some(jaenan_core::rain::Given::Avg(_))) {
-                        "스방 평균강수량"
-                    } else {
-                        "기상청 AWS(스방을 못 받음)"
-                    },
-                    if daw.is_empty() {
-                        "기상청 AWS 상위"
-                    } else {
-                        "스방 순위"
-                    }
-                ));
-                c::icing(
-                    &mut ctx,
-                    &env,
-                    &c::IcingArgs {
-                        title: title.clone(),
-                        start: Some(start),
-                        rain: plan.rain,
-                        daw,
-                        alert: args.get("alert_on").is_some_and(|v| {
-                            v.as_bool() == Some(true) || matches!(v.as_str(), Some("1" | "true"))
-                        }),
-                        pics: pics.clone(),
-                        boxes: boxes.clone(),
-                    },
-                    &out,
-                )
-                .map(|b| basis = b)
+            "respond" => {
+                let d = respond_gather(args, &tm12, &mut ctx, &env, &mut pre);
+                let sh = respond_show(args, &tm12);
+                jaenan_reports::respond::fill(&env, &d, &sh, &out).map(|_| basis = d.basis)
             }
             "snow" => c::snow(&mut ctx, &env, &ta, &out).map(|b| basis = b),
             "winter" => c::winter(&mut ctx, &env, &ta, &out).map(|b| basis = b),
@@ -1900,5 +2008,66 @@ mod same_day_tests {
         assert!(!s("맑음", "흐림"));
         assert!(!s("none", "none"));
         assert!(!s("", ""));
+    }
+}
+
+/// 현재기온 출처(한파 · 대설 · 기상전망 · 대처상황) — 스방 [기온] 화면 먼저(행망), 못 받으면 기상청 AWS 대표지점(climate.현재기온).
+/// 고른 값을 이 스레드의 바꿔 넣을 값(`set_temp_override`)으로
+fn apply_temp_src(
+    src: Option<String>,
+    tm12: &str,
+    now: chrono::NaiveDateTime,
+    pre: &mut Vec<String>,
+) {
+    use jaenan_reports::climate as c;
+    // 고르지 않았으면(카드 ▶) 행망이면 스방, 밖이면 기상서버
+    let src = if crate::sample::active() {
+        "kma".into()
+    } else {
+        src.clone().unwrap_or_else(|| {
+            if crate::bangjae::reachable() {
+                "bangjae".into()
+            } else {
+                "gisang".into()
+            }
+        })
+    }; // 샘플은 녹화(기상청)만
+    if src == "gisang" {
+        match gisang_temps() {
+            Ok((m, used)) => {
+                if c::set_temp_override(Some((m, used.format("%Y%m%d%H%M").to_string()))) {
+                    pre.push(format!(
+                        "[자연재난과] 현재기온 — 기상서버(gisang.day) 시군 최저 지점({}시)",
+                        used.format("%m.%d. %H")
+                    ));
+                } else {
+                    pre.push("[자연재난과] 현재기온 — 기상서버 기온에 빠진 시군이 있어 기상청 AWS 대표지점으로".into());
+                }
+            }
+            Err(e) => pre.push(format!(
+                "[자연재난과] 현재기온 — 기상서버를 못 받아 기상청 AWS 대표지점으로({e})"
+            )),
+        }
+    } else if src != "kma" {
+        let at = chrono::NaiveDateTime::parse_from_str(&format!("{tm12:0<12}"), "%Y%m%d%H%M")
+            .unwrap_or(now)
+            .min(now);
+        match crate::bangjae::current_temps(at) {
+            Ok((m, used)) => {
+                if c::set_temp_override(Some((m, used.format("%Y%m%d%H%M").to_string()))) {
+                    pre.push(format!(
+                        "[자연재난과] 현재기온 — 스방 기온 화면({}시)",
+                        used.format("%m.%d. %H")
+                    ));
+                } else {
+                    pre.push("[자연재난과] 현재기온 — 스방 기온에 빠진 시군이 있어 기상청 AWS 대표지점으로".into());
+                }
+            }
+            Err(e) => pre.push(format!(
+                "[자연재난과] 현재기온 — 스방을 못 받아 기상청 AWS 대표지점으로({e})"
+            )),
+        }
+    } else {
+        pre.push("[자연재난과] 현재기온 — 기상청 AWS 대표지점(옵션)".into());
     }
 }

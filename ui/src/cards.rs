@@ -111,7 +111,7 @@ pub fn job_of(key: &str, task: &str) -> Option<(&'static str, Value)> {
                 "winter",
                 "winter5",
                 "cold",
-                "icing",
+                "respond",
                 "snow",
             ];
             (*known.iter().find(|x| **x == k)?, json!({}))

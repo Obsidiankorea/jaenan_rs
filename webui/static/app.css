@@ -930,3 +930,24 @@ body.side-on .wback,body.set-on .wback{display:inline-flex;margin-left:4px}
 .macx:hover{background:#ff4a40}
 .crop-box.mx>.crop-h,.crop-box.mx .nb-h{padding-left:26px}
 .crop-box.mx.dv3 .dtb{padding-left:24px}
+
+/* 대처상황 보고 창(사용자 2026-12-16) */
+.drsp .dl section{margin-bottom:12px}
+.drsp .dh .dseg{margin-left:auto}
+.drsp .rgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;padding:10px 12px}
+.drsp .rgrid label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--ink2)}
+.drsp .rw{grid-column:1/-1}
+.drsp label.rw{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--ink2);margin-top:8px}
+.drsp .rgrid .hint,.drsp .dcard .hint{margin:2px 0 0;font-size:12px}
+.drsp .rchips{display:flex;flex-wrap:wrap;gap:6px;padding:4px 0 2px}
+.drsp .rchip{border:1px solid var(--line);background:var(--panel);border-radius:16px;padding:4px 12px;font-size:13px;cursor:pointer;color:inherit}
+.drsp .rchip.on{border-color:var(--acc);color:var(--acc);background:color-mix(in oklab,var(--acc) 10%,transparent);font-weight:600}
+.drsp .dcard{padding:10px 12px}
+.drsp .rchks{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+.drsp .rck{display:inline-flex;align-items:center;gap:5px;font-size:13px;cursor:pointer}
+.drsp .rals{display:flex;flex-direction:column;gap:4px}
+.drsp .ral{display:grid;grid-template-columns:auto auto 1fr;gap:2px 8px;align-items:center;padding:6px 8px;border-radius:10px;background:color-mix(in oklab,var(--line) 40%,transparent);cursor:pointer;font-size:13px}
+.drsp .ral small{grid-column:2/-1;color:var(--ink2);font-size:12px;line-height:1.35}
+.drsp .ral em{font-style:normal;font-size:11.5px;color:var(--acc);justify-self:start}
+.drsp .ral.pend b{color:var(--acc)}
+.drsp .rbase{margin-left:8px}

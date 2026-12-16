@@ -192,60 +192,141 @@ fn cold() {
     );
 }
 
-/// 강우 · 결빙 — 한파 녹화로 만들어 칸을 본다(견본 없음, 새 보고서 2026-12-16). 강수량은 스방 평균(가짜 값), 특보 줄은 고를 때만
+/// 대처상황 보고 — 한파 녹화로 만들어 칸을 본다(견본 없음, 새 보고서 2026-12-16). 강수량은 스방 평균(가짜 값).
+/// 자료는 한 번 모으고 고른 것(특보 표 · 줄 · 넣지 않음, 표 줄, 다우 · 결빙)만 바꿔 채운다
 #[test]
-fn icing() {
-    for alert in [true, false] {
-        let rec = load("cold_202611261700");
-        let mut f = Replay {
-            http: rec["http"]
-                .as_object()
-                .unwrap()
-                .iter()
-                .map(|(k, v)| (k.clone(), v.as_array().unwrap().clone()))
-                .collect(),
-            missed: vec![],
-        };
-        let now = chrono::NaiveDateTime::parse_from_str(
-            rec["now"].as_str().unwrap(),
-            "%Y-%m-%dT%H:%M:%S",
-        )
-        .unwrap();
-        let mut ctx = Ctx {
-            tm: rec["tm"].as_str().unwrap().into(),
-            now,
-            kind: Kind::Weather,
-            fetch: &mut f,
-        };
-        let env = climate::Env {
-            root: root(),
-            logo: None,
-        };
-        let out = root().join(format!("target/jobs/icing_{alert}.rs.hwpx"));
-        std::fs::create_dir_all(out.parent().unwrap()).unwrap();
-        let avg: std::collections::HashMap<String, f64> =
-            [("창원시".to_string(), 2.3), ("산청군".to_string(), 5.2)].into();
-        let a = climate::IcingArgs {
+fn respond() {
+    use jaenan_reports::respond::{self, AlertMode, Show};
+    let rec = load("cold_202611261700");
+    let mut f = Replay {
+        http: rec["http"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| (k.clone(), v.as_array().unwrap().clone()))
+            .collect(),
+        missed: vec![],
+    };
+    let now =
+        chrono::NaiveDateTime::parse_from_str(rec["now"].as_str().unwrap(), "%Y-%m-%dT%H:%M:%S")
+            .unwrap();
+    let mut ctx = Ctx {
+        tm: rec["tm"].as_str().unwrap().into(),
+        now,
+        kind: Kind::Weather,
+        fetch: &mut f,
+    };
+    let env = climate::Env {
+        root: root(),
+        logo: None,
+    };
+    let avg: std::collections::HashMap<String, f64> =
+        [("창원시".to_string(), 2.3), ("산청군".to_string(), 5.2)].into();
+    let d = respond::gather(
+        &mut ctx,
+        &env,
+        &respond::GatherArgs {
             rain: Some(jaenan_core::rain::Given::Avg(avg)),
             daw: vec![
                 (9.0, "산청군".into(), "삼장".into()),
                 (6.0, "남해군".into(), "서상".into()),
             ],
-            alert,
             ..Default::default()
-        };
-        climate::icing(&mut ctx, &env, &a, &out).unwrap();
-        let snap = Doc::open_path(&out).unwrap().snapshot();
-        let all = snap.to_string();
-        assert!(all.contains("강우·결빙 대처 상황 보고"), "{all}");
-        assert!(all.contains("도로결빙 위험은"), "{all}");
-        assert!(
-            all.contains("현재기온 ") && all.contains("평균강우 3.8mm"),
-            "{all}"
-        );
-        assert!(all.contains("다우 지역"), "{all}");
-        assert_eq!(all.contains("(특보현황)"), alert, "특보 줄은 고를 때만");
-    }
+        },
+    );
+    assert!(
+        d.st.as_ref().is_some_and(|x| x.is_empty()),
+        "한파 녹화 — 발효 중 특보 없음"
+    );
+    let no_alert = d.clone();
+    // 특보는 가짜로 둘 — 한파주의보(발효 중) · 건조주의보(내일 발효 예정)
+    let mut d = d;
+    d.st = Some(vec![
+        (
+            ("한파".into(), "주의보".into()),
+            (
+                Some(d.t - chrono::Duration::hours(5)),
+                vec!["창원".into(), "진주".into()],
+            ),
+        ),
+        (
+            ("건조".into(), "주의보".into()),
+            (Some(d.t + chrono::Duration::hours(14)), vec!["통영".into()]),
+        ),
+    ]);
+    let alerts = respond::alert_rows(&d.st, d.t);
+    assert_eq!(alerts.len(), 2);
+    assert!(alerts[1].pending, "내일 것은 발효 예정");
+    std::fs::create_dir_all(root().join("target/jobs")).unwrap();
+    let make_of = |d: &respond::Data, name: &str, s: &Show| {
+        let out = root().join(format!("target/jobs/respond_{name}.rs.hwpx"));
+        respond::fill(&env, d, s, &out).unwrap();
+        let doc = Doc::open_path(&out).unwrap();
+        format!("{}\n{}", doc.snapshot(), doc.all_lines().join("\n"))
+    };
+    let make = |name: &str, s: &Show| make_of(&d, name, s);
+    let quiet = make_of(&no_alert, "quiet", &Show::default());
+    assert!(quiet.contains("(특보현황) 발효 중인 특보 없음"), "{quiet}");
+    // 기본(강우·결빙 · 줄 · 다 넣기)
+    let all = make("line", &Show::default());
+    assert!(all.contains("강우·결빙 대처 상황 보고"), "{all}");
+    assert!(all.contains("도로결빙 위험은"), "{all}");
+    assert!(
+        all.contains("현재기온 ") && all.contains("평균강우 3.8mm"),
+        "{all}"
+    );
+    assert!(all.contains("다우 지역"), "{all}");
+    assert!(
+        all.contains(&format!("(특보현황) {}", alerts[0].name)),
+        "{all}"
+    );
+    assert!(
+        all.contains("건조주의보") && all.contains("발효 예정"),
+        "{all}"
+    );
+    // 표 · 첫 특보만 · 나머지는 기타 · 강수량 줄만 · 다우 · 결빙 빼기 · 종류 글
+    let first = alerts[0].name.clone();
+    let tb = make(
+        "table",
+        &Show {
+            kind: "호우".into(),
+            plan: "호우 피해 예방 모니터링".into(),
+            alert: AlertMode::Table,
+            pick: Some(vec![first.clone()]),
+            rows: [false, false, false, true],
+            daw: false,
+            icing: false,
+            ..Default::default()
+        },
+    );
+    assert!(tb.contains("호우 대처 상황 보고"), "{tb}");
+    assert!(tb.contains("호우 피해 예방 모니터링"), "{tb}");
+    assert!(
+        tb.contains("발효일시") && tb.contains(&alerts[0].wrn),
+        "특보 표: {tb}"
+    );
+    assert!(
+        tb.contains("기타") && tb.contains("건조주의보"),
+        "고르지 않은 특보는 기타 줄: {tb}"
+    );
+    assert!(
+        !tb.contains("다우 지역") && !tb.contains("도로결빙"),
+        "{tb}"
+    );
+    assert!(
+        tb.contains("강수량") && !tb.contains("적설량"),
+        "표 줄: {tb}"
+    );
+    assert!(tb.contains("(강수)"), "{tb}");
+    // 특보 넣지 않음
+    let no = make(
+        "none",
+        &Show {
+            alert: AlertMode::None,
+            ..Default::default()
+        },
+    );
+    assert!(!no.contains("(특보현황)"), "{no}");
 }
 
 #[test]

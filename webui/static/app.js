@@ -98,7 +98,7 @@ const dailyT = () => { const t = baseT(); if (+t.slice(8, 10) >= 4) return t.sli
 const nowT = () => { const d = new Date(); return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}${pad(d.getHours())}${pad(d.getMinutes())}`; };
 
 /* 실제 보고서 첫 쪽 — 자연재난과 보고서 서식 견본 한글 파일의 미리보기(PrvImage)를 뽑아 둔 것 */
-const REAL = new Set(["weather", "daily", "emergency", "outlook", "rainfc", "meeting", "nature", "typhoon", "typhoon_brief", "winter", "winter5", "snow", "cold", "icing",
+const REAL = new Set(["weather", "daily", "emergency", "outlook", "rainfc", "meeting", "nature", "typhoon", "typhoon_brief", "winter", "winter5", "snow", "cold", "respond",
   "kakao", "alertimg", "combo", "gif", "rain", "forecast"]);   // typhoon_brief = 샘플 브리핑 화면 · 그림 카드 = 지난 호우(07.19 21:17 저장본)로 실제 만든 그림
 function thumb(r) {
   if (REAL.has(r.key)) return `<div class="real"><img src="thumbs/${r.key}.${r.key === "gif" ? "gif" : "jpg"}" alt="" loading="lazy"></div>`;   // 움짤은 움직이는 그대로
@@ -1684,6 +1684,173 @@ async function kakaoDlg() {
 }
 window.kakaoDlg = kakaoDlg;
 
+/* 대처상황 보고 — 실시간 창(사용자 2026-12-16). 왼쪽: 기간(시작 · 끝) · 제목(비우면 저절로) · 종류(글 · 넣을 것 기본값) · 특보(지금 경남 특보를 보이고
+   표 · 줄 · 넣지 않음, 어느 특보를 넣고 나머지는 '기타'로 · 뺄지) · 넣을 것(현재기온 · 내일 최저 · 적설 · 강수 · 다우 · 결빙) · 기온 출처 · 그림 셋 · 대처 글.
+   오른쪽: 고른 대로 채운 보고서. 자료는 기간 시작 · 기온 출처 · 그림이 바뀔 때만 다시 받는다 */
+const RSP_KINDS = {
+  "강우·결빙": { wrn: ["호우", "대설", "한파"], rows: [1, 1, 1, 1], daw: 1, icing: 1, plan: "제설·결빙 대응 및 취약구간 순찰 등", act: "" },
+  "호우": { wrn: ["호우"], rows: [0, 0, 0, 1], daw: 1, icing: 0, plan: "호우 피해 예방을 위한 기상·피해상황 모니터링 및 홍보 철저", act: "하천변 · 지하차도 등 위험지역 예찰 및 통제" },
+  "대설": { wrn: ["대설", "한파"], rows: [1, 1, 1, 0], daw: 0, icing: 1, plan: "제설·결빙 대응 및 취약구간 순찰 등", act: "제설제 사전 살포 및 제설 장비 · 인력 대기" },
+  "한파": { wrn: ["한파"], rows: [1, 1, 0, 0], daw: 0, icing: 1, plan: "한파 피해 예방을 위한 기상·피해상황 모니터링 및 홍보 철저", act: "취약계층 안부 확인 및 한파쉼터 운영" },
+  "강풍·풍랑": { wrn: ["강풍", "풍랑"], rows: [0, 0, 0, 1], daw: 0, icing: 0, plan: "강풍·풍랑 피해 예방을 위한 기상·피해상황 모니터링 및 홍보 철저", act: "선박 대피 · 결박 및 옥외 시설물 점검" },
+};
+const RSP_PICS = [["alert", "특보 지도"], ["ta", "기온 분포"], ["sd", "신적설 분포"], ["sat", "위성영상"], ["radar", "레이더"], ["qpf", "강수 예측"], ["none", "넣지 않음"]];
+async function respondDlg() {
+  const P = (fn, ...a) => API.p("opt_respond", fn, a).then(r => { if (!r?.ok) throw new Error(r?.err || "실패"); return r.v; });
+  let v = {}; try { v = (await P("읽기"))?.v || {}; } catch { }
+  const now = baseT(), ymd = now.slice(0, 8);
+  const iso = s => `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`, dig = s => String(s || "").replace(/\D/g, "").slice(0, 8);
+  const yest = (() => { const d = new Date(+ymd.slice(0, 4), +ymd.slice(4, 6) - 1, +ymd.slice(6, 8) - 1); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`; })();
+  const mine = v.day === ymd;   // 오늘 고른 것이면 기간 · 제목 · 고른 특보까지 이어서, 아니면 종류 · 넣을 것만
+  const K0 = RSP_KINDS[v.kind] ? v.kind : v.kind ? "" : "강우·결빙", base = RSP_KINDS[K0] || RSP_KINDS["강우·결빙"];
+  const O = {
+    start: mine && dig(v.start) || yest, end: mine && dig(v.end) || ymd, title: mine ? v.title || "" : "",
+    preset: K0, kind: v.kind || "강우·결빙", plan: v.plan ?? base.plan, act: v.act ?? base.act,
+    alert_mode: ["table", "line", "none"].includes(v.alert_mode) ? v.alert_mode : "line", alert_etc: v.alert_etc !== false,
+    wrn: Array.isArray(v.wrn) ? v.wrn : base.wrn, pick: mine && Array.isArray(v.alert_pick) ? v.alert_pick : null,
+    rows: Array.isArray(v.rows) ? v.rows.map(x => !!x) : base.rows.map(x => !!x), daw: v.show_daw ?? !!base.daw, icing: v.show_icing ?? !!base.icing,
+    temp_src: v.temp_src || "bangjae", pics: Array.isArray(v.pics) ? v.pics : ["alert", "radar", "sat"],
+  };
+  let alerts = [], alertOk = true;
+  const tmOf = () => O.end && O.end < ymd ? `${O.end}2300` : now;   // 지난 날로 끝내면 그날 23시 자료로
+  const picked = () => O.pick ?? alerts.filter(a => !O.wrn?.length || O.wrn.includes(a.wrn)).map(a => a.name);
+  const args = () => ({
+    start: O.start, end: O.end, title: O.title, kind: O.kind, plan: O.plan, act: O.act, alert_mode: O.alert_mode, alert_etc: O.alert_etc,
+    ...(alerts.length ? { alert_pick: picked() } : {}), row_now: O.rows[0], row_min: O.rows[1], row_snow: O.rows[2], row_rain: O.rows[3],
+    show_daw: O.daw, show_icing: O.icing, temp_src: O.temp_src, pic1: O.pics[0], pic2: O.pics[1], pic3: O.pics[2],
+  });
+  const saved = () => ({ day: ymd, start: O.start, end: O.end, title: O.title, kind: O.kind, plan: O.plan, act: O.act, alert_mode: O.alert_mode, alert_etc: O.alert_etc,
+    wrn: O.wrn, alert_pick: O.pick, rows: O.rows, show_daw: O.daw, show_icing: O.icing, temp_src: O.temp_src, pics: O.pics });
+  return new Promise(done => {
+    const ov = document.createElement("div"); ov.className = "crop-ov";
+    const seg = (q, cur, list) => `<span class="dseg" data-sg="${q}">${list.map(([k, n]) => `<b data-v="${k}"${k === cur ? ' class="on"' : ""}>${n}</b>`).join("")}</span>`;
+    const ck = (q, on, n) => `<label class="rck"><input type="checkbox" data-ck="${q}"${on ? " checked" : ""}> ${n}</label>`;
+    ov.innerHTML = `<div class="crop-box ddlg dv3 dwr drsp" role="dialog" aria-label="대처상황 보고">
+      <div class="dl"><div class="dls2">
+        <div class="dtb"><h2 class="dtt">대처상황 보고<span class="rbase"></span></h2><div class="dbw"><span class="dwxst"></span><button class="dupd" data-q="new" title="기상청 · 스방 자료를 새로 받습니다"><i>↻</i>새로 받기</button></div></div>
+        <section><h3 class="dh">📅 기간 · 제목</h3><div class="dcard rgrid">
+          <label>시작 <input type="date" class="in2" data-in="start" value="${iso(O.start)}"></label>
+          <label>끝 <input type="date" class="in2" data-in="end" value="${iso(O.end)}"></label>
+          <label class="rw">제목 <input type="text" class="in2" data-in="title" value="${esc(O.title)}" placeholder="비우면 저절로"></label>
+          <p class="hint rw">강수량은 시작 날 00시부터 쌓습니다. 끝이 지난 날이면 그날 23시 자료로 만듭니다.</p></div></section>
+        <section><h3 class="dh">🏷 종류</h3><div class="dcard">
+          <div class="rchips">${Object.keys(RSP_KINDS).map(k => `<button class="rchip${O.preset === k ? " on" : ""}" data-kind="${esc(k)}">${esc(k)}</button>`).join("")}<button class="rchip${O.preset ? "" : " on"}" data-kind="">직접</button></div>
+          <label class="rw">종류 글 <input type="text" class="in2" data-in="kind" value="${esc(O.kind)}" title="제목 · (대응시달) 줄에 들어갑니다"></label>
+          <p class="hint">종류를 누르면 넣을 특보 · 표 줄 · 대처 글을 그 보고서에 맞게 바꿉니다. 그다음 아래에서 하나씩 고칠 수 있습니다.</p></div></section>
+        <section><h3 class="dh">⚠️ 특보 ${seg("alert_mode", O.alert_mode, [["table", "표"], ["line", "줄"], ["none", "넣지 않음"]])}</h3><div class="dcard ralerts"><div class="hint">특보 받는 중…</div></div></section>
+        <section><h3 class="dh">📊 넣을 것</h3><div class="dcard rchks">
+          ${ck("r0", O.rows[0], "현재기온")}${ck("r1", O.rows[1], "내일 최저")}${ck("r2", O.rows[2], "적설량")}${ck("r3", O.rows[3], "강수량")}${ck("daw", O.daw, "다우 지역")}${ck("icing", O.icing, "결빙 위험")}
+          <div class="rw" style="margin-top:6px">현재기온 출처 ${seg("temp_src", O.temp_src, [["bangjae", "스방"], ["gisang", "기상서버"], ["kma", "기상청 AWS"]])}</div></div></section>
+        <section><h3 class="dh">🖼 그림</h3><div class="dcard rgrid">${[0, 1, 2].map(i => `<label>그림 ${i + 1} <select class="in2" data-pic="${i}">${RSP_PICS.map(([k, n]) => `<option value="${k}"${O.pics[i] === k ? " selected" : ""}>${n}</option>`).join("")}</select></label>`).join("")}</div></section>
+        <section><h3 class="dh">📝 대처 글</h3><div class="dcard rgrid">
+          <label class="rw">(조치사항) <input type="text" class="in2" data-in="act" value="${esc(O.act)}" placeholder="비우면 서식 그대로"></label>
+          <label class="rw">향후계획 <input type="text" class="in2" data-in="plan" value="${esc(O.plan)}" placeholder="비우면 서식 그대로"></label></div></section>
+      </div></div>
+      <div class="dr"><div class="dp"><div class="dpp"></div></div>
+        <div class="dfl dfab"><button class="btn" data-q="tmp" title="고른 것을 저장해 두고 창은 그대로">임시저장</button><button class="btn pri" data-q="ok">만들기</button></div>
+        <button class="dx" data-q="x" title="닫기(Esc) — 만들지 않고 창을 닫습니다">✕</button>
+        <div class="dload" hidden><i>✨</i><span></span></div>
+      </div></div>`;
+    document.body.append(ov);
+    const pv = ov.querySelector(".dpp"), svgs = [];
+    let busy = false, again = false, tmr = 0, tick = 0, wantFresh = false, got = false;
+    const close = ok => { clearTimeout(tmr); clearInterval(tick); document.removeEventListener("keydown", onKey); ov.remove(); done(ok ? { ...args(), _tm: tmOf() } : false); };
+    const onKey = e => { if (e.key === "Escape") close(false); };
+    document.addEventListener("keydown", onKey);
+    const say = s => { const d = ov.querySelector(".dload"); if (!s) { d.hidden = true; return; } d.querySelector("span").textContent = s; d.hidden = false; };
+    const drawAlerts = () => {
+      const b = ov.querySelector(".ralerts"), pk = picked();
+      if (!alertOk) { b.innerHTML = `<div class="hint">특보를 받지 못했습니다 — 새로 받기를 눌러 보세요</div>`; return; }
+      b.innerHTML = (alerts.length ? `<div class="rals">${alerts.map(a => `<label class="ral${a.pending ? " pend" : ""}"><input type="checkbox" data-al="${esc(a.name)}"${pk.includes(a.name) ? " checked" : ""}>
+          <b>${esc(a.name)}</b>${a.pending ? `<em>${esc(a.ef || "")} 예정</em>` : ""}<small>${esc(a.regions)}</small></label>`).join("")}</div>`
+        : `<div class="hint">지금 경남에 발효 중이거나 예정된 특보가 없습니다 — 보고서에는 '발효 중인 특보 없음'</div>`)
+        + (alerts.length ? `<div class="rw" style="margin-top:6px">${ck("etc", O.alert_etc, "고르지 않은 특보는 '기타'로 붙이기")}<span class="hint"> (끄면 뺍니다)</span></div>` : "")
+        + (O.alert_mode === "table" ? `<p class="hint">표: 특보 · 수준 · 발효일시 · 해당지역 — 고른 특보가 없으면 줄로 씁니다.</p>` : "");
+    };
+    const draw = async r => {
+      const pages = r.pages || [], els = [...pv.querySelectorAll(".dpg")];
+      for (let i = 0; i < pages.length; i++) {
+        if (svgs[i] === pages[i] && els[i]) continue;
+        const u = URL.createObjectURL(new Blob([pages[i]], { type: "image/svg+xml" })), m = new Image(); m.src = u; m.alt = `${i + 1}쪽 미리보기`;
+        await m.decode().catch(() => { });
+        let el = els[i]; if (!el) { el = document.createElement("div"); el.className = "dpg"; el.innerHTML = `<span class="dpgb">${i + 1}쪽</span>`; pv.append(el); }
+        const old = el.querySelector("img"); if (old) { URL.revokeObjectURL(old.src); old.replaceWith(m); } else el.prepend(m);
+        svgs[i] = pages[i];
+      }
+      els.slice(pages.length).forEach(e => { URL.revokeObjectURL(e.querySelector("img")?.src || ""); e.remove(); });
+      svgs.length = pages.length;
+    };
+    const preview = () => {
+      clearTimeout(tmr);
+      tmr = setTimeout(async () => {
+        if (busy) { again = true; return; }
+        busy = true; const fresh = wantFresh; wantFresh = false;
+        clearInterval(tick);
+        if (!got || fresh) {
+          const t0 = Date.now(), s = () => say(`자료 가져오는 중 · ${Math.round((Date.now() - t0) / 1000)}초`); s(); tick = setInterval(s, 1000);
+          if (!pv.querySelector(".dpg")) pv.innerHTML = `<div class="dwload"><i>✨</i><b>자료 가져오는 중</b><small>특보 · 통보문 · 기온 · 강수(스방) · 그림을 받아 보고서를 그립니다</small></div>`;
+        } else say("다시 그리는 중");
+        let r = null, err = null;
+        try { r = await P("실시간", args(), tmOf(), fresh); } catch (e) { err = e; }
+        busy = false; clearInterval(tick); say(null);
+        if (err) toast(`<b style="color:var(--bad)">미리보기 못 그림</b> ${esc(err?.message || err)}`, 6000);
+        else {
+          const first = !got; got = true;
+          const before = alerts.map(a => a.name).join("|");
+          alerts = r.alerts || []; alertOk = r.alert_ok !== false;
+          if (first || before !== alerts.map(a => a.name).join("|")) drawAlerts();
+          ov.querySelector('[data-in="title"]').placeholder = r.title ? `비우면 「${r.title}」` : "비우면 저절로";
+          const b = r.base || ""; ov.querySelector(".rbase").textContent = b ? `${+b.slice(4, 6)}. ${+b.slice(6, 8)}. ${b.slice(8, 10)}시 기준` : "";
+          const warn = (r.log || []).filter(l => /^(⚠|📢)/.test(l)), st = ov.querySelector(".dwxst");
+          st.textContent = warn.length ? `알림 ${warn.length}` : r.when ? `${r.when} 조회` : ""; st.title = (r.log || []).join("\n"); st.classList.toggle("warn", !!warn.length);
+          pv.querySelector(".dwload")?.remove(); await draw(r);
+          if (first && alerts.length && picked().length !== alerts.length) again = true;   // 처음엔 특보를 몰라 모두로 그렸다 — 종류에 맞게 다시
+        }
+        if (again) { again = false; preview(); }
+      }, 300);
+    };
+    const setPreset = k => {
+      O.preset = k; ov.querySelectorAll("[data-kind]").forEach(b => b.classList.toggle("on", b.dataset.kind === k));
+      const p = RSP_KINDS[k]; if (!p) { preview(); return; }
+      Object.assign(O, { kind: k, plan: p.plan, act: p.act, wrn: p.wrn, pick: null, rows: p.rows.map(x => !!x), daw: !!p.daw, icing: !!p.icing });
+      ov.querySelector('[data-in="kind"]').value = k; ov.querySelector('[data-in="plan"]').value = p.plan; ov.querySelector('[data-in="act"]').value = p.act;
+      ["r0", "r1", "r2", "r3"].forEach((q, i) => ov.querySelector(`[data-ck="${q}"]`).checked = O.rows[i]);
+      ov.querySelector('[data-ck="daw"]').checked = O.daw; ov.querySelector('[data-ck="icing"]').checked = O.icing;
+      drawAlerts(); preview();
+    };
+    ov.addEventListener("click", async e => {
+      const kb = e.target.closest("[data-kind]"); if (kb) { setPreset(kb.dataset.kind); return; }
+      const sg = e.target.closest(".dseg[data-sg] b[data-v]"); if (sg) {
+        const q = sg.parentElement.dataset.sg; O[q] = sg.dataset.v; sg.parentElement.querySelectorAll("b").forEach(x => x.classList.toggle("on", x === sg));
+        if (q === "alert_mode") drawAlerts();
+        preview(); return;
+      }
+      const b = e.target.closest("[data-q]"), q = b?.dataset.q; if (!q) return;
+      if (q === "x") return close(false);
+      if (q === "new") { wantFresh = true; preview(); return; }
+      if (q === "tmp" || q === "ok") {
+        try { await P("저장", saved()); } catch (er) { toast(`<b style="color:var(--bad)">저장 못 함</b> ${esc(er.message || er)}`, 6000); return; }
+        if (q === "tmp") { toast("<b>✓</b> 임시저장했습니다 — 다시 열면 이어서 합니다", 3000); return; }
+        close(true);
+      }
+    });
+    ov.addEventListener("change", e => {
+      const x = e.target;
+      if (x.dataset.al !== undefined) { O.pick = [...ov.querySelectorAll("[data-al]:checked")].map(i => i.dataset.al); preview(); return; }
+      if (x.dataset.ck) { const k = x.dataset.ck; if (k[0] === "r" && k.length === 2) O.rows[+k[1]] = x.checked; else if (k === "etc") O.alert_etc = x.checked; else O[k] = x.checked; preview(); return; }
+      if (x.dataset.pic !== undefined) { O.pics[+x.dataset.pic] = x.value; preview(); return; }
+      if (x.dataset.in === "start" || x.dataset.in === "end") { O[x.dataset.in] = dig(x.value) || (x.dataset.in === "start" ? yest : ymd); preview(); }
+    });
+    ov.addEventListener("input", e => {
+      const k = e.target.dataset.in; if (!k || k === "start" || k === "end") return;
+      O[k] = e.target.value; if (k === "kind" && O.preset && O.kind !== O.preset) { O.preset = ""; ov.querySelectorAll("[data-kind]").forEach(b => b.classList.toggle("on", b.dataset.kind === "")); }
+      preview();
+    });
+    preview();
+  });
+}
+window.respondDlg = respondDlg;
+
 /* ▶ 바로 만들기(사용자 2026-12-15) — 창 없이 저장된 옵션 그대로. 일일상황보고는 소방 · 행안부 일일상황이 올라왔나 먼저 보고,
    없으면 「올라오면 만들기(1분마다 게시판) / 기상청 자료로만 바로」를 묻는다. 기상상황보고 · 일일상황보고 말고는 예전 [만들기] 그대로 */
 async function quickMake(k) {
@@ -1795,6 +1962,13 @@ async function make(k, task, opts) {
   if (k === "kakao" && !task && window.__TAURI__ && window.PANELS?.opt_kakao && !opts?._sample) {
     if (!(await kakaoDlg())) return;
     await API.run(k, "", runT(k, opts), opts || {});
+    return;
+  }
+  // 대처상황 보고 — PC 는 실시간 창(기간 · 종류 · 특보 고르기 · 넣을 것 · 미리보기)을 거쳐 만든다(사용자 2026-12-16)
+  if (k === "respond" && !task && window.__TAURI__ && !opts?._sample) {
+    const o = await respondDlg(); if (!o) return;
+    const tm = o._tm; delete o._tm;
+    await API.run(k, "", tm, o);
     return;
   }
   if (k === "daily" && !task && !window.__TAURI__ && !opts?._sample) {

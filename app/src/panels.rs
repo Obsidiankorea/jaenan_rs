@@ -252,6 +252,29 @@ pub async fn call(app: &tauri::AppHandle, ns: &str, f: &str, a: &[Value]) -> Res
             Ok(json!({"v": v}))
         }
         // 실시간 미리보기 — 받아 둔 자료로 지금 옵션(인자 0, 저장 전)대로 채운 쪽 그림. 인자 1 기준 일시 · 2 새로 받기
+        // 대처상황 보고 실시간 창(사용자 2026-12-16) — 인자 0 고른 것 · 1 기준 일시 · 2 새로 받기
+        ("opt_respond", "실시간") => {
+            let (over, tm, fresh) = (arg(0), s(&arg(1)), arg(2).as_bool().unwrap_or(false));
+            tauri::async_runtime::spawn_blocking(move || {
+                crate::local::respond_live(&tm, &over, fresh)
+            })
+            .await
+            .map_err(|e| e.to_string())?
+        }
+        // 고른 것 기억 — main_prefs.json `respond`
+        ("opt_respond", "읽기") => {
+            Ok(json!({"v": prefs().get("respond").cloned().unwrap_or(json!({}))}))
+        }
+        ("opt_respond", "저장") => {
+            let v = arg(0);
+            if !v.is_object() {
+                return Err("고른 것이 객체가 아니다".into());
+            }
+            let mut ch = Map::new();
+            ch.insert("respond".into(), v);
+            save(ch)?;
+            Ok(json!(true))
+        }
         (ns, "실시간") if crate::live::kind_of(ns).is_some() => {
             let kind = crate::live::kind_of(ns).expect("위에서 봄");
             let (over, tm, fresh) = (arg(0), s(&arg(1)), arg(2).as_bool().unwrap_or(false));

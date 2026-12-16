@@ -16,6 +16,7 @@ pub mod mois;
 pub mod nature;
 pub mod put;
 pub mod quick;
+pub mod respond;
 pub mod slide;
 pub mod table;
 pub mod temp_table;
@@ -80,7 +81,7 @@ pub fn template_of(job: &str) -> Option<&'static str> {
         "winter" => "template/서버/기후재난/01_기후기상전망보고.template",
         "winter5" => "template/서버/기후재난/02_상세기상전망보고.template",
         "cold" => "template/서버/기후재난/03_한파대처상황보고.template",
-        "icing" => "template/서버/기후재난/05_강우결빙대처상황보고.template",
+        "respond" => respond::TEMPLATE,
         "snow" => "template/서버/기후재난/04_대설대처상황보고.template",
         _ => return None,
     })
