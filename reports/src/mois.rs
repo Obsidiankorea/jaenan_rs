@@ -535,15 +535,23 @@ pub const DOT_COLOR: &str = "#466991";
 /// 꼭지 크기 — 서식 동그라미(2mm)쯤
 pub const DOT_PT: f64 = 10.0;
 
-/// 꼭지 ● 를 1쪽 동그라미와 같은 도형으로(지름 2mm · 남색 · 선 없음) — 글자 ● 는 칸을 채울 때 바꾼다(사용자 2026-12-14)
+/// 꼭지 내어쓰기 — 서식 2쪽 훈련 줄(' ' + 타원 + ' ' 뒤 '(' 앞에서 한글 Shift+Tab, 문단 모양 84)과 같은 값(HWPUNIT, 7.55mm)
+pub const DOT_HANG_HU: i64 = 2140;
+/// 꼭지 앞 · 뒤 빈칸의 자간(%) — 서식 훈련 줄 빈칸 글자 모양(99)과 같게
+pub const DOT_SPACE_SPACING: i32 = -10;
+
+/// 꼭지 ● 를 1쪽 동그라미와 같은 도형으로(지름 2mm · 남색 · 선 없음) — 글자 ● 는 칸을 채울 때 바꾼다(사용자 2026-12-14).
+/// 서식 2쪽 훈련 줄과 똑같이 — 앞뒤 빈칸 글자, 도형 여백 없음(아래만 1mm 띄움), '(' 앞 내어쓰기 · 양쪽 정렬(사용자 2026-12-18)
 pub fn dot() -> jaenan_hwp::Dot {
     jaenan_hwp::Dot {
         ch: '●',
         mm: 2.0,
         rgb: DOT_COLOR.into(),
-        lift_mm: 0.8, // 13pt 글 가운데쯤(사용자 2026-12-15 "꼭지가 좀 아래에")
-        left_mm: 1.0,
-        gap_mm: 1.5,
+        lift_mm: 1.0, // 서식 타원 아래 바깥 여백 283
+        left_mm: 0.0,
+        gap_mm: 0.0,
+        hang_hu: Some(DOT_HANG_HU),
+        justify: true,
     }
 }
 
@@ -564,16 +572,23 @@ fn styled(l: &str, dot: bool) -> Vec<ParaRun> {
     let mut out = vec![];
     let lead: String = l.chars().take_while(|c| c.is_whitespace()).collect();
     let mut rest = &l[lead.len()..];
-    // 꼭지 줄은 앞 · 뒤 빈칸 글자 없이 — 간격은 꼭지 도형 바깥 여백(dot() left_mm · gap_mm), 내어쓰기도 그 mm 로
+    // 꼭지 줄은 서식 훈련 줄처럼 ' ' + 꼭지 + ' ' — 원래 앞 칸은 버린다(내어쓰기는 dot().hang_hu)
     if !lead.is_empty() && !dot {
         out.push(piece(&lead, false));
     }
     if dot {
+        let sp = || ParaRun {
+            spacing: DOT_SPACE_SPACING,
+            ..piece(" ", false)
+        };
+        out.push(sp());
         out.push(ParaRun {
             color: Some(DOT_COLOR.into()),
             pt: Some(DOT_PT),
             ..piece(DOT, false)
         });
+        out.push(sp());
+        rest = rest.trim_start();
     }
     // 줄 앞 괄호 이름 — 괄호가 짝이 맞는 데까지(안에 괄호가 또 있어도)
     if rest.starts_with('(') {
@@ -633,40 +648,34 @@ fn marks(s: &str, bold: bool) -> Vec<ParaRun> {
     out
 }
 
-/// 2쪽 줄들(줄마다 문단 하나) — 제목 줄은 굵게
-pub fn lines(p: &Page2) -> Vec<Vec<ParaRun>> {
+/// 2쪽 서식 □1 「재난대응 능력강화 훈련 및 점검 실시」 줄의 누름틀 — 서식에 글꼴 · 크기 그대로 두고 날짜 · 시각 · 내용만(사용자 2026-12-18).
+/// NDMS 시군이 없는 날(일요일)은 `None` — 그 문단을 지운다
+pub fn train_fields(p: &Page2) -> (Vec<(&'static str, String)>, bool) {
     let day = p.day.unwrap_or_else(|| chrono::Local::now().date_naive());
     let prev = day.pred_opt().unwrap_or(day);
-    let mut out = vec![];
-    let mut n = 0;
-    let mut head = |out: &mut Vec<Vec<ParaRun>>, title: &str| {
-        out.push(head_runs(&num(n), title));
-        n += 1;
-    };
-    head(&mut out, "재난대응 능력강화 훈련 및 점검 실시");
     let sigun = if p.ndms_sigun.trim().is_empty() {
         ndms_sigun(prev).to_string()
     } else {
         p.ndms_sigun.trim().to_string()
     };
-    if !sigun.is_empty() {
-        out.push(styled(
-            &format!(
-                " 국가재난관리시스템(NDMS) 도 주관 정기 훈련 ({}{}): {} / {sigun}",
-                md(prev),
-                p.ndms_time.trim(),
-                p.ndms_kind.trim()
-            ),
-            true,
-        ));
-    }
-    out.push(styled(
-        &format!(
-            " 국가재난안전통신망(PS-LTE) 정기교신 점검 ({}16:00): 50개 기관 (시․군 18, 소방․경찰 등 재난대응기관 32)",
-            md(prev)
-        ),
-        true,
-    ));
+    let v = vec![
+        ("교신날짜", md(prev)),
+        ("NDMS날짜", md(prev)),
+        ("NDMS시각", p.ndms_time.trim().to_string()),
+        ("NDMS내용", format!("{} / {sigun}", p.ndms_kind.trim())),
+    ];
+    (v, !sigun.is_empty())
+}
+
+/// 2쪽 줄들(줄마다 문단 하나) — 「예방활동」 칸 자리, 서식 □1 훈련 꼭지 다음 □2 부터. 제목 줄은 굵게
+pub fn lines(p: &Page2) -> Vec<Vec<ParaRun>> {
+    let day = p.day.unwrap_or_else(|| chrono::Local::now().date_naive());
+    let mut out = vec![];
+    let mut n = 1; // □1 은 서식(훈련 · 점검)
+    let mut head = |out: &mut Vec<Vec<ParaRun>>, title: &str| {
+        out.push(head_runs(&num(n), title));
+        n += 1;
+    };
     head(&mut out, "경상남도 안전관리대책 추진현황");
     if !p.etc.trim().is_empty() {
         out.push(styled(&format!(" (기타 조치사항) {}", p.etc.trim()), true));
@@ -705,16 +714,30 @@ pub fn lines(p: &Page2) -> Vec<Vec<ParaRun>> {
     if p.accidents.is_empty() {
         out.push(styled(" 특이사항 없음", true));
     }
+    // 사고 하나는 문단 하나 — 행안부 원문의 줄 나눔은 잇는다(둘째 줄부터 '(' 에 맞춰 저절로 넘어가게, 사용자 2026-12-18)
     for a in &p.accidents {
-        for (i, l) in a.lines.iter().enumerate() {
-            if i == 0 {
-                out.push(styled(&accident_line(l, day), true));
-            } else {
-                out.push(styled(l, false));
-            }
-        }
+        out.push(styled(&accident_text(&a.lines, day), true));
     }
     out
+}
+
+/// 사고 줄들 → 한 문단 글. 첫 줄은 [`accident_line`], 다음 줄은 앞 칸을 떼고 빈칸 하나로 잇는다
+fn accident_text(lines: &[String], day: NaiveDate) -> String {
+    let mut s = lines
+        .first()
+        .map(|l| accident_line(l, day))
+        .unwrap_or_default();
+    for l in lines.iter().skip(1) {
+        let l = t(l);
+        if l.is_empty() {
+            continue;
+        }
+        if !s.ends_with(' ') && !s.is_empty() {
+            s.push(' ');
+        }
+        s.push_str(l);
+    }
+    s
 }
 
 /// 숫자 토막(쉼표 · 끝 점 뗀 것) — AI 다듬은 글에 원문에 없던 숫자가 생기면 그 줄은 원문으로
@@ -1037,20 +1060,32 @@ mod tests {
             .iter()
             .map(|r| r.iter().map(|x| x.text.as_str()).collect())
             .collect();
-        assert!(
-            txt[1].contains("(12. 10.(목)11:00): 한파 / 함안, 창녕, 고성"),
-            "{}",
-            txt[1]
-        );
-        assert!(txt[2].contains("(12. 10.(목)16:00)"));
-        assert!(txt[3].starts_with('\u{F02B2}'));
-        // 꼭지 줄은 앞 · 뒤 빈칸 글자 없이(간격은 꼭지 도형 바깥 여백)
-        assert_eq!(txt[4], "●(기타 조치사항) 교통안전 모니터링 철저");
-        assert!(txt[5].starts_with("\u{F02B3} 구제역"));
-        assert!(txt[9].starts_with("\u{F02B4} 국내 주요 사고"));
+        // □1 훈련 · 점검은 서식 글 — 칸 값만(날짜는 보고 전날)
+        let (train, ndms) = train_fields(&p);
+        assert!(ndms);
         assert_eq!(
-            txt[10],
-            "●(화재)12.10.(목)08:09경/서울광진구광장동/연기발생(완진10:08)/인명피해없음"
+            train,
+            vec![
+                ("교신날짜", "12. 10.(목)".to_string()),
+                ("NDMS날짜", "12. 10.(목)".to_string()),
+                ("NDMS시각", "11:00".to_string()),
+                ("NDMS내용", "한파 / 함안, 창녕, 고성".to_string()),
+            ]
+        );
+        // 일요일 훈련 없음(월요일 보고) — NDMS 줄을 지운다
+        let mon = Page2 {
+            day: NaiveDate::from_ymd_opt(2026, 12, 14),
+            ..Default::default()
+        };
+        assert!(!train_fields(&mon).1);
+        assert!(txt[0].starts_with('\u{F02B2}'), "{txt:?}");
+        // 꼭지 줄은 서식 훈련 줄처럼 ' ' + 꼭지 + ' '
+        assert_eq!(txt[1], " ● (기타 조치사항) 교통안전 모니터링 철저");
+        assert!(txt[2].starts_with("\u{F02B3} 구제역"));
+        assert!(txt[6].starts_with("\u{F02B4} 국내 주요 사고"), "{txt:?}");
+        assert_eq!(
+            txt[7],
+            " ● (화재)12.10.(목)08:09경/서울광진구광장동/연기발생(완진10:08)/인명피해없음 ※안전안내문자발송(2회)"
         );
         // 글꼴 — ※ · * 만 돋움체 12pt, 나머지는 휴먼명조 13pt. 꼭지는 파란색, 줄 앞 괄호 이름은 굵게
         let all: Vec<ParaRun> = lines(&p).into_iter().flatten().collect();
@@ -1075,6 +1110,24 @@ mod tests {
         );
     }
 
+    /// 행안부 원문에서 줄이 나뉜 사고도 문단 하나로 — 둘째 줄 앞 칸은 떼고 빈칸 하나로 잇는다(사용자 2026-12-18)
+    #[test]
+    fn 사고는_한_문단() {
+        let day = NaiveDate::from_ymd_opt(2026, 12, 18).unwrap();
+        let s = accident_text(
+            &[
+                "○(안전사고) 12.17. 14:12경 / 경기 평택시 청북읍 / 위험물 보관창고에서".into(),
+                "    지게차가 이동하던 중 선반 충돌·무너짐 / 잠정부상 1명".into(),
+                "   ".into(),
+            ],
+            day,
+        );
+        assert_eq!(
+            s,
+            "(안전사고) 12.17.(목) 14:12경 / 경기 평택시 청북읍 / 위험물 보관창고에서 지게차가 이동하던 중 선반 충돌·무너짐 / 잠정부상 1명"
+        );
+    }
+
     #[test]
     fn 제목_중간_당구장() {
         let r = marks(
@@ -1095,7 +1148,9 @@ mod tests {
         assert_eq!(
             ts,
             vec![
+                (" ", false),
                 ("●", false),
+                (" ", false),
                 ("(통제상황)", true),
                 (" 05시 (여객선) 1척 ", false),
                 ("※ 기상악화", false)

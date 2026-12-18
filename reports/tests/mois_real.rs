@@ -66,12 +66,20 @@ fn 둘째_쪽_그려_보기() {
         etc: "도내 강수 및 짙은 안개에 따른 출근길 교통안전 모니터링 철저, 대형화재 등 각종 사고 발생 시 상황관리 철저 PS-LTE 전파, NDMS 안내 메시지 발송".into(),
         blocks: m.blocks,
         accidents: m.accidents,
+        panels: mois::pick_panels(m.panels, None, None),
         ..Default::default()
     };
     let tpl = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../template/서버/재난상황과/02_일일상황보고.template");
     let mut d = jaenan_hwp::Doc::open_path(&tpl).unwrap();
-    d.para_lines("예방활동", &mois::lines(&p)).unwrap();
+    // 보고서와 같은 차례 — □1 훈련 칸 · 꼭지 줄 · 상자 · 조판 다듬기
+    for (k, v) in mois::train_fields(&p).0 {
+        d.fill(k, &v).unwrap();
+    }
+    d.para_lines_with("예방활동", &mois::lines(&p), Some(&mois::dot()))
+        .unwrap();
+    mois::put_panels(&mut d, &p).unwrap();
+    d.tidy(&jaenan_hwp::Tidy::default()).unwrap();
     std::fs::create_dir_all(&out).unwrap();
     std::fs::write(format!("{out}/p2.hwpx"), d.export_hwpx().unwrap()).unwrap();
     let d = jaenan_hwp::Doc::open_path(format!("{out}/p2.hwpx")).unwrap();

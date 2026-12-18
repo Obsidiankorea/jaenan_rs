@@ -79,6 +79,8 @@ fn 꼭지_동그라미는_바닥선에서_뜬다() {
         lift_mm: 0.8,
         left_mm: 1.0,
         gap_mm: 1.5,
+        hang_hu: None,
+        justify: false,
     };
     let lines = vec![vec![jaenan_hwp::ParaRun {
         text: "● 시험 줄".into(),

@@ -44,6 +44,10 @@ pub struct Tidy {
     pub fill: bool,
     pub fill_min_ratio: i32,
     pub fill_min_spacing: i32,
+    /// 양쪽 정렬 문단 끌어올리기 — 더 세게 · 더 긴 낱말까지(양쪽 정렬은 못 올린 낱말 대신 낱말 사이를 벌린다. 사용자 2026-12-18 "글자 좀 많이 찌그러져도 좋으니")
+    pub justify_min_ratio: i32,
+    pub justify_min_spacing: i32,
+    pub justify_max_word: usize,
 }
 
 impl Default for Tidy {
@@ -64,6 +68,9 @@ impl Default for Tidy {
             fill: true,
             fill_min_ratio: 85,
             fill_min_spacing: -15,
+            justify_min_ratio: 75,
+            justify_min_spacing: -30,
+            justify_max_word: 14,
         }
     }
 }
@@ -353,8 +360,8 @@ impl Doc {
         Ok(false)
     }
 
-    /// 줄마다 — 다음 줄 첫 낱말(8글자 안)이 윗줄 오른쪽 빈 곳 때문에 넘어갔으면, 윗줄 + 그 낱말을 좁혀 끌어올린다
-    fn pull_up(&mut self, l: Loc, min_r: i32, min_s: i32) -> Result<usize> {
+    /// 줄마다 — 다음 줄 첫 낱말(`max_word` 글자 안)이 윗줄 오른쪽 빈 곳 때문에 넘어갔으면, 윗줄 + 그 낱말을 좁혀 끌어올린다
+    fn pull_up(&mut self, l: Loc, min_r: i32, min_s: i32, max_word: usize) -> Result<usize> {
         let chars: Vec<char> = self
             .para_at(l)
             .map(|p| p.text.chars().collect())
@@ -375,7 +382,7 @@ impl Doc {
             while w < chars.len() && !chars[w].is_whitespace() {
                 w += 1;
             }
-            if w == nx || w - nx > 8 {
+            if w == nx || w - nx > max_word {
                 continue;
             }
             let line = k; // 다음 줄 차례
@@ -746,18 +753,26 @@ impl Doc {
                 && cls != Class::Head
                 && !matches!(pp["alignment"].as_str(), Some("center") | Some("right"))
             {
-                if pp["alignment"].as_str() != Some("left") {
+                // 양쪽 정렬로 둔 문단(서식 2쪽 훈련 줄 · 꼭지 줄 — '(' 앞 내어쓰기)은 그대로 — 오른쪽 끝을 맞춘다(사용자 2026-12-18 "우측 여백 최대한 없게")
+                if !matches!(pp["alignment"].as_str(), Some("left") | Some("justify")) {
                     self.set_para(l, &json!({"alignment": "left"}))?;
                 }
+                let justify = pp["alignment"].as_str() == Some("justify");
                 let (min_r, min_s) = if note {
                     (
                         o.note_min_ratio.min(o.fill_min_ratio),
                         o.note_min_spacing.min(o.fill_min_spacing),
                     )
+                } else if justify {
+                    (
+                        o.justify_min_ratio.min(o.fill_min_ratio),
+                        o.justify_min_spacing.min(o.fill_min_spacing),
+                    )
                 } else {
                     (o.fill_min_ratio, o.fill_min_spacing)
                 };
-                log.pulled += self.pull_up(l, min_r, min_s)?;
+                let max_word = if justify { o.justify_max_word } else { 8 };
+                log.pulled += self.pull_up(l, min_r, min_s, max_word)?;
             }
             // 문단 위 여백 — 새 항목(제목 5pt · ● · - 4pt), 앞 문단이 비지 않았고 지금 여백이 없을 때
             let g = match cls {

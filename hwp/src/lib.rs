@@ -54,6 +54,10 @@ pub struct Dot {
     /// 꼭지 앞 · 뒤 간격(mm, 도형 바깥 여백) — 빈칸 글자 대신. 한글 · rhwp 가 빈칸 폭을 달리 잡아 내어쓰기가 어긋났다(사용자 2026-12-15)
     pub left_mm: f64,
     pub gap_mm: f64,
+    /// 둘째 줄부터 맞출 내어쓰기(HWPUNIT) — 있으면 이 값 그대로(서식에서 한글 Shift+Tab 으로 잰 값), 없으면 앞 여백 + 지름 + 뒤 여백
+    pub hang_hu: Option<i64>,
+    /// 꼭지 문단을 양쪽 정렬로(오른쪽 끝을 맞춘다 — 사용자 2026-12-18 "우측 여백 최대한 없게")
+    pub justify: bool,
 }
 
 /// '#rrggbb' → 한글 색 값(0x00BBGGRR)
@@ -697,7 +701,7 @@ impl Doc {
             None
         };
         self.core.remove_field_at(s, p, a).map_err(e)?;
-        let mut marks: Vec<(usize, usize)> = vec![];
+        let mut marks: Vec<(usize, usize, bool)> = vec![];
         for (i, runs) in lines.iter().enumerate() {
             if i > 0 {
                 let len = self.core.get_paragraph_length_native(s, p).map_err(e)?;
@@ -739,22 +743,42 @@ impl Doc {
                 at += n;
             }
             if let Some(d) = dot {
+                // 양쪽 정렬은 꼭지 줄만이 아니라 이 칸에 쓴 문단 모두(- · * 줄도 오른쪽 끝까지)
+                if d.justify {
+                    self.core
+                        .apply_para_format_native(s, p, r#"{"alignment":"justify"}"#)
+                        .map_err(e)?;
+                }
                 for (i, c) in text.chars().enumerate() {
                     if c == d.ch {
-                        marks.push((p, a + i));
+                        // 줄 첫머리 꼭지(앞에 빈칸만 있음)인가 — 내어쓰기 · 정렬은 그 문단에만
+                        let head = text.chars().take(i).all(char::is_whitespace);
+                        marks.push((p, a + i, head));
                     }
                 }
             }
         }
         // 줄을 다 쓴 뒤 뒤에서부터 도형으로 — 쓰는 중에 넣으면 문단 가르기 길이가 어긋나 끝 글자가 다음 줄로 간다
         if let Some(d) = dot {
-            for (p, off) in marks.into_iter().rev() {
+            for (p, off, head) in marks.into_iter().rev() {
                 self.circle_at(s, p, off, d)?;
-                // 줄 첫머리 꼭지 — 둘째 줄부터 글 시작에 맞게 내어쓰기(앞 여백 + 지름 + 뒤 여백, mm 로 딱 — 재지 않는다)
-                if off == a && d.left_mm + d.gap_mm > 0.0 {
-                    let hang = 2 * mm(d.left_mm + d.mm + d.gap_mm) as i64; // 문단 모양 값 = HWPUNIT 의 두 배(1px = 150)
+                if !head {
+                    continue;
+                }
+                // 둘째 줄부터 글 시작에 맞게 내어쓰기 — 서식에서 잰 값, 없으면 앞 여백 + 지름 + 뒤 여백(mm 로 딱 — 재지 않는다)
+                let hu = d.hang_hu.or_else(|| {
+                    (d.left_mm + d.gap_mm > 0.0).then(|| mm(d.left_mm + d.mm + d.gap_mm) as i64)
+                });
+                let mut j = json!({});
+                if let Some(hu) = hu {
+                    j["indent"] = json!(-2 * hu); // 문단 모양 값 = HWPUNIT 의 두 배(1px = 150)
+                }
+                if d.justify {
+                    j["alignment"] = json!("justify");
+                }
+                if j.as_object().is_some_and(|o| !o.is_empty()) {
                     self.core
-                        .apply_para_format_native(s, p, &json!({"indent": -hang}).to_string())
+                        .apply_para_format_native(s, p, &j.to_string())
                         .map_err(e)?;
                 }
             }

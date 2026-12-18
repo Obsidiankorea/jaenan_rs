@@ -1058,6 +1058,17 @@ pub fn situation(
     if names.contains("예방활동") {
         match &o.page2 {
             Some(p) => {
+                // □1 훈련 · 점검 — 서식 글 그대로, 날짜 · 시각 · 내용 칸만(사용자 2026-12-18). NDMS 훈련이 없는 날은 그 줄을 지운다
+                let (train, ndms) = mois::train_fields(p);
+                if !ndms {
+                    doc.drop_paras("NDMS날짜", 0, false)?;
+                }
+                for (k, v) in &train {
+                    if names.contains(*k) && (ndms || !k.starts_with("NDMS")) {
+                        doc.fill(k, v)?;
+                        placed.insert(k.to_string());
+                    }
+                }
                 doc.para_lines_with("예방활동", &mois::lines(p), Some(&mois::dot()))?;
                 made.rich.push("예방활동".into());
                 if let Err(er) = mois::put_panels(&mut doc, p) {
@@ -1065,7 +1076,8 @@ pub fn situation(
                 }
             }
             None => {
-                doc.drop_paras("예방활동", 1, false)?;
+                // 2쪽 없이 — □1 훈련 꼭지(제목 · 두 줄)까지
+                doc.drop_paras("예방활동", 3, false)?;
             }
         }
     }
