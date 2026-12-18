@@ -886,6 +886,33 @@ pub fn find(dirs: &[std::path::PathBuf], day: NaiveDate) -> Option<std::path::Pa
 
 #[cfg(test)]
 mod tests {
+    /// 1쪽 SVG 에서 합계 줄 첫 칸(폭 223.16)의 y
+    fn sum_row_y(d: &jaenan_hwp::Doc) -> Option<f64> {
+        let s = d.page_svg(0).ok()?;
+        let i = s.find("width=\"223.16\"")?;
+        let a = &s[s[..i].rfind("<rect")?..i];
+        let p = a.find(" y=\"")? + 4;
+        a[p..p + a[p..].find('"')?].parse().ok()
+    }
+
+    #[test]
+    fn 합계_줄_칸_잇기로_위아래가_벌어지지_않는다() {
+        // 좁은 칸에 긴 글을 먼저 넣으면 줄 높이가 커진 채 남아 제목 상자 ~ 합계 줄이 ~90px 벌어졌다(사용자 2026-12-17)
+        let tpl = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../template/서버/재난상황과/02_일일상황보고.template");
+        let mut d = jaenan_hwp::Doc::open_path(&tpl).unwrap();
+        let y0 = sum_row_y(&d).unwrap();
+        let t = d
+            .tables()
+            .into_iter()
+            .find(|t| t.rows == 1 && t.cols == 6)
+            .unwrap();
+        d.replace_all("구조 0,", "구조 1234,").unwrap();
+        d.join_cols(&t, 1).unwrap();
+        let y1 = sum_row_y(&d).unwrap();
+        assert!((y1 - y0).abs() < 1.0, "{y0} → {y1}");
+    }
+
     #[test]
     fn 덧말은_내용에_곳은_앞에_그밖은_괄호로() {
         let lines: Vec<String> = [

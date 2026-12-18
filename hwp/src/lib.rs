@@ -1262,7 +1262,8 @@ impl Doc {
             .filter(|x| !x.is_empty())
             .collect::<Vec<_>>()
             .join(" ");
-        self.set_cell_text(t, 0, from, &text)?;
+        // 칸을 먼저 지우고 폭을 넓힌 뒤에 글을 넣는다 — 좁은 칸에 긴 글을 먼저 넣으면 여러 줄로 접혀 줄 높이가 커진 채 남아
+        // 합계 줄 위아래가 크게 벌어졌다(사용자 2026-12-17 "왜일케 많이 띄워짐")
         for c in (from + 1..t.cols).rev() {
             self.delete_col(t, c)?;
         }
@@ -1273,6 +1274,7 @@ impl Doc {
         let mut w = keep;
         w.push(total.saturating_sub(head));
         self.set_col_widths(&t2, w)?;
+        self.set_cell_text(&t2, 0, from, &text)?;
         Ok(t2)
     }
 
