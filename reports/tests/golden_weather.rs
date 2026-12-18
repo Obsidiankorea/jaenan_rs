@@ -623,8 +623,12 @@ fn weather_precip_in_days_is_opt_in() {
     };
     let mut fl = full(&mut ctx, &Opts::default());
     fl.notice.precip[0] = vec!["* 예상 강수량(16~17일)- 경상남도: 5~30mm".into()];
+    // notice::fill 은 강수 줄이 있는 날 칸 값을 비워 둔다 — 줄을 끄면 본문이 다시 들어가야 한다(2026-12-18 통보문3 빈칸)
+    fl.notice.days[0] = "흐리고 비".into();
+    fl.v.insert("동네예보 통보문1".into(), String::new());
     let off = jaenan_reports::wx_text(&fl, Kind::Weather, &serde_json::Map::new(), &tm);
     assert!(off.notice.precip.iter().all(Vec::is_empty));
+    assert_eq!(off.v["동네예보 통보문1"], "흐리고 비");
     let mut p = serde_json::Map::new();
     p.insert("prc_days".into(), Value::Bool(true));
     let on = jaenan_reports::wx_text(&fl, Kind::Weather, &p, &tm);

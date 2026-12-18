@@ -635,7 +635,19 @@ pub fn wx_text(
             .is_some_and(|v| v.as_bool() == Some(true) || matches!(v.as_str(), Some("1" | "true")))
     };
     if kind == Kind::Weather && !on("prc_days") {
-        f.notice.precip.iter_mut().for_each(Vec::clear);
+        // 강수 줄이 있던 날은 notice::fill 이 칸 값을 비워 둔다(본문 + 강수 줄을 서식 글로 함께 넣으려고).
+        // 줄을 빼면 서식 글도 안 만들어지므로 그 칸에 본문을 돌려 넣는다 — 안 그러면 비 오는 날 칸이 빈다(사용자 2026-12-18 '통보문3 에 안 들어감')
+        for i in 0..f.notice.precip.len().min(f.notice.days.len()) {
+            if f.notice.precip[i].is_empty() {
+                continue;
+            }
+            f.notice.precip[i].clear();
+            let k = format!("동네예보 통보문{}", i + 1);
+            if f.v.get(&k).is_some_and(|s| s.trim().is_empty()) {
+                let body = f.notice.days[i].clone();
+                f.v.insert(k, body);
+            }
+        }
     }
     // 옵션 키 — 일일상황보고 wx_* (고르기 창), 기상상황보고 wxw_* (만들 때 AI). 섞이면 아침에 다듬은 글이 저녁 보고에 들어간다
     let pre = if kind == Kind::Daily { "wx_" } else { "wxw_" };
