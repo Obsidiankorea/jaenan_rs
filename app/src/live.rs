@@ -123,6 +123,60 @@ fn names(kind: Kind) -> (&'static str, &'static str, &'static str) {
 /// 미리보기 쪽들 — `over` 는 저장 전 옵션 값(판에 입력 중인 것). `fresh` 면 자료를 새로 받는다.
 /// 기준 일시나 종류가 바뀌어도 새로 받는다. 막히는 일이라 일꾼 스레드에서
 pub fn render(kind: Kind, tm: &str, over: &Value, fresh: bool) -> Result<Value, String> {
+    let t0 = Instant::now();
+    let r = render_in(kind, tm, over, fresh);
+    keep_log(kind, tm, fresh, t0.elapsed().as_millis(), &r);
+    r
+}
+
+/// 미리보기 기록 — `logs/live.log` 에 한 번마다 머리줄 + 로그(자료 받는 데 오래 걸린 까닭을 나중에 본다, 사용자 2026-12-16).
+/// 2MB 를 넘으면 `live.log.1` 로 밀어 둔다(하나만). 기록을 못 써도 미리보기는 그대로
+fn keep_log(kind: Kind, tm: &str, fresh: bool, ms: u128, r: &Result<Value, String>) {
+    use std::io::Write;
+    let dir = home::root().join("logs");
+    let f = dir.join("live.log");
+    if std::fs::metadata(&f).is_ok_and(|m| m.len() > 2 << 20) {
+        let _ = std::fs::rename(&f, dir.join("live.log.1"));
+    }
+    let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
+    let mut s = match r {
+        Ok(v) => format!(
+            "== {now} {kind:?} 기준 {tm} · {} · 전체 {:.1}초 · 자료 {:.1}초\n",
+            if v["fresh"].as_bool() == Some(true) {
+                "새로 받음"
+            } else if v["regather"].as_bool() == Some(true) {
+                "다시 모음"
+            } else {
+                "다시 그림"
+            },
+            ms as f64 / 1000.0,
+            v["data_ms"].as_u64().unwrap_or(0) as f64 / 1000.0,
+        ),
+        Err(e) => format!(
+            "== {now} {kind:?} 기준 {tm} · {} · 실패 {:.1}초 — {e}\n",
+            if fresh { "새로 받기" } else { "다시" },
+            ms as f64 / 1000.0
+        ),
+    };
+    if let Ok(v) = r {
+        for l in v["log"].as_array().into_iter().flatten() {
+            if let Some(l) = l.as_str() {
+                s.push_str("   ");
+                s.push_str(l);
+                s.push('\n');
+            }
+        }
+    }
+    let _ = std::fs::create_dir_all(&dir).and_then(|()| {
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&f)?
+            .write_all(s.as_bytes())
+    });
+}
+
+fn render_in(kind: Kind, tm: &str, over: &Value, fresh: bool) -> Result<Value, String> {
     let mut tm12: String = tm.chars().take(12).collect();
     if tm12.len() != 12 {
         return Err("기준 일시는 YYYYMMDDHHMM".into());
@@ -315,6 +369,22 @@ pub fn kind_of(ns: &str) -> Option<Kind> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn 미리보기_기록은_logs_live_log_에_쌓인다() {
+        let d = std::env::temp_dir().join(format!("jaenan_livelog_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        crate::home::set_test_root(Some(d.clone()));
+        let ok = Ok(serde_json::json!({"fresh": true, "data_ms": 1500, "log": ["[스방] 3.2초", "[기상청] 자료 9초"]}));
+        super::keep_log(jaenan_core::Kind::Daily, "202612160600", true, 2000, &ok);
+        super::keep_log(jaenan_core::Kind::Daily, "202612160600", false, 300, &Err("막힘".into()));
+        crate::home::set_test_root(None);
+        let s = std::fs::read_to_string(d.join("logs").join("live.log")).unwrap();
+        let _ = std::fs::remove_dir_all(&d);
+        assert!(s.contains("새로 받음 · 전체 2.0초 · 자료 1.5초"), "{s}");
+        assert!(s.contains("   [스방] 3.2초\n   [기상청] 자료 9초\n"), "{s}");
+        assert!(s.contains("실패 0.3초 — 막힘"), "{s}");
+    }
+
     /// 녹화된 일일상황보고 샘플로 — 처음은 자료를 받고, 옵션을 바꾼 두 번째는 받아 둔 자료로 채우기만
     #[test]
     fn 자료는_한_번_채우기는_매번() {

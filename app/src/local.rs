@@ -516,15 +516,21 @@ pub fn gather(
         }
     }
     // 일일상황보고 — 강수량 · [다우지점] 출처(스방 선택). 스방은 기상청보다 먼저 받는다(그래야 강수량을 기상청에 물을지 안다)
+    // 단계마다 걸린 시간 — 미리보기 기록(logs/live.log)에서 어디가 오래 걸렸나 본다(사용자 2026-12-16)
+    let secs = |t: std::time::Instant| t.elapsed().as_secs_f64();
+    let tb = std::time::Instant::now();
     let daily = (kind == Kind::Daily).then(|| daily_plan(p, &ko.precip_start, tm12, log, bang));
     if let Some((o, plan, _)) = &daily {
         ko.rain = plan.rain.clone();
         if let Some(rows) = ko.rain_rows.clone().filter(|r| r.len() > 1) {
             ko.rain_more = crate::daily::more_rain(o, tm12, &rows, bang, log);
         }
+        log.push(format!("[시간] 스방 · 원자료 {:.1}초", secs(tb)));
     }
     if kind == Kind::Daily {
+        let tp = std::time::Instant::now();
         preload_wx(tm12, f, log);
+        log.push(format!("[시간] 서버 예보 {:.1}초", secs(tp)));
     }
     let mut ctx = Ctx {
         tm: tm12.to_string(),
@@ -534,6 +540,8 @@ pub fn gather(
     };
     let t0 = std::time::Instant::now();
     let full = jaenan_core::full(&mut ctx, &ko);
+    let t_full = secs(t0);
+    let td = std::time::Instant::now();
     let daw = match &daily {
         Some((
             _,
@@ -553,6 +561,8 @@ pub fn gather(
         )) => jaenan_reports::daily_daw_kma(&mut ctx, &root, o.per, o.total),
         _ => vec![],
     };
+    let t_daw = secs(td);
+    let tc = std::time::Instant::now();
     // 기상청 지점 대조 — [다우지점] 에 넣은 스방 지점 중 기상청 지점을 같은 기간 기상청 AWS 값과(다른 곳은 '📢 ' 알림)
     let checked = daily
         .as_ref()
@@ -563,6 +573,10 @@ pub fn gather(
         });
     drop(ctx);
     let t_data = t0.elapsed().as_secs();
+    log.push(format!(
+        "[시간] 기상청 보고서 자료 {t_full:.1}초 · 다우지점 {t_daw:.1}초 · 기상청 대조 {:.1}초",
+        secs(tc)
+    ));
     let maps = match maps {
         Some(m) => m,
         None if kind == Kind::Weather => {
