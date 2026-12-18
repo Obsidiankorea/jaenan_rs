@@ -613,6 +613,9 @@ impl Doc {
 
     pub fn tidy(&mut self, o: &Tidy) -> Result<TidyLog> {
         let mut log = TidyLog::default();
+        // 채운 뒤 아직 쪽을 안 나눴으면 먼저 나눈다 — rhwp 가 글상자 속 표가 자란 만큼 글상자를 키우는 것은 쪽 나눌 때라,
+        // 낡은 쪽 수를 기준으로 삼으면 다듬기 편집 뒤 늘어난 쪽을 다듬기 탓으로 보고 여백을 되돌린다
+        self.core.repaginate_if_needed();
         let pages0 = self.core.page_count();
         let body: Vec<Loc> = self
             .core

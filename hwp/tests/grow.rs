@@ -1,4 +1,4 @@
-//! 미리보기 — 표 안 표가 글로 커지면 바깥 칸도 늘어난다(`Doc::reflow_nested`, 사용자 2026-12-14)
+//! 미리보기 — 표 안 표가 글로 커지면 바깥 칸도 늘어난다(`Doc::reflow_nested`, 사용자 2026-12-14) · 글상자는 rhwp 가 키운다
 
 use jaenan_hwp::Doc;
 use std::path::PathBuf;
@@ -75,16 +75,38 @@ fn 글상자도_글에_맞춰_늘어나_아래_본문이_밀린다() {
     )
     .unwrap();
     d.reflow_nested().unwrap();
-    assert_eq!(
-        y(&d, "재난안전상황관리"),
-        below0,
-        "글상자는 저장 크기 그대로"
+    // rhwp(포크 6f51e03e6a~)는 글상자 속 표가 자라면 글상자를 직접 키우고 아래 본문을 민다
+    let grown = y(&d, "재난안전상황관리");
+    assert!(
+        grown > below0 + 100,
+        "rhwp 가 글상자를 키워 아래 본문을 밀어야 한다: {below0} → {grown}"
     );
-    assert_eq!(d.fit_text_boxes().unwrap(), 1, "날씨 글상자 하나");
+    // fit_text_boxes 는 남겨 둔 우회 — 저장 줄로 잰 높이에 맞출 뿐, 아래 본문은 밀린 채
+    assert!(d.fit_text_boxes().unwrap() <= 1, "날씨 글상자 하나까지");
     let below1 = y(&d, "재난안전상황관리");
     assert!(
         below1 > below0 + 100,
-        "아래 본문이 밀려야 한다: {below0} → {below1}"
+        "아래 본문이 밀려 있어야 한다: {below0} → {below1}"
     );
     assert_eq!(d.fit_text_boxes().unwrap(), 0, "이미 맞으면 그대로");
+}
+
+#[test]
+fn 글상자가_자라_쪽이_늘어도_다듬기는_자기_여백을_되돌리지_않는다() {
+    // 채운 뒤 쪽을 아직 안 나눈 채 tidy 가 쪽 수를 재면, 다듬기 편집 뒤 늘어난 쪽(글상자가 자란 것)을
+    // 다듬기 탓으로 보고 쪽 머리 상자 여백을 되돌렸다
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../template/서버/재난상황과/02_일일상황보고.template");
+    let mut d = Doc::open_path(&p).unwrap();
+    d.fill(
+        "동네예보 통보문1",
+        &"대체로 흐림. 내일 아침까지 비. 오늘 오후 서부내륙 가끔 비. ".repeat(6),
+    )
+    .unwrap();
+    let log = d.tidy(&jaenan_hwp::Tidy::default()).unwrap();
+    assert_eq!(
+        log.title_padded, 1,
+        "쪽 머리 상자 여백은 남아야 한다: {log:?}"
+    );
+    assert!(!log.gaps_reverted, "{log:?}");
 }
