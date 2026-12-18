@@ -4535,7 +4535,7 @@ dependencies = [
 [[package]]
 name = "rhwp"
 version = "0.9.2"
-source = "git+https://github.com/Obsidiankorea/rhwp-.git?rev=bc419f6528dbf02f06b28934f84c1fed9ae4b4a9#bc419f6528dbf02f06b28934f84c1fed9ae4b4a9"
+source = "git+https://github.com/Obsidiankorea/rhwp-.git?rev=e17853ec48f8597d4e8f2b72d781fa06d04b4f49#e17853ec48f8597d4e8f2b72d781fa06d04b4f49"
 dependencies = [
  "aes",
  "argon2",
