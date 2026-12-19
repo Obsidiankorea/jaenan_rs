@@ -374,9 +374,17 @@ mod tests {
         let d = std::env::temp_dir().join(format!("jaenan_livelog_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         crate::home::set_test_root(Some(d.clone()));
-        let ok = Ok(serde_json::json!({"fresh": true, "data_ms": 1500, "log": ["[스방] 3.2초", "[기상청] 자료 9초"]}));
+        let ok = Ok(
+            serde_json::json!({"fresh": true, "data_ms": 1500, "log": ["[스방] 3.2초", "[기상청] 자료 9초"]}),
+        );
         super::keep_log(jaenan_core::Kind::Daily, "202612160600", true, 2000, &ok);
-        super::keep_log(jaenan_core::Kind::Daily, "202612160600", false, 300, &Err("막힘".into()));
+        super::keep_log(
+            jaenan_core::Kind::Daily,
+            "202612160600",
+            false,
+            300,
+            &Err("막힘".into()),
+        );
         crate::home::set_test_root(None);
         let s = std::fs::read_to_string(d.join("logs").join("live.log")).unwrap();
         let _ = std::fs::remove_dir_all(&d);
