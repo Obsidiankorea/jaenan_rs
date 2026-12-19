@@ -106,6 +106,8 @@ pub struct KakaoArgs {
     pub tidy: bool,
     /// 규칙 다음 AI 다듬기(PC — 보고서 서버 /api/daily-ai wx). None 이면 규칙만
     pub polish: Option<crate::nature::WxPolish>,
+    /// 예비특보 줄에서 발표 시각을 뺀다(발효 시각만) — 보고서에 옮겨 쓰기엔 길다(사용자 2026-12-20). 기본 끔
+    pub pre_no_fc: bool,
     /// 카톡보고 창에서 다듬은(손으로 고친) 글 — (그때 원문 {now · d1 · prc}, 글). 원문이 지금과 같을 때만 쓴다(새 발표면 다시 다듬기)
     pub fixed: Option<(BTreeMap<String, String>, BTreeMap<String, String>)>,
 }
@@ -120,6 +122,7 @@ impl Default for KakaoArgs {
             tidy: true,
             polish: None,
             fixed: None,
+            pre_no_fc: false,
         }
     }
 }
@@ -255,7 +258,8 @@ fn count_label(n_sigun: usize, n_places: usize, sea: bool, show_places: bool) ->
     }
 }
 
-pub fn alert_text(al: &Option<Alerts>, show_places: bool) -> String {
+/// `pre_no_fc` — 예비특보 줄은 발표 시각을 빼고 발효 시각만(옵션 `kakao_pre_no_fc`)
+pub fn alert_text(al: &Option<Alerts>, show_places: bool, pre_no_fc: bool) -> String {
     let Some(al) = al else {
         return format!(" - ({ALERT_FAIL})");
     };
@@ -294,7 +298,10 @@ pub fn alert_text(al: &Option<Alerts>, show_places: bool) -> String {
                 .collect::<Vec<_>>()
                 .join(", ")
         );
-        let (fc, ef) = (alert_time(&a.tm_fc), alert_time(&a.tm_ef));
+        let (mut fc, ef) = (alert_time(&a.tm_fc), alert_time(&a.tm_ef));
+        if pre_no_fc && t.ends_with("예비") && !ef.is_empty() {
+            fc.clear(); // 발효 시각이 있을 때만 — 없으면 발표 시각이라도 남긴다
+        }
         let mut parts = vec![];
         match (fc.is_empty(), ef.is_empty()) {
             (false, false) if fc == ef => parts.push(format!("{fc} 발표·발효")),
@@ -708,7 +715,7 @@ pub fn make_ex(ctx: &mut Ctx, _root: &std::path::Path, a: &KakaoArgs) -> Result<
         ),
         String::new(),
         "▶ 특보상황".into(),
-        alert_text(&al, a.show_places),
+        alert_text(&al, a.show_places, a.pre_no_fc),
         String::new(),
     ];
     let (sum0, fc0, pr0, tmfc) = sit.unwrap_or_default();
@@ -1627,5 +1634,45 @@ mod tidy_tests {
         wx_tidy(&mut sum2, &mut e1, &mut e2, Some(fake));
         assert_eq!(sum2, "AI 종합");
         assert!(e1.is_empty() && e2.is_empty(), "빈 글은 그대로");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn al(key: &str, fc: &str, ef: &str) -> (String, Alert) {
+        let mut a = Alert {
+            tm_fc: fc.into(),
+            tm_ef: ef.into(),
+            ..Default::default()
+        };
+        a.detail.insert("남해동부바깥먼바다".into());
+        (key.into(), a)
+    }
+
+    #[test]
+    fn 예비특보_발표_시각_빼기() {
+        let v = Some(vec![
+            al("풍랑주의", "202612160600", "202612160700"),
+            al("풍랑예비", "202612160400", "202612170558"),
+        ]);
+        let off = alert_text(&v, true, false);
+        let on = alert_text(&v, true, true);
+        assert!(off.contains("풍랑예비") && off.contains("발표: "), "{off}");
+        let pre = on
+            .lines()
+            .find(|l| l.contains("풍랑예비"))
+            .expect("예비 줄");
+        assert!(!pre.contains("발표") && pre.contains("발효: "), "{pre}");
+        // 다른 특보는 그대로
+        let warn = on
+            .lines()
+            .find(|l| l.contains("풍랑주의보"))
+            .expect("주의보 줄");
+        assert!(warn.contains("발표: "), "{warn}");
+        // 발효 시각이 없는 예비 줄은 발표 시각을 남긴다
+        let only = alert_text(&Some(vec![al("호우예비", "202612160400", "")]), true, true);
+        assert!(only.contains("발표: "), "{only}");
     }
 }

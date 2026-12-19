@@ -8,6 +8,8 @@ PANELS.opt_kakao = {
       OPT.sw("do_precip", v.do_precip !== false, "시군별 누적강수량 넣기")
       + OPT.line(OPT.txt("기간 시작"), OPT.dt("precip_start", v.precip_start || OPT.daysStart(2), { hh: true, label: "기간 시작" }), OPT.txt(`~ ${OPT.ymdh(OPT.base())}시(기준 일시)`))
       + OPT.hint("비우면 전일 00시부터. 끝은 왼쪽 위 기준 일시입니다."));
+    // 예비특보 줄 — 발표 · 발효 시각이 둘 다 붙어 보고서에 옮기기엔 길다(사용자 2026-12-20). 켜면 발효 시각만
+    h += OPT.card("특보", "", OPT.sw("kakao_pre_no_fc", !!v.kakao_pre_no_fc, "예비특보 발표 시각 빼기", "켜면 예비특보 줄은 발효 시각만 — 예) (발효: 12/17 05:58)"));
     if (BJ) h += OPT.card("강수량 기준", "", OPT.radio("precip_src", v.precip_src || "aws", [
       ["aws", "AWS 기준 강수량", "기상청 대표지점"], ["avg", "평균강수량", "스마트 통합 방재시스템"],
       ["both", "둘 다 병기", "예) 창원: 평균 12.5 / AWS 10.2"]]) + OPT.warn((d.warn || {}).precip) + OPT.hint("관측망이 달라 값이 다릅니다. 스방은 내부망에 닿아야 합니다."));

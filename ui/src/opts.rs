@@ -104,6 +104,7 @@ pub const KEYS_DAILY: &[&str] = &[
 ];
 pub const KEYS_KAKAO: &[&str] = &[
     "do_precip",
+    "kakao_pre_no_fc", // 예비특보 줄 발표 시각 빼기
     "precip_start",
     "precip_src",
     "wait_0500",

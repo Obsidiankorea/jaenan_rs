@@ -540,6 +540,15 @@ pub fn gather(
     };
     let t0 = std::time::Instant::now();
     let full = jaenan_core::full(&mut ctx, &ko);
+    let n_pre = full
+        .alert_lines
+        .iter()
+        .filter(|l| l.first().is_some_and(|r| r.text.contains("예비특보")))
+        .count();
+    log.push(format!(
+        "[특보] 예비특보 포함 {}({pre_key}) · 넣은 예비특보 {n_pre}줄",
+        if ko.alerts.pre { "켬" } else { "끔" }
+    ));
     let t_full = secs(t0);
     let td = std::time::Instant::now();
     let daw = match &daily {
@@ -852,6 +861,7 @@ pub fn kakao_args(
             .filter(|v| !v.trim().is_empty())
             .map(String::from),
         show_places: pb("alert_show_places", true),
+        pre_no_fc: pb("kakao_pre_no_fc", false),
         tidy: !raw_mode,
         // 종합 · 전망 · 예상 강수 — 규칙 다음 AI(보고서 서버, 상황판단회의와 같은 길)
         polish: (ai && !raw_mode && pb("kkw_ai", true) && !crate::sample::active() && !cfg!(test))
