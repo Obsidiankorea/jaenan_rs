@@ -209,6 +209,9 @@ pub async fn call(app: &tauri::AppHandle, ns: &str, f: &str, a: &[Value]) -> Res
         // 카톡보고 창 실시간 미리보기 — 받은 자료를 기억해 두고 옵션 · 글만 바뀌면 다시 그린다. 인자 0 옵션 · 1 기준 일시 · 2 새로 받기
         ("opt_kakao", "실시간") => {
             let (over, tm, fresh) = (arg(0), s(&arg(1)), arg(2).as_bool().unwrap_or(false));
+            if fresh {
+                crate::kma::SHARED.clear(); // [새로 받기] — 2분 안에 받아 둔 답도 다시 쓰지 않는다
+            }
             tauri::async_runtime::spawn_blocking(move || {
                 crate::local::kakao_live(&tm, &over, fresh)
             })
@@ -262,6 +265,9 @@ pub async fn call(app: &tauri::AppHandle, ns: &str, f: &str, a: &[Value]) -> Res
         // 대처상황 보고 실시간 창(사용자 2026-12-16) — 인자 0 고른 것 · 1 기준 일시 · 2 새로 받기
         ("opt_respond", "실시간") => {
             let (over, tm, fresh) = (arg(0), s(&arg(1)), arg(2).as_bool().unwrap_or(false));
+            if fresh {
+                crate::kma::SHARED.clear(); // [새로 받기] — 2분 안에 받아 둔 답도 다시 쓰지 않는다
+            }
             tauri::async_runtime::spawn_blocking(move || {
                 crate::local::respond_live(&tm, &over, fresh)
             })
@@ -285,6 +291,9 @@ pub async fn call(app: &tauri::AppHandle, ns: &str, f: &str, a: &[Value]) -> Res
         (ns, "실시간") if crate::live::kind_of(ns).is_some() => {
             let kind = crate::live::kind_of(ns).expect("위에서 봄");
             let (over, tm, fresh) = (arg(0), s(&arg(1)), arg(2).as_bool().unwrap_or(false));
+            if fresh {
+                crate::kma::SHARED.clear(); // [새로 받기] — 2분 안에 받아 둔 답도 다시 쓰지 않는다
+            }
             tauri::async_runtime::spawn_blocking(move || {
                 crate::live::render(kind, &tm, &over, fresh)
             })

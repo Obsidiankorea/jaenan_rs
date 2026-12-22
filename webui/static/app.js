@@ -1393,13 +1393,13 @@ async function weatherDlg() {
       }).join("");
       const warn = (r.log || []).filter(l => /^(⚠|📢)/.test(l)), st = ov.querySelector(".dwxst");
       st.textContent = warn.length ? `알림 ${warn.length}` : (r.when ? `${r.when} 조회` : ""); st.title = (r.log || []).join("\n"); st.classList.toggle("warn", !!warn.length);
-      // 17시 보고인데 단기예보가 아직 17시 발표 전 — 띠로 알리고 2분마다 다시 받는다
-      const w = ov.querySelector(".dwait"), dan = hr(/단기예보/), now = new Date();
+      // 17시 보고인데 단기예보 · 통보문이 아직 17시 발표 전 — 띠로 알리고 1분마다 다시 받는다
+      const w = ov.querySelector(".dwait"), dan = hr(/단기예보/), gae = hr(/기상개황|통보문/), old = [["단기예보", dan], ["통보문", gae]].filter(([, h]) => h && h < 17), now = new Date();
       const today = ymd === `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
       clearTimeout(waitT);
-      if (+HH >= 17 && today && dan && dan < 17) {
-        w.innerHTML = `⏳ 단기예보 <b>17시</b> 발표를 기다리는 중 — 보통 <b>17:10</b>쯤 · 지금은 ${String(dan).padStart(2, "0")}시 발표로 그렸습니다 <a href="#" class="dlnk" data-q="wxnew">↻ 지금 다시 받기</a>`;
-        w.hidden = false; waitT = setTimeout(() => { wantFresh = true; preview(); }, 120000);
+      if (+HH >= 17 && today && old.length) {
+        w.innerHTML = `⏳ ${old.map(x => x[0]).join(" · ")} <b>17시</b> 발표를 기다리는 중(1분마다 확인) — 지금은 ${old.map(([n, h]) => `${n} ${String(h).padStart(2, "0")}시`).join(" · ")} 발표로 그렸습니다 <a href="#" class="dlnk" data-q="wxnew">↻ 지금 다시 받기</a>`;
+        w.hidden = false; waitT = setTimeout(() => { wantFresh = true; preview(); }, 60000);
       } else w.hidden = true;
       drawWxText();
       if (K.some(k => WX[k] && (WX.src[k] || "").trim() !== (r.wxtext?.[k] || "").trim())) { K.forEach(k => WX[k] = ""); WX.src = {}; WX.ran = false; }   // 새 발표 — 옛 원문을 다듬은 글은 버린다
@@ -1621,7 +1621,7 @@ async function kakaoDlg() {
       finally { WX.busy = false; ov.querySelector(".dwxs").classList.remove("busy"); aiSay(null); drawWxText(); }
     };
     /* 발표 시각 칸 + '통보문 HH시 발표 나오면 자동으로 만들기'(사용자 2026-12-16) — 통보문은 05 · 11 · 17시 발표.
-       보고 시각의 발표가 아직이면 띠로 알리고, 단추를 누르면 2분마다 다시 받다가 나오면 (AI 다듬기 설정대로) 다듬고 바로 만든다 */
+       보고 시각의 발표가 아직이면 띠로 알리고, 단추를 누르면 1분마다 다시 받다가 나오면 (AI 다듬기 설정대로) 다듬고 바로 만든다 */
     const KURL = { 개황: "https://www.weather.go.kr/w/weather/forecast/short-term.do", 특보: "https://www.weather.go.kr/w/weather/warning/status.do" };
     const ISS = [17, 11, 5].find(h => +HH >= h), want = ISS ? `${ymd}${String(ISS).padStart(2, "0")}00` : "";
     let armed = false, waitK = 0;
@@ -1636,10 +1636,10 @@ async function kakaoDlg() {
       if (late) {
         const got = `${+tf.slice(4, 6)}/${+tf.slice(6, 8)} ${tf.slice(8, 10)}시`;
         w.innerHTML = armed
-          ? `⏳ 통보문 <b>${String(ISS).padStart(2, "0")}시</b> 발표를 기다리는 중 — 나오면 ${WX.mode === "ai" ? "AI로 다듬고 " : ""}<b>저절로 만듭니다</b>(2분마다 확인 · 창은 열어 두세요) <a href="#" class="dlnk" data-q="kkoff">그만두기</a>`
+          ? `⏳ 통보문 <b>${String(ISS).padStart(2, "0")}시</b> 발표를 기다리는 중 — 나오면 ${WX.mode === "ai" ? "AI로 다듬고 " : ""}<b>저절로 만듭니다</b>(1분마다 확인 · 창은 열어 두세요) <a href="#" class="dlnk" data-q="kkoff">그만두기</a>`
           : `⏳ 통보문 <b>${String(ISS).padStart(2, "0")}시</b> 발표가 아직입니다 — 지금은 ${got} 발표로 그렸습니다 <button class="btn sm pri" data-q="kkon">${String(ISS).padStart(2, "0")}시 발표 나오면 자동으로 만들기</button>`;
         w.hidden = false;
-        if (armed) waitK = setTimeout(() => { wantFresh = true; preview(); }, 120000);
+        if (armed) waitK = setTimeout(() => { wantFresh = true; preview(); }, 60000);
       } else {
         w.hidden = true;
         if (armed && tf) { armed = false; autoGo(); }
