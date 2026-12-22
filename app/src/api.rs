@@ -492,107 +492,47 @@ fn start_run(app: &AppHandle, key: String, task: String, dt: String, opts: Value
     jid
 }
 
-/// '17시 대기' — 오늘 17시 발표가 통보문(getWthrSituation) · 단기예보(육상, fct_afs_dl2) **둘 다** API 에 올라올 때까지
-/// 1분마다 묻는다(최대 60분). 파이썬 kma_data_processor.wait_for_17_publication 과 같은 뜻. → (둘 다 됐나, 마지막 상태 글)
-async fn wait17(mut say: impl FnMut(String)) -> (bool, String) {
-    const HOST: &str = "https://apihub-pub.kma.go.kr";
-    let now = Local::now().naive_local();
-    let today17 = format!("{}1700", now.format("%Y%m%d"));
-    let notice_url = format!(
-        "{HOST}/api/typ02/openApi/VilageFcstMsgService/getWthrSituation?pageNo=1&numOfRows=10&dataType=XML&stnId=159&authKey="
-    );
-    let short_url = format!(
-        "{HOST}/api/typ01/url/fct_afs_dl2.php?reg=11H20301&tmfc1={}00&tmfc2={}23&disp=0&help=0&authKey=",
-        (now - chrono::Duration::days(1)).format("%Y%m%d"),
-        now.format("%Y%m%d")
-    );
-    let tmfc = regex::Regex::new(r"<tmFc>\s*(\d{10,12})").unwrap();
-    let hour = |t: &Option<String>| {
-        t.as_ref()
-            .and_then(|t| t.get(8..10))
-            .map(|h| format!("{}시", h.trim_start_matches('0')))
-            .unwrap_or_else(|| "?".into())
-    };
-    let mut last = String::new();
-    // 둘 다 **오늘 17시(tmFc = YYYYMMDD1700) 발표가 있을 때만** — 다른 시각 발표(11 · 14 · 20시 …)로는 만들지 않는다(2026-12-06)
-    let pick = |all: Vec<String>| -> Option<String> {
-        all.iter()
-            .find(|t| *t == &today17)
-            .cloned()
-            .or_else(|| all.into_iter().max())
-    };
-    for n in 0..60 {
-        let notice = crate::kma::get(&notice_url).await.ok().and_then(|b| {
-            pick(
-                tmfc.captures_iter(&String::from_utf8_lossy(&b))
-                    .map(|c| format!("{:0<12}", &c[1]))
-                    .collect(),
-            )
-        });
-        let short = crate::kma::get(&short_url).await.ok().and_then(|b| {
-            pick(
-                String::from_utf8_lossy(&b)
-                    .lines()
-                    .filter(|l| l.starts_with("11H20301"))
-                    .filter_map(|l| l.split_whitespace().nth(1).map(String::from))
-                    .collect(),
-            )
-        });
-        last = format!("통보문 {} · 단기예보 {}", hour(&notice), hour(&short));
-        if notice.as_deref() == Some(today17.as_str()) && short.as_deref() == Some(today17.as_str())
-        {
-            say(format!("[17시 대기] {last} 발표 — 만든다"));
-            return (true, last);
+/// 발표 대기(`jaenan_core::wait`) — 그 시각까지 기다렸다가 30초마다 묻는다. 벽시계로 본다(PC 가 잠들었다 깨도 맞게).
+/// `say(글, 기록에도)` → 다 올라왔나
+async fn wait_issue(w: &mut jaenan_core::wait::Wait, mut say: impl FnMut(String, bool)) -> bool {
+    /// 나눠 받기(2분 기억)를 거치지 않고 늘 새로 묻는다
+    struct Fresh;
+    impl jaenan_core::Fetch for Fresh {
+        fn get(&mut self, url: &str) -> Result<Vec<u8>, String> {
+            tauri::async_runtime::block_on(crate::kma::get(url))
         }
-        say(format!(
-            "[17시 대기] {last} — 17시 발표를 1분 뒤 다시 확인({}/60)",
-            n + 1
-        ));
-        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
     }
-    (false, last)
-}
-
-/// '05시 대기'(카톡보고) — 05시 전이면 05:00 까지 기다린 뒤, 05시 정시 AWS 관측이 API 에 올라올 때까지 30초마다(최대 15분).
-/// 05:59 까지 눌렀을 때만 기다린다(그 뒤면 바로). → (올라왔나, 마지막 상태 글)
-async fn wait05(mut say: impl FnMut(String)) -> (bool, String) {
-    const HOST: &str = "https://apihub-pub.kma.go.kr";
-    let now = Local::now().naive_local();
-    let day = now.format("%Y%m%d").to_string();
-    let five = now.date().and_hms_opt(5, 0, 0).unwrap_or(now);
-    if now < five {
-        let secs = (five - now).num_seconds().max(0) as u64;
-        say(format!(
-            "[05시 대기] 05:00 까지 {}분 기다림",
-            secs.div_ceil(60)
-        ));
-        tokio::time::sleep(std::time::Duration::from_secs(secs)).await;
+    let now = || Local::now().naive_local();
+    let mut first = true;
+    while w.left(now()) > 0 {
+        say(w.before_text(now()), first);
+        first = false;
+        let s = w.left(now()).clamp(1, jaenan_core::wait::EVERY_S);
+        tokio::time::sleep(std::time::Duration::from_secs(s as u64)).await;
     }
-    let url = format!("{HOST}/api/typ01/url/awsh.php?tm={day}0500&help=0&authKey=");
-    let mut last = String::from("05시 관측 아직");
-    for n in 0..30 {
-        let rows = crate::kma::get(&url)
-            .await
-            .ok()
-            .map(|b| {
-                String::from_utf8_lossy(&b)
-                    .lines()
-                    .filter(|l| !l.starts_with('#') && l.split_whitespace().count() >= 6)
-                    .count()
-            })
-            .unwrap_or(0);
-        if rows > 0 {
-            last = format!("05시 관측 {rows}곳");
-            say(format!("[05시 대기] {last} 올라옴 — 만든다"));
-            return (true, last);
+    let mut seen = String::new();
+    loop {
+        let mut one = w.clone();
+        let Ok((ok, back)) =
+            tauri::async_runtime::spawn_blocking(move || (one.check(&mut Fresh, now()), one)).await
+        else {
+            return false;
+        };
+        *w = back;
+        if ok {
+            say(w.ready_text(), true);
+            return true;
         }
-        say(format!(
-            "[05시 대기] {last} — 30초 뒤 다시 확인({}/30)",
-            n + 1
-        ));
-        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        if now() >= w.deadline {
+            return false;
+        }
+        say(w.waiting_text(), seen != w.text()); // 기록에는 바뀐 때만
+        seen = w.text();
+        tokio::time::sleep(std::time::Duration::from_secs(
+            jaenan_core::wait::EVERY_S as u64,
+        ))
+        .await;
     }
-    (false, last)
 }
 
 /// 이 PC 에서 만드는 보고서의 단계(`jaenan_core::steps`) — 진행 칸 글로 바로 보이고, 끝나면 단계별 시간 한 줄
@@ -619,82 +559,64 @@ impl StepLog {
 }
 
 async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String, opts: Value) {
-    let w05 = task == "wait05";
-    let wait = task == "wait17" || w05;
-    let (wh, wtag) = if w05 {
-        ("05", "wait05")
-    } else {
-        ("17", "wait17")
-    };
-    let name = if wait {
-        format!("{}({wh}시 대기)", card_name(&key, &key))
-    } else {
-        card_name(&key, &task)
+    let what = jaenan_core::wait::of(&task);
+    let name = match what {
+        Some(jaenan_core::wait::What::Eve17) => format!("{}(17시 대기)", card_name(&key, &key)),
+        Some(jaenan_core::wait::What::Dawn05) => format!("{}(05시 대기)", card_name(&key, &key)),
+        None => card_name(&key, &task),
     };
     let ev = |d: Value| {
         let _ = app.emit("ev", d);
     };
     ev(json!({"t": "job", "id": jid, "name": name, "state": "wait"}));
-    // 17시 대기 — 기다리는 동안은 다른 보고서를 막지 않는다(차례 자물쇠 앞에서 기다림). 기준은 그날 17:00(17시 전에 눌렀어도)
-    let mut pre_log = vec![];
-    let (task, dt) = if wait {
-        let now = Local::now().naive_local();
-        let say = |m: String, pre_log: &mut Vec<String>| {
-            ev(json!({"t": "log", "id": jid, "text": m.clone()}));
-            ev(json!({"t": "job", "id": jid, "step": m.clone()}));
-            pre_log.push(m);
-        };
-        let (ok, last) = if !w05 {
-            wait17(|m| say(m, &mut pre_log)).await
-        } else if now.format("%H").to_string().as_str() < "06" {
-            wait05(|m| say(m, &mut pre_log)).await
+    let mut log = JobLog::new(
+        if key == task {
+            key.clone()
         } else {
-            (true, "06시 넘어 바로".to_string()) // 05:59 지나 누르면 기다리지 않는다
-        };
-        if !ok {
-            // 발표가 오지 않으면 만들지 않는다 — 다른 시각 자료로 만든 보고서가 그 시각 보고로 나가지 않게
-            let m = if w05 {
-                format!(
-                    "05시 관측이 15분 안에 API 에 올라오지 않아 만들지 않았습니다({last}) — 올라온 뒤 다시 누르세요"
-                )
-            } else {
-                format!(
-                    "17시 발표가 60분 안에 API 에 다 올라오지 않아 만들지 않았습니다({last}) — 올라온 뒤 다시 누르세요"
-                )
-            };
-            let _ = app.emit("ev", json!({"t": "notice", "kind": "warn", "title": name.clone(), "text": m.clone(), "sticky": true}));
-            pre_log.push(m.clone());
-            let mut log = JobLog::new(format!("{key}-{wtag}"), &name);
-            for x in pre_log {
-                log.add(&x);
+            format!("{key}-{task}")
+        },
+        &name,
+    );
+    // 발표 대기 — 기다리는 동안은 다른 보고서를 막지 않는다(차례 자물쇠 앞에서 기다림)
+    let (task, dt) = match what {
+        None => (task, dt),
+        Some(k) => match jaenan_core::wait::Wait::new(k, Local::now().naive_local()) {
+            None => {
+                log.add("[05시 대기] 06시가 지나 기다리지 않고 바로 만든다");
+                (key.clone(), dt)
             }
-            let file = log.save(json!({"state": "fail", "text": m}));
-            ev(
-                json!({"t": "job", "id": jid, "state": "fail", "took": 0.0, "text": m, "log": file}),
-            );
-            app.state::<State>()
-                .inner
-                .lock()
-                .unwrap()
-                .running
-                .remove(&jid);
-            return;
-        }
-        let d = if w05 {
-            // 05:59 까지는 기준 05:00(그날)
-            if now.format("%H").to_string().as_str() < "06" {
-                format!("{}0500", now.format("%Y%m%d"))
-            } else {
-                dt
+            Some(mut w) => {
+                let ok = wait_issue(&mut w, |m, keep| {
+                    ev(json!({"t": "job", "id": jid, "step": m.clone()}));
+                    if keep {
+                        ev(json!({"t": "log", "id": jid, "text": m.clone()}));
+                        log.add(&m);
+                        // 기다리는 중에 앱을 닫거나 멈춰도 어디까지 봤는지 남는다
+                        log.save(json!({"state": "stop", "text": format!("기다리다 멈춤 — {m}")}));
+                    }
+                })
+                .await;
+                if !ok {
+                    let m = w.fail_text();
+                    let _ = app.emit("ev", json!({"t": "notice", "kind": "warn", "title": name.clone(), "text": m.clone(), "sticky": true}));
+                    log.add(&m);
+                    let file = log.save(json!({"state": "fail", "text": m}));
+                    ev(
+                        json!({"t": "job", "id": jid, "state": "fail", "took": 0.0, "text": m, "log": file}),
+                    );
+                    app.state::<State>()
+                        .inner
+                        .lock()
+                        .unwrap()
+                        .running
+                        .remove(&jid);
+                    return;
+                }
+                crate::kma::SHARED.clear(); // 발표 앞에 받아 둔 옛 답으로 만들지 않게
+                log.save(json!({"state": "run", "text": ""}));
+                (key.clone(), w.base_for(&dt))
             }
-        } else if dt.get(8..10).is_some_and(|h| h < "17") {
-            format!("{}1700", &dt[..8])
-        } else {
-            dt
-        };
-        (key.clone(), d)
-    } else {
-        (task, dt)
+        },
     };
     let st = app.state::<State>();
     GATE.set_limit(parallel_now().2);
@@ -703,19 +625,7 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
         ev(json!({"t": "job", "id": jid, "state": "stop"}));
         return;
     }
-    let mut log = JobLog::new(
-        if wait {
-            format!("{key}-{wtag}")
-        } else if key == task {
-            key.clone()
-        } else {
-            format!("{key}-{task}")
-        },
-        &name,
-    );
-    for m in pre_log {
-        log.add(&m);
-    }
+    log.t0 = std::time::Instant::now(); // 걸린 시간은 만들기부터(기다린 시간 빼고)
     let t0 = std::time::Instant::now();
     ev(json!({"t": "job", "id": jid, "state": "run", "est": 60.0}));
     // '📢 ' 로 시작하는 줄은 로그와 함께 팝업으로도(특보 없음 · 현재기온 대신 채움 등 — 사람이 꼭 봐야 할 것)
@@ -1261,18 +1171,5 @@ mod tests {
             local_name("20261126_091200_2_report_긴급상황보고_x.hwp", "report"),
             "긴급상황보고_x.hwp"
         );
-    }
-}
-
-#[cfg(test)]
-mod wait17_live {
-    /// 실제 기상청으로 17시 대기 — 둘 다 17시가 될 때까지(평소 꺼 둠). cargo test -p jaenan-app wait17_live -- --ignored --nocapture
-    #[test]
-    #[ignore]
-    fn waits_for_17() {
-        let (ok, last) = tauri::async_runtime::block_on(super::wait17(|m| {
-            println!("{} {m}", chrono::Local::now().format("%H:%M:%S"))
-        }));
-        println!("결과 {ok} · {last}");
     }
 }

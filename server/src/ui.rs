@@ -457,15 +457,91 @@ fn start_run(app: &Arc<App>, key: String, task: String, dt: String, opts: Value)
     jid
 }
 
-async fn run_job(app: Arc<App>, jid: u64, key: String, task: String, dt: String, opts: Value) {
+/// 발표 대기 — PC 앱(api.rs wait_issue)과 같은 규칙(`jaenan_core::wait`). None = 멈춤, Some(다 올라왔나)
+async fn wait_issue(
+    app: &Arc<App>,
+    jid: u64,
+    w: &mut jaenan_core::wait::Wait,
+    say: impl Fn(String),
+) -> Option<bool> {
+    let now = || chrono::Local::now().naive_local();
+    let stopped = || app.ui.inner.lock().unwrap().stopped.remove(&jid);
+    let (mut said, mut ask_at) = (String::new(), w.start);
+    loop {
+        if stopped() {
+            return None;
+        }
+        let t = now();
+        let m = if w.left(t) > 0 {
+            w.before_text(t)
+        } else if t < ask_at {
+            said.clone()
+        } else {
+            let (net, mut one) = (app.net.clone(), w.clone());
+            let (ok, back) = tokio::task::spawn_blocking(move || {
+                let p = Arc::new(Mutex::new(crate::fetch::Progress::new("발표 대기")));
+                let mut f = crate::fetch::JobFetch::new(net, p);
+                f.share = false; // 늘 새로 묻는다
+                (one.check(&mut f, t), one)
+            })
+            .await
+            .ok()?;
+            *w = back;
+            if ok {
+                say(w.ready_text());
+                return Some(true);
+            }
+            if t >= w.deadline {
+                return Some(false);
+            }
+            ask_at = now() + chrono::Duration::seconds(jaenan_core::wait::EVERY_S);
+            w.waiting_text()
+        };
+        if m != said {
+            say(m.clone());
+            said = m;
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await; // [멈춤]을 바로 알게
+    }
+}
+
+async fn run_job(
+    app: Arc<App>,
+    jid: u64,
+    key: String,
+    mut task: String,
+    mut dt: String,
+    opts: Value,
+) {
     let ui = &app.ui;
-    let name = card_name(&key, &task);
+    let what = jaenan_core::wait::of(&task);
+    let name = match what {
+        Some(jaenan_core::wait::What::Eve17) => format!("{}(17시 대기)", card_name(&key, &key)),
+        Some(jaenan_core::wait::What::Dawn05) => format!("{}(05시 대기)", card_name(&key, &key)),
+        None => card_name(&key, &task),
+    };
     ui.emit(json!({"t": "job", "id": jid, "name": name, "state": "wait"}));
     let t0 = std::time::Instant::now();
     let fail = |e: String| {
         ui.emit(json!({"t": "log", "id": jid, "text": e.clone()}));
         ui.emit(json!({"t": "job", "id": jid, "state": "fail", "took": t0.elapsed().as_secs(), "text": e}));
     };
+    if let Some(k) = what {
+        task = key.clone();
+        if let Some(mut w) = jaenan_core::wait::Wait::new(k, chrono::Local::now().naive_local()) {
+            let say = |m: String| {
+                ui.emit(json!({"t": "job", "id": jid, "step": m.clone()}));
+            };
+            match wait_issue(&app, jid, &mut w, say).await {
+                None => return,
+                Some(false) => return fail(w.fail_text()),
+                Some(true) => {}
+            }
+            app.net.shared.clear(); // 발표 앞에 받아 둔 옛 답으로 만들지 않게
+            app.queue.clear_cache();
+            dt = w.base_for(&dt);
+        }
+    }
     let Some((job, extra)) = job_of(&key, &task) else {
         return fail(format!("'{name}' 은 PC 앱에서만 만듭니다(한글 · 스방 길)"));
     };

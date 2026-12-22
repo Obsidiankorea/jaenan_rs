@@ -22,6 +22,7 @@ pub mod short;
 pub mod source;
 pub mod steps;
 pub mod temps;
+pub mod wait;
 pub mod wave;
 
 use std::collections::BTreeMap;

@@ -135,7 +135,7 @@ function card(r) {
     <div class="th">${thumb(r)}</div>
     <div class="cb"><b><span class="tag ${tag}">${tag.toUpperCase()}</span>${esc(r.name)}</b><p>${esc(r.desc)}</p>
       <div class="cf">${r.gui || (!r.server && r.ext !== "hwp") ? '<span class="where"><i></i>이 PC</span>' : `<span class="where"><i${r.server ? ' class="s"' : ""}></i>${r.server || (S.eng.engine === "rhwp" && S.eng.pc.includes(r.key)) ? `${S.eng.engine} · 이 PC` : "이 PC (한글)"}</span>`}
-        <span class="sp"></span>${r.key === "weather" ? `<button class="mk w17" data-w17="${esc(r.key)}" title="오늘 17시 발표(통보문 · 단기예보)가 기상청 API 에 다 올라올 때까지 1분마다 확인하고, 올라오면 바로 만듭니다(최대 60분 · 기준 17:00)">17시 대기</button>` : ""}${r.key === "kakao" ? `<button class="mk w17" data-w05="kakao" title="05시 전이면 05:00 까지 기다렸다가 05시 관측이 기상청 API 에 올라오면 바로 만듭니다(30초마다 · 최대 15분 · 기준 05:00). 06시 넘어 누르면 바로 만듭니다">05시 대기</button>` : ""}<button class="mk" data-mk="${esc(r.key)}" title="${["daily", "weather", "kakao"].includes(r.key) ? "저장된 옵션대로 바로 만들기(창 없이)" : r.gui ? "옵션 열기" : "기본 옵션으로 바로 만들기"}" aria-label="${esc(r.name)} 바로 만들기"><svg viewBox="0 0 24 24"><path d="m7 4 13 8-13 8z"/></svg></button></div></div></div>`;
+        <span class="sp"></span>${r.key === "weather" ? `<button class="mk w17" data-w17="${esc(r.key)}" title="아무 때나 눌러 두면 17:00 부터 30초마다 확인해 17시 통보문 · 단기예보가 다 올라오는 대로 만듭니다(18:30 까지 · 기준 17:00)">17시 대기</button>` : ""}${r.key === "kakao" ? `<button class="mk w17" data-w05="kakao" title="전날 밤에 눌러 두어도 됩니다 — 05:00 부터 30초마다 확인해 05시 관측 · 통보문 · 단기예보가 다 올라오는 대로 만듭니다(06:30 까지 · 기준 05:00). 아침 06~12시에 누르면 바로 만듭니다">05시 대기</button>` : ""}<button class="mk" data-mk="${esc(r.key)}" title="${["daily", "weather", "kakao"].includes(r.key) ? "저장된 옵션대로 바로 만들기(창 없이)" : r.gui ? "옵션 열기" : "기본 옵션으로 바로 만들기"}" aria-label="${esc(r.name)} 바로 만들기"><svg viewBox="0 0 24 24"><path d="m7 4 13 8-13 8z"/></svg></button></div></div></div>`;
 }
 function draw() {
   const g = S.tab, q = S.q.trim();
@@ -2225,8 +2225,8 @@ document.addEventListener("click", e => {
     drawJob(j); API.stop(j.id);
     return;
   }
-  const w05 = e.target.closest("[data-w05]"); if (w05) { e.stopPropagation(); make(w05.dataset.w05, "wait05"); toast("<b>05시 대기</b> 05시 관측이 올라오면 바로 만듭니다 — [진행]에서 볼 수 있습니다", 4000); return; }
-  const w17 = e.target.closest("[data-w17]"); if (w17) { e.stopPropagation(); make(w17.dataset.w17, "wait17"); toast("<b>17시 대기</b> 17시 발표가 올라오면 바로 만듭니다 — [진행]에서 볼 수 있습니다", 4000); return; }
+  const w05 = e.target.closest("[data-w05]"); if (w05) { e.stopPropagation(); make(w05.dataset.w05, "wait05"); toast("<b>05시 대기</b> 05시 관측 · 통보문 · 단기예보가 다 올라오면 만듭니다 — [진행]에서 볼 수 있습니다", 4000); return; }
+  const w17 = e.target.closest("[data-w17]"); if (w17) { e.stopPropagation(); make(w17.dataset.w17, "wait17"); toast("<b>17시 대기</b> 17시 통보문 · 단기예보가 다 올라오면 만듭니다 — [진행]에서 볼 수 있습니다", 4000); return; }
   const pk = e.target.closest("[data-cpick]"); if (pk) { e.stopPropagation(); pickToggle(pk.dataset.cpick); return; }
   if (e.target.closest("#pick-go")) { makePicked(); return; }
   if (e.target.closest("#pick-x")) { S.pick.clear(); draw(); drawPick(); return; }

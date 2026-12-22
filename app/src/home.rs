@@ -127,8 +127,14 @@ pub fn out_dir() -> PathBuf {
         .clone()
         .unwrap_or_else(|| root().join("output"))
 }
+/// 작업 기록 — 만든 문서처럼 윈도 설치판은 current 밖 `JaenanGisang\logs\jobs`(앱을 업데이트하면 current 째 지워져 기록이 사라졌다)
 pub fn joblog_dir() -> PathBuf {
-    root().join("logs").join("jobs")
+    let out = out_dir();
+    let base = match out.parent() {
+        Some(p) if out != root().join("output") => p.to_path_buf(),
+        _ => root(),
+    };
+    base.join("logs").join("jobs")
 }
 
 fn read_json(p: PathBuf) -> Map<String, Value> {

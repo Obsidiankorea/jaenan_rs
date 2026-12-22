@@ -1197,6 +1197,13 @@ impl SharedCache {
         self.m.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// 기억을 비운다 — 발표 대기가 새 발표를 본 뒤, 그 앞에 받아 둔 옛 답으로 만들지 않게
+    pub fn clear(&self) {
+        let mut g = self.lock();
+        g.done.clear();
+        g.bytes = 0;
+    }
+
     /// (실제로 부른 수, 나눠 받은 수)
     pub fn counts(&self) -> (u64, u64) {
         let g = self.lock();
