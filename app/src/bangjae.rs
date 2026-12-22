@@ -211,7 +211,7 @@ impl Client {
     }
 
     async fn login(&mut self) -> Result<(), String> {
-        let (uid, pw) = credentials().ok_or("스방 계정이 없다 — api_keys.txt 에 BANGJAE_ID/BANGJAE_PW 를 넣거나 스방 프로그램에서 계정을 저장한다")?;
+        let (uid, pw) = credentials().ok_or("스방 계정이 없다 — 설정 › API 키에 스방 아이디 · 비밀번호를 넣거나 스방 프로그램에서 계정을 저장한다")?;
         let r = self
             .c
             .post(format!("{}/loginProcess", self.base))
