@@ -29,7 +29,12 @@ PANELS.opt_dashboard = {
         <div class="hint">폴더 위치(자체 호스팅)는 설정 → 연결 프로그램.</div></div>
       <div class="card2"><h3>자동</h3>
         <label class="row2" style="cursor:pointer"><input type="checkbox" id="db-auto" ${D.auto === true ? "checked" : ""}><div class="lab"><b>앱을 켤 때 대시보드(지도)도 띄우기</b><small>기본 꺼짐 — 켜면 앱을 켤 때마다(업데이트 뒤 다시 켜질 때도) 지도를 같이 엽니다. 한 번이라도 [런처 열기]를 한 PC 에서</small></div></label>
-        <label class="row2" style="cursor:pointer"><input type="checkbox" id="db-fb" ${D.fallback !== false ? "checked" : ""}><div class="lab"><b>gisang.day 가 안 되면 기상청 API 로</b><small>서버가 3분 연이어 답하지 않거나 자료가 30분 넘게 멎으면 이 PC 가 직접 받는 모드로 바꿔 다시 띄우고, 서버가 5분 연이어 되면 되돌립니다(기상청 키 ORG_API_KEY 가 있어야)</small></div></label></div></div>`;
+        <label class="row2" style="cursor:pointer"><input type="checkbox" id="db-fb" ${D.fallback !== false ? "checked" : ""}><div class="lab"><b>gisang.day 가 안 되면 기상청 API 로</b><small>서버가 3분 연이어 답하지 않거나 자료가 30분 넘게 멎으면 이 PC 가 직접 받는 모드로 바꿔 다시 띄우고, 서버가 5분 연이어 되면 되돌립니다(기상청 키 ORG_API_KEY 가 있어야)</small></div></label></div>
+      <div class="card2"><h3>이 PC 자료 <small>[런처 열기]가 모은 것</small></h3>
+        <div class="row2"><div class="lab"><b id="db-size">읽는 중…</b><small id="db-path" style="word-break:break-all;user-select:text"></small></div></div>
+        <div style="display:flex;gap:6px"><button class="btn" id="db-dir">폴더 열기</button><button class="btn" id="db-clear">자료 비우기</button></div>
+        <div class="msg" id="db-clm"></div>
+        <div class="hint">비우면 스방 · 기상청에서 받아 쌓은 강수 · 예보 · 격자만 지웁니다. 지도 설정 · 게시물 · 근무자 · 판단 기록과 보고서 앱 설정은 남습니다.</div></div></div>`;
     /* [런처 열기]가 쓰는 받는 곳(스방 말고 나머지 자료). 스방은 고르지 않는다 — 행망 PC 면 늘 이 PC 가 모은다(dashlocal.rs) */
     const 조합 = { kma: ["자체 API — 이 PC 가 기상청에서", "[런처 열기]가 이 PC 에 대시보드를 띄우고 이 PC 의 기상청 키(ORG_API_KEY)로 직접 모읍니다. 처음 몇 분은 지도가 비어 있다가 채워집니다."],
                    server: ["gisang.day 에서 받기", "[런처 열기]가 이 PC 에 대시보드를 띄우고 gisang.day 가 받아 둔 자료를 서버 읽기 열쇠(GN_SERVER_KEY)로 보여 줍니다 — 기상청 호출 없음 · 보기만. [실황 열기]는 서버 화면을 바로 엽니다."] };
@@ -38,6 +43,15 @@ PANELS.opt_dashboard = {
       q("#db-kma").querySelectorAll("[data-v]").forEach(x => x.classList.toggle("on", x.dataset.v === kmaOf()));
       const [n, d] = 조합[kmaOf()];
       q("#db-combo").innerHTML = `<b>${E(n)}</b> — ${E(d)}`;
+    };
+    const mb = n => n >= 1073741824 ? `${(n / 1073741824).toFixed(1)}GB` : n >= 1048576 ? `${(n / 1048576).toFixed(0)}MB` : `${Math.ceil(n / 1024)}KB`;
+    const drawStore = async () => {
+      try {
+        const s = await call("자료위치");
+        q("#db-size").textContent = s.exists ? `${mb(s.total_bytes)} (DB ${mb(s.db_bytes)})` : "아직 모은 자료가 없습니다";
+        q("#db-path").textContent = s.db;
+        q("#db-dir").disabled = q("#db-clear").disabled = !s.exists;
+      } catch (x) { q("#db-size").textContent = "자료 위치를 못 읽었습니다"; q("#db-path").textContent = x.message || String(x); }
     };
     function draw() {
       q("#db-dot").style.background = DOT[st.dot] || DOT.none;
@@ -68,6 +82,17 @@ PANELS.opt_dashboard = {
         catch (x) { lb.disabled = false; lm.className = "msg bad"; lm.textContent = x.message || String(x); }
         return;
       }
+      if (t.closest("#db-dir")) { try { await call("자료폴더"); } catch (x) { toast(E(x.message || String(x))); } return; }
+      const cb = t.closest("#db-clear");
+      if (cb) {
+        const on = !!st.local?.on;
+        if (await askBox("이 PC 자료 비우기", `이 PC 가 받아 쌓은 강수 · 예보 · 격자를 지웁니다. 되돌릴 수 없습니다. 스방은 최근 8일치만 저절로 다시 받습니다.${on ? " 켜져 있는 대시보드는 껐다가 다시 띄웁니다." : ""}`, [["no", "취소", 1], ["yes", "비우기"]]) !== "yes") return;
+        const cm = q("#db-clm"), lb2 = q("#db-launch");
+        cb.disabled = lb2.disabled = true; cm.className = "msg"; cm.textContent = "비우는 중… (자료가 많으면 몇 분)";
+        try { st = await call("자료비우기"); cm.className = "msg ok"; cm.textContent = "비웠습니다"; }
+        catch (x) { cm.className = "msg bad"; cm.textContent = x.message || String(x); }
+        lb2.disabled = false; draw(); await drawStore(); return;
+      }
       if (t.closest("#db-lstop")) { st = await call("런처끄기"); draw(); return; }
       const lu = t.closest("[data-lurl]"); if (lu) { e.preventDefault(); API.open_url(lu.dataset.lurl); return; }
       if (t.closest("#db-on")) { try { st = await call(st.on ? "끄기" : "켜기"); } catch (x) { toast(E(x.message)); } draw(); return; }
@@ -79,7 +104,7 @@ PANELS.opt_dashboard = {
         msg.textContent = ok ? "됨 — 대시보드가 답합니다" : "안 됨 — 주소 · Tailscale · 서버를 확인하세요"; msg.className = "msg " + (ok ? "ok" : "bad");
       }
     });
-    drawMode(); draw();
+    drawMode(); draw(); drawStore();
     call("확인하기").then(s => { st = s; draw(); }).catch(() => {});
     const poll = setInterval(async () => { if (!el.isConnected) { if (el.dataset.seen) clearInterval(poll); return; } el.dataset.seen = 1; try { st = await call("상태"); draw(); } catch {} }, 1500);
     return { save: async () => { st = await call("저장", kmaOf(), false, q("#db-url").value, q("#db-auto").checked, q("#db-fb").checked); draw(); toast("<b>✓</b> 대시보드 설정을 저장했습니다"); } };

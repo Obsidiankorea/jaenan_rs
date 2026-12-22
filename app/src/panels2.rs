@@ -106,6 +106,13 @@ pub async fn call(
             Ok(dash_state())
         }
         ("opt_dashboard", "상태") => Ok(dash_state()),
+        ("opt_dashboard", "자료위치") => {
+            tauri::async_runtime::spawn_blocking(crate::dashlocal::store)
+                .await
+                .map_err(|e| e.to_string())
+        }
+        ("opt_dashboard", "자료폴더") => dash_store_dir(app),
+        ("opt_dashboard", "자료비우기") => dash_clear(app).await,
         ("opt_dashboard", "연결확인") => Ok(json!(dash_alive(&s(&arg(0))).await)),
         ("opt_dashboard", "저장") => {
             dash_save(&s(&arg(0)), &s(&arg(2)), arg(3).as_bool(), arg(4).as_bool())
@@ -1606,6 +1613,31 @@ fn dash_flag(k: &str) -> bool {
 /// 예전 키 dash_auto(기본 켜짐)는 저장만 해도 true 로 남아 있어 새 이름으로 바꿔 모두 한 번 끈다
 fn dash_flag_or(k: &str, d: bool) -> bool {
     home::prefs().get(k).and_then(Value::as_bool).unwrap_or(d)
+}
+
+/// 이 PC 대시보드 자료 폴더를 탐색기로
+fn dash_store_dir(app: &AppHandle) -> Result<Value, String> {
+    let d = crate::dashlocal::state_dir();
+    if !d.is_dir() {
+        return Err("아직 모은 자료가 없습니다".into());
+    }
+    app.opener()
+        .open_path(d.to_string_lossy(), None::<&str>)
+        .map(|_| Value::Bool(true))
+        .map_err(|e| e.to_string())
+}
+
+/// 수집 자료 비우기 — 떠 있던 대시보드는 내렸다가 같은 받는 곳으로 다시 띄운다(비우기가 안 됐어도)
+async fn dash_clear(app: &AppHandle) -> Result<Value, String> {
+    let mode = crate::dashlocal::running_mode();
+    let r = crate::dashlocal::clear().await;
+    if let Some(m) = mode {
+        let up = relaunch(app, &m).await;
+        r?; // 비우기가 안 된 까닭이 먼저
+        up.map_err(|e| format!("비웠지만 대시보드를 다시 띄우지 못했습니다 — {e}"))?;
+        return Ok(dash_state());
+    }
+    r.map(|_| dash_state())
 }
 
 /// [런처 열기] — 이 PC 에서 대시보드를 띄우고 앱 창으로 연다(창이 있으면 새로 읽는다). 받는 곳 지킴이도 켠다(한 번)

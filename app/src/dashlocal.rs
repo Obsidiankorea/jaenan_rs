@@ -220,7 +220,7 @@ pub async fn open(mode: &str, server: &str) -> Result<(), String> {
     stop();
     let mut c = Command::new(exe());
     let d = dir();
-    let state = crate::update::dash_state_dir().unwrap_or_else(|| d.join("state"));
+    let state = state_dir();
     std::fs::create_dir_all(&state).map_err(|e| e.to_string())?;
     c.current_dir(prog_dir())
         .env("GN_BIND", format!("127.0.0.1:{PORT}"))
@@ -330,6 +330,97 @@ pub async fn open(mode: &str, server: &str) -> Result<(), String> {
     Err("대시보드가 30초 안에 답하지 않습니다 — 잠시 뒤 다시 누르세요".into())
 }
 
+/// 이 PC 대시보드 자료(DB · 받아 둔 격자) 폴더
+pub fn state_dir() -> PathBuf {
+    crate::update::dash_state_dir().unwrap_or_else(|| dir().join("state"))
+}
+
+/// 폴더 안 파일 크기 합 — 링크 안으로는 들어가지 않는다
+fn size_of(d: &Path) -> u64 {
+    std::fs::read_dir(d)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => size_of(&e.path()),
+            Ok(t) if t.is_file() => e.metadata().map_or(0, |m| m.len()),
+            _ => 0,
+        })
+        .sum()
+}
+
+/// 자료 폴더 위치 · 크기(대시보드 판 '이 PC 자료')
+pub fn store() -> Value {
+    store_of(&state_dir())
+}
+fn store_of(d: &Path) -> Value {
+    let db: u64 = ["", "-wal", "-shm"]
+        .iter()
+        .filter_map(|x| std::fs::metadata(d.join(format!("gnweather.db{x}"))).ok())
+        .map(|m| m.len())
+        .sum();
+    json!({"dir": d.to_string_lossy(), "db": d.join("gnweather.db").to_string_lossy(),
+           "exists": d.is_dir(), "db_bytes": db, "total_bytes": size_of(d)})
+}
+
+/// 수집 자료 비우기 — 대시보드를 내리고 대시보드 프로그램의 `clear-collected` 를 한 번 부른다(수집 표만 비운다 — 설정 ·
+/// 게시물 같은 것은 남는다). 다시 띄우는 것은 부르는 쪽
+pub async fn clear() -> Result<(), String> {
+    let r = clear_inner().await;
+    idle();
+    r
+}
+async fn clear_inner() -> Result<(), String> {
+    let st = state_dir();
+    if !st.is_dir() {
+        return Err("아직 모은 자료가 없습니다".into());
+    }
+    ensure().await?; // 비우기를 아는 새 판으로
+    stop();
+    busy("자료 비우는 중…");
+    let d = dir();
+    let errp = d.join("clear.log");
+    let log = std::fs::File::create(&errp).map_err(|e| e.to_string())?;
+    let mut c = Command::new(exe());
+    c.arg("clear-collected")
+        .arg(&st)
+        .current_dir(prog_dir())
+        // 이 명령을 모르는 옛 판은 서버로 떠 버린다 — 그때도 이 PC 에서만 열리게 하고 아래에서 알아채 내린다
+        .env("GN_BIND", format!("127.0.0.1:{PORT}"))
+        .env("GN_STATIC", prog_dir().join("static"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(log);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000); // 검은 창 없이
+    }
+    let mut child = c.spawn().map_err(|e| format!("비우지 못했습니다 — {e}"))?;
+    // DB 가 크면(1GB 넘음) 파일을 줄이는 데 몇 분 걸린다 — 10분까지
+    for _ in 0..1200 {
+        match child.try_wait() {
+            Ok(Some(s)) if s.success() => return Ok(()),
+            Ok(Some(_)) => {
+                let why = std::fs::read_to_string(&errp).unwrap_or_default();
+                let why: String = why.trim().chars().take(200).collect();
+                return Err(format!("비우지 못했습니다 — {why}"));
+            }
+            Ok(None) => {}
+            Err(e) => return Err(format!("비우지 못했습니다 — {e}")),
+        }
+        if answers().await {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("받아 둔 대시보드가 옛 판이라 비우기를 모릅니다 — [런처 열기]로 새 판을 받은 뒤 다시 누르세요".into());
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    Err("10분 안에 끝나지 않아 멈췄습니다".into())
+}
+
 /// 그 포트에서 HTTP 가 답하나(어떤 답이든)
 async fn answers() -> bool {
     crate::server::client(3)
@@ -357,4 +448,26 @@ pub fn state() -> Value {
 /// 진행 글 지우기(끝났을 때)
 pub fn idle() {
     busy("");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 자료_위치와_크기() {
+        let d = std::env::temp_dir().join(format!("dash-store-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        assert_eq!(store_of(&d)["exists"], json!(false));
+        std::fs::create_dir_all(d.join("cache")).unwrap();
+        std::fs::write(d.join("gnweather.db"), [0u8; 10]).unwrap();
+        std::fs::write(d.join("gnweather.db-wal"), [0u8; 5]).unwrap();
+        std::fs::write(d.join("cache").join("a"), [0u8; 7]).unwrap();
+        let v = store_of(&d);
+        assert_eq!(
+            (&v["db_bytes"], &v["total_bytes"]),
+            (&json!(15), &json!(22))
+        );
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 }
