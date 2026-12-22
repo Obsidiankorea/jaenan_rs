@@ -387,6 +387,26 @@ pub async fn api(
                     .is_ok()
             )
         }
+        // [저장폴더로 이동] — 기상 · 일일상황보고를 공통 폴더의 그 달 자리로(shelf.rs). 만든 파일만
+        "shelf_info" | "shelf_put" => {
+            let p = PathBuf::from(s(arg(a, 0)));
+            if !st.inner.lock().unwrap().made.contains(&p) {
+                json!({"ok": false, "err": "이 앱에서 만든 파일만 옮깁니다"})
+            } else if name == "shelf_info" {
+                crate::shelf::info(&p)
+            } else {
+                let r = crate::shelf::put(&p, &s(arg(a, 1)));
+                if r["ok"] == json!(true) {
+                    let mut g = st.inner.lock().unwrap();
+                    g.made.insert(PathBuf::from(s(&r["path"])));
+                }
+                r
+            }
+        }
+        "shelf_root" => {
+            let f = app.dialog().file().blocking_pick_folder();
+            crate::shelf::set_root(&s(arg(a, 0)), &f.map(|p| p.to_string()).unwrap_or_default())
+        }
         "open_url" => {
             let u = s(arg(a, 0));
             let host = u

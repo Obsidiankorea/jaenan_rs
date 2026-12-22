@@ -817,6 +817,19 @@ pub fn situation(
         let _ = doc.replace_all("17시", "07시");
     }
     let names = doc.field_names();
+    if ctx.kind == Kind::Weather {
+        // 글 칸에 남은 예시 글 둘째 줄부터 — PC 의 '내 서식'에 남아 있어도 따라오지 않게
+        for k in [
+            "특보",
+            "종합",
+            "동네예보 통보문1",
+            "동네예보 통보문2",
+            "동네예보 통보문3",
+            "강수량",
+        ] {
+            doc.drop_tail(k)?;
+        }
+    }
     let mut placed: BTreeSet<String> = BTreeSet::new();
     // 1. 날씨 아이콘 · 로고
     if o.icons {

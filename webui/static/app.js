@@ -260,11 +260,30 @@ $("eng").onclick = async () => {
   toast(r.want !== r.engine ? `<b style="color:var(--warn)">rhwp 를 못 씁니다</b> ${esc(r.rhwp[1])} — 이 PC 한글(pyhwpx)로 만듭니다`
     : r.engine === "rhwp" ? "<b>rhwp</b> 한글 없이 만듭니다 — 기상 · 일일 · 호우 대처상황과 서버판 보고서" : "<b>pyhwpx</b> 이 PC 한글로 만듭니다", 5000);
 };
+/* [저장폴더로 이동] — 기상상황보고 · 일일상황보고를 공통 폴더의 그 해 · 그 달 자리로, 공통 이름으로(app/src/shelf.rs, 사용자 2026-12-22). PC 앱만 */
+const shelfB = f => window.__TAURI__ && /^(기상상황보고|일일상황보고)_\d{10}.*\.hwpx?$/i.test(f.name) ? `<button class="shf" data-shelf="${esc(f.path)}" title="공통 폴더의 그 달 자리로 옮깁니다(한글에서 저장하고 닫은 뒤)">저장폴더로 이동</button>` : "";
+document.head.insertAdjacentHTML("beforeend", `<style>.shf{flex:none;border:1px solid var(--acc);background:none;border-radius:6px;font-size:11.5px;padding:1px 8px;color:var(--acc);cursor:pointer}.shf:hover{background:var(--acc);color:#fff}.shp{margin:4px 0 10px;overflow-wrap:anywhere}.shp small{display:block;color:var(--ink3);margin-top:4px}</style>`);
+async function shelfMove(path) {
+  const bad = (t, e) => toast(`<b style="color:var(--bad)">${t}</b> ${esc(e || "")}`, 8000);
+  for (; ;) {
+    const r = await API.shelf_info(path).catch(e => ({ err: String(e?.message || e) }));
+    if (!r?.ok) return bad("옮길 수 없습니다", r?.err);
+    const html = `<p class="shp"><b>${esc(r.name)}</b><small>${esc(r.dir)}</small></p>${!r.root_ok ? `<p class="shp" style="color:var(--warn)">공통 폴더가 이 PC 에 없습니다 — [폴더 바꾸기]로 골라 주세요</p>` : r.exists ? `<p class="shp" style="color:var(--warn)">같은 이름의 파일이 이미 있습니다</p>` : ""}`;
+    const a = await askBox("저장폴더로 이동", html, [["x", "취소"], ["root", "폴더 바꾸기", !r.root_ok], ...(!r.root_ok ? [] : r.exists ? [["over", "덮어쓰기"], ["new", "(2)로 저장", 1]] : [["go", "이동", 1]])], true);
+    if (!a || a === "x") return;
+    if (a === "root") { await API.shelf_root(r.kind); continue; }
+    const m = await API.shelf_put(path, a).catch(e => ({ err: String(e?.message || e) }));
+    if (!m?.ok) return bad("이동하지 못했습니다", m?.err);
+    Object.values(S.jobs || {}).forEach(j => { let hit = false; (j.files || []).forEach(f => { if (f.path === path) { f.path = m.path; f.name = m.name; hit = true; } }); if (hit) drawJob(j); });
+    loadFiles();
+    return toast(`<b>✓</b> 옮겼습니다 — ${esc(m.name)}<br><small>${esc(m.dir)}</small>`, 7000);
+  }
+}
 async function loadFiles() {
   const fs = await API.recent() || [];
   const ago = m => { const s = Date.now() / 1000 - m; return s < 3600 ? `${Math.max(1, Math.round(s / 60))}분 전` : s < 86400 ? `${Math.round(s / 3600)}시간 전` : `${Math.round(s / 86400)}일 전`; };
   const fi = e => e.startsWith("hwp") ? "h" : e === "gif" ? "g" : e === "html" ? "w" : "p";
-  $("files").innerHTML = fs.slice(0, 20).map(f => `<div class="file" data-p="${esc(f.path)}" role="button" tabindex="0" title="${esc(f.name)} — 눌러서 열기"><span class="fi ${fi(f.ext)}">${esc(f.ext.toUpperCase().slice(0, 4))}</span><div><b>${esc(f.name)}</b><small>${ago(f.mtime)}</small></div><span class="o">↗</span></div>`).join("")
+  $("files").innerHTML = fs.slice(0, 20).map(f => `<div class="file" data-p="${esc(f.path)}" role="button" tabindex="0" title="${esc(f.name)} — 눌러서 열기"><span class="fi ${fi(f.ext)}">${esc(f.ext.toUpperCase().slice(0, 4))}</span><div><b>${esc(f.name)}</b><small>${ago(f.mtime)}</small></div>${shelfB(f)}<span class="o">↗</span></div>`).join("")
     || `<div class="empty">아직 만든 파일이 없습니다.</div>`;
 }
 /* 발표 시각 — 지금 나와 있는 자료의 발표 시각 · 다음 발표 시각(기상청 발표 기준, API 에 실리는 건 조금 뒤).
@@ -2065,7 +2084,7 @@ function drawJob(j) {
   const 도는 = j.state === "run" || j.state === "wait";
   e.innerHTML = `<div class="r1">${esc(j.name)}<span>${j.state === "wait" ? "대기" : `${j.state === "run" ? `<b>${pct(j)}%</b> · ` : ""}${sec / 60 | 0}:${pad(sec % 60)}`}</span>${도는 ? `<button class="ic stop" data-stop="${j.id}" title="${j.state === "wait" ? "빼기 — 차례가 와도 만들지 않습니다" : "중지 — 다음 확인 지점에서 끊습니다"}" aria-label="${esc(j.name)} 중지"${j.stopping ? " disabled" : ""}><svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg></button>` : ""}</div><div class="bar"><i style="--p:${pct(j)}%"></i></div>
     <div class="st">${esc(j.step || (j.state === "wait" ? "차례를 기다림 — 같이 만드는 수가 차면 앞 작업이 끝나는 대로 시작" : "시작"))}</div>
-    ${j.files?.length ? `<div class="fl">${j.files.map(f => `<button data-p="${esc(f.path)}">${esc(f.name)}</button>`).join("")}</div>` : ""}
+    ${j.files?.length ? `<div class="fl">${j.files.map(f => `<button data-p="${esc(f.path)}">${esc(f.name)}</button>${shelfB(f)}`).join("")}</div>` : ""}
     <div class="log">${esc(j.log.slice(-60).join("\n"))}</div>`;
   if (e.classList.contains("open")) { const l = e.querySelector(".log"); l.scrollTop = l.scrollHeight; }
   const n = Object.values(S.jobs).filter(x => x.state === "run" || x.state === "wait").length;
@@ -2232,6 +2251,7 @@ document.addEventListener("click", e => {
   if (e.target.closest("#pick-x")) { S.pick.clear(); draw(); drawPick(); return; }
   const mk = e.target.closest("[data-mk]"); if (mk) { e.stopPropagation(); quickMake(mk.dataset.mk); return; }
   const op = e.target.closest("[data-op]"); if (op) { openDr(op.dataset.op); return; }
+  const sh = e.target.closest("[data-shelf]"); if (sh) { e.stopPropagation(); shelfMove(sh.dataset.shelf); return; }
   const p = e.target.closest("[data-p]"); if (p) { API.open_file(p.dataset.p); return; }
   const tk = e.target.closest("[data-task]"); if (tk && S.cur) { make(S.cur.key, tk.dataset.task); closeDr(); return; }
   const tg = e.target.closest(".fld .tg span:not(.off)"); if (tg?.parentElement.classList.contains("one")) { tg.parentElement.querySelectorAll("span").forEach(x => { x.classList.toggle("on", x === tg); x.setAttribute("aria-checked", x === tg); }); return; }

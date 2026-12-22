@@ -225,6 +225,19 @@ fn modernize(mut want: Value) -> Value {
         }
     }
     grade_rain_row(&mut want);
+    // 옛 서식에 줄을 바꿔 남아 있던 예시 글 — 파이썬 판도 못 지워 기준에까지 들어갔다(2026-12-22 서식 교체로 없어짐)
+    for row in want["tables"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .flat_map(|t| t.as_array_mut().into_iter().flatten())
+    {
+        for c in row.as_array_mut().into_iter().flatten() {
+            if let Some(t) = c.as_str() {
+                *c = Value::from(t.replace("\n 북서내륙에는 곳에 따라 소나기 ", ""));
+            }
+        }
+    }
     want
 }
 

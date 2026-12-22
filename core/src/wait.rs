@@ -133,7 +133,7 @@ impl Wait {
             let all = if *name == "통보문" {
                 get_text(f, &notice_url()).map(|t| notice_issues(&t))
             } else {
-                get_text(f, &short_url(self.what, self.start)).map(|t| short_issues(&t))
+                get_text(f, &short_url(self.start)).map(|t| short_issues(&t))
             };
             // 꼭 그 시각 발표가 있을 때만 — 다른 시각 발표로는 만들지 않는다
             *ok = all.as_ref().is_some_and(|v| v.contains(&base));
@@ -205,16 +205,13 @@ fn notice_url() -> String {
     )
 }
 
-/// 육상 단기 — 17시는 기상상황보고가 발표를 고르는 주소(short::latest_issue), 05시는 카톡보고가 쓰는 전국 파일
-fn short_url(what: What, start: NaiveDateTime) -> String {
-    match what {
-        What::Eve17 => format!(
-            "{HOST}/api/typ01/url/fct_afs_dl2.php?reg=11H20301&tmfc1={}00&tmfc2={}23&disp=0&help=0&authKey=",
-            (start - Duration::days(1)).format("%Y%m%d"),
-            start.format("%Y%m%d")
-        ),
-        What::Dawn05 => format!("{HOST}/api/typ01/url/fct_afs_dl2.php?reg=&disp=0&help=0&authKey="),
-    }
+/// 육상 단기 — 두 보고서가 발표를 고르는 주소(short::latest_issue)
+fn short_url(start: NaiveDateTime) -> String {
+    format!(
+        "{HOST}/api/typ01/url/fct_afs_dl2.php?reg=11H20301&tmfc1={}00&tmfc2={}23&disp=0&help=0&authKey=",
+        (start - Duration::days(1)).format("%Y%m%d"),
+        start.format("%Y%m%d")
+    )
 }
 
 /// 그 정시에 기온이 제대로 든 대표지점 수(결측 -99 는 뺀다)

@@ -112,7 +112,8 @@ pub fn latest_issue(ctx: &mut Ctx) -> Option<String> {
         .max()
 }
 
-fn url_for(tf10: &str) -> String {
+/// 발표 하나의 전국 파일(`tf10` = YYYYMMDDHH, 비우면 기상청이 고르는 것 — 새 발표가 나와도 한참 옛 발표를 준다)
+pub fn url_for(tf10: &str) -> String {
     let tm = if tf10.is_empty() {
         String::new()
     } else {

@@ -20,6 +20,7 @@ mod rain265;
 mod relsrc;
 mod sample;
 mod server;
+mod shelf;
 mod tpl;
 mod update;
 mod wiki;

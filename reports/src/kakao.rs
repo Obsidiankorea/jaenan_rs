@@ -599,10 +599,13 @@ pub fn precip_line_with(
 /// 단기예보(fct_afs_dl2) 오늘 → (예상최고, 강수확률 오전, 오후) — get_city_forecast_data
 pub fn city_forecast(ctx: &mut Ctx) -> [HashMap<&'static str, f64>; 3] {
     let mut out: [HashMap<&'static str, f64>; 3] = Default::default();
-    let Some(t) = kma::get_text(
-        ctx.fetch,
-        &format!("{API}/typ01/url/fct_afs_dl2.php?reg=&disp=0&help=0&authKey="),
-    ) else {
+    // 발표를 짚어서 받는다 — 발표 시각 없이 물으면 17시 발표가 나온 뒤에도 11시 것을 줬다(2026-12-22 17:08 확인)
+    let issue = jaenan_core::short::latest_issue(ctx)
+        .and_then(|i| i.get(..10).map(String::from))
+        .and_then(|i| kma::get_text(ctx.fetch, &jaenan_core::short::url_for(&i)))
+        .filter(|t| t.lines().any(|l| l.starts_with("11H20301")));
+    let Some(t) = issue.or_else(|| kma::get_text(ctx.fetch, &jaenan_core::short::url_for("")))
+    else {
         return out;
     };
     let lines: Vec<&str> = t.trim().split('\n').collect();

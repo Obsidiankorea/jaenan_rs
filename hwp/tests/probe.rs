@@ -83,6 +83,38 @@ fn fill_fields() {
     assert_eq!(value(&d, "창원", 0), "-3/12");
 }
 
+/// 서식 칸에 줄을 바꿔 남은 예시 글 — 채우기 전에 걷는다(기상상황보고 '북서내륙 소나기')
+#[test]
+fn drop_tail_of_cell() {
+    let k = "동네예보 통보문1";
+    let mut d = Doc::open_path(tpl("재난상황과/01_기상상황보고.template")).unwrap();
+    assert_eq!(d.drop_tail(k).unwrap(), 0, "실린 서식에는 예시 글이 없다");
+    d.fill(k, "예시 첫 줄 예시 둘째 줄 예시 셋째 줄").unwrap();
+    let f = d.fields().into_iter().find(|f| f.name == k).unwrap();
+    let (s, p, path) = (
+        f.location.section_index,
+        f.location.para_index,
+        f.location.cell_path(),
+    );
+    for at in [13, 6] {
+        d.core
+            .split_paragraph_in_cell_by_path(s, p, &path, at, None)
+            .unwrap();
+    }
+    let mut d = save_reopen(&d, "tail_기상상황보고.hwp");
+    assert_eq!(d.drop_tail(k).unwrap(), 2);
+    d.fill(k, "맑음").unwrap();
+    let d = save_reopen(&d, "tail2_기상상황보고.hwp");
+    assert_eq!(value(&d, k, 0), "맑음");
+    let mut left = vec![];
+    for i in 0..3 {
+        let mut q = path.clone();
+        q.last_mut().unwrap().2 = i;
+        left.extend(d.core.get_text_in_cell_by_path(s, p, &q, 0, 100).ok());
+    }
+    assert_eq!(left, ["맑음"]);
+}
+
 /// 조각 글자 — 윗첨자 · 색 · 굵게 · 크기 · 글꼴(이름 → 번호) · 가로줄
 #[test]
 fn rich_runs_and_font_id() {

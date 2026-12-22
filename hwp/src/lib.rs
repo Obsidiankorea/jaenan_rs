@@ -346,6 +346,36 @@ impl Doc {
         }
         Ok(n)
     }
+    /// 같은 이름 칸 **모두**에서 둘째 문단부터 지운다(채우기 전에) → 지운 문단 수. 채우기는 첫 문단만 바꿔서, 서식에
+    /// 줄을 바꿔 적어 둔 예시 글('북서내륙에는 곳에 따라 소나기')이 보고서마다 따라왔다(사용자 2026-12-22). 표 칸만
+    pub fn drop_tail(&mut self, name: &str) -> Result<usize> {
+        let mut n = 0;
+        for f in self.fields().into_iter().filter(|f| f.name == name) {
+            let l = &f.location;
+            let (s, p) = (l.section_index, l.para_index);
+            let mut path = l.cell_path();
+            let Some(last) = path.last_mut() else {
+                continue;
+            };
+            last.2 += 1;
+            while let Ok(t) = self
+                .core
+                .get_text_in_cell_by_path(s, p, &path, 0, usize::MAX / 2)
+            {
+                let len = t.chars().count();
+                if len > 0 {
+                    self.core
+                        .delete_text_in_cell_by_path(s, p, &path, 0, len)
+                        .map_err(e)?;
+                }
+                self.core
+                    .merge_paragraph_in_cell_by_path(s, p, &path)
+                    .map_err(e)?;
+                n += 1;
+            }
+        }
+        Ok(n)
+    }
     pub fn fill_many<'a>(
         &mut self,
         pairs: impl IntoIterator<Item = (&'a str, &'a str)>,
