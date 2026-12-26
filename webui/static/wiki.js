@@ -1,7 +1,7 @@
 "use strict";
 /* [위키] — 재난업무 LLM 위키(볼트 md, 파이썬 webui/wiki.py 가 읽어 준다) 를 읽는 화면. 옵시디언 배치를 따른다.
    왼쪽 탭: 파일 탐색기 · 검색(치는 대로, #태그) · 태그 | 가운데: 위키 홈(허브 카드) · 글([[링크]] · 콜아웃)
-   | 오른쪽: 로컬 그래프(크게) + 백링크 · 나가는 링크 · 개요. 패널 경계를 끌어 너비 조절, 접기(Ctrl+[ ]).
+   | 오른쪽: 로컬 그래프(크게) + 상위 · 하위 글 · 백링크 · 나가는 링크 · 개요. 패널 경계를 끌어 너비 조절, 접기(Ctrl+[ ]).
    Ctrl+G: 그래프 크게(지금 글 둘레 → 분류 → 전체 지도). 들어가면 창을 넓히고 왼쪽 메뉴를 걷는다(나오면 되돌림).
    라이브러리는 static/vendor(marked · DOMPurify · force-graph) — 인터넷 없이. 고른 탭 · 너비 · 접기는 이 PC 에 기억. */
 (() => {
@@ -48,8 +48,11 @@
       return;
     }
     W.D = d; W.byId = new Map(d.nodes.map(n => [n.id, n]));
-    d.nodes.forEach(n => { n.nb = new Set(); n.back = []; n.outs = []; n._t = n.id.toLowerCase(); n._a = n.aliases.join(" ").toLowerCase(); n._g = n.tags.join(" ").toLowerCase(); n._b = n.body.toLowerCase(); });
+    d.nodes.forEach(n => { n.nb = new Set(); n.back = []; n.outs = []; n.ups = []; n.downs = []; n._t = n.id.toLowerCase(); n._a = n.aliases.join(" ").toLowerCase(); n._g = n.tags.join(" ").toLowerCase(); n._b = n.body.toLowerCase(); });
     d.links.forEach(l => { const a = W.byId.get(l.source), b = W.byId.get(l.target); a.nb.add(b); b.nb.add(a); b.back.push(a); a.outs.push(b); });
+    W.L = [...d.links];                                        // 그래프에 그릴 선 — 본문 링크 + 상위 글(머리말 up)
+    d.nodes.forEach(n => n.up.forEach(id => { const p = W.byId.get(id); n.ups.push(p); p.downs.push(n); n.nb.add(p); p.nb.add(n); W.L.push({ source: n.id, target: id, up: 1 }); }));
+    d.nodes.forEach(n => n.downs.sort((a, b) => a.id.localeCompare(b.id, "ko")));
     W.tags = new Map(); d.nodes.forEach(n => n.tags.forEach(t => W.tags.set(t, (W.tags.get(t) || 0) + 1)));
     W.hubs = d.nodes.filter(n => n.type === "홈" && !n.id.startsWith("index")).sort((a, b) => b.back.length - a.back.length);
     W.cards = d.nodes.filter(n => n.type === "대응카드");
@@ -169,7 +172,7 @@
   document.querySelectorAll("[data-lt]").forEach(b => b.onclick = () => ltab(b.dataset.lt));
   document.querySelectorAll("[data-rt]").forEach(b => b.onclick = () => rtab(b.dataset.rt));
   ltab(["files", "tags"].includes(load_("wtab-l")) ? load_("wtab-l") : "files");
-  rtab(["back", "out", "toc"].includes(load_("wtab-r")) ? load_("wtab-r") : "back");
+  rtab(["up", "back", "out", "toc"].includes(load_("wtab-r")) ? load_("wtab-r") : "back");
 
   /* ── 글 — md → html(살균). [[링크]] · ![[끼워넣기]] · > [!콜아웃] */
   function render(n) {
@@ -189,6 +192,18 @@
     box.className = "wmd";
     return box;
   }
+  /* 상위 글(up) — 상위 글마다 한 줄: 맨 위 글에서 바로 위 글까지(그 위로는 첫째 상위를 따라, 돌고 돌면 멈춘다) */
+  function trails(n) {
+    const rows = n.ups.map(p => { const t = []; for (; p && p !== n && !t.includes(p); p = p.ups[0]) t.unshift(p);
+      return `<div>${t.map(x => `<button data-n="${esc(x.id)}">${esc(x.id)}</button>`).join("<i>›</i>")}</div>`; });
+    return rows.length ? `<nav class="wup" aria-label="상위 글">${rows.join("")}</nav>` : "";
+  }
+  /* 오른쪽 [상위 · 하위 글] */
+  function kin(n) {
+    const part = (t, v) => v.length ? `<div class="wph">${t} ${v.length}개</div>${v.map(lk).join("")}` : "";
+    $("wun").textContent = n ? n.ups.length + n.downs.length : "";
+    $("wul").innerHTML = n && part("상위 글", n.ups) + part("하위 글", n.downs) || `<div class="wlk">없음</div>`;
+  }
   function open(id, how) {
     if (id !== HOME && !W.byId?.has(id)) return;
     if (W.ed && !edClose()) return;                            // 고치던 글이 있으면 묻는다
@@ -201,12 +216,13 @@
     const n = W.byId.get(id); W.cur = n;
     $("win2").className = "wdin";
     $("wcr").textContent = n.sub ? `${n.sub} › ${n.id}` : n.id;
-    $("win2").innerHTML = `<h1 class="wtt">${esc(n.id)}</h1><div class="wmeta">${n.type ? `<span>${esc(n.type)}</span>` : ""}${n.updated ? `<span>${esc(n.updated)} 고침</span>` : ""}${n.tags.map(t => `<button class="wtag" data-t="${esc(t)}">#${esc(t)}</button>`).join("")}</div>
+    $("win2").innerHTML = `${trails(n)}<h1 class="wtt">${esc(n.id)}</h1><div class="wmeta">${n.type ? `<span>${esc(n.type)}</span>` : ""}${n.updated ? `<span>${esc(n.updated)} 고침</span>` : ""}${n.tags.map(t => `<button class="wtag" data-t="${esc(t)}">#${esc(t)}</button>`).join("")}</div>
       ${n.summary ? `<div class="wsum">${esc(n.summary)}</div>` : ""}`;
     const box = render(n); $("win2").appendChild(box);
     $("wtoc").innerHTML = [...box.querySelectorAll("h2,h3")].map(h => `<a class="${h.tagName.toLowerCase()}" data-h="${h.id}">${esc(h.textContent)}</a>`).join("") || `<div class="wlk">제목 없음</div>`;
     const back = [...new Set(n.back)].sort((a, b) => b.deg - a.deg), outs = [...new Set(n.outs)];
     $("wbn").textContent = back.length; $("won").textContent = outs.length;
+    kin(n);
     $("wbl").innerHTML = back.map(lk).join("") || `<div class="wlk">없음</div>`;
     $("wol").innerHTML = outs.map(lk).join("") || `<div class="wlk">없음</div>`;
     const ps = n.path.split("/"); ps.pop(); ps.reduce((p, x) => { p = p ? p + "/" + x : x; W.exp.add(p); return p; }, "");
@@ -234,6 +250,7 @@
       <div class="wpft">${["index", "index-대응", "log", "LLM 위키 사용법"].filter(x => W.byId.has(x)).map(x => `<a data-n="${esc(x)}">${esc({ index: "전체 목차", "index-대응": "상황실 대응 입구", log: "바뀐 것(log)" }[x] || x)}</a>`).join("")}</div>`;
     $("wpq").oninput = e => { const v = e.target.value; if (v.trim()) searchFor(v); };
     $("wbn").textContent = ""; $("won").textContent = W.hubs.length;
+    kin(idx);
     $("wbl").innerHTML = `<div class="wlk">위키 홈 — 분야 입구를 고르세요</div>`;
     $("wol").innerHTML = W.hubs.map(lk).join("");
     $("wtoc").innerHTML = ["분야 입구", "상황실 대응 카드", "많이 찾는 글", "최근 바뀐 글"].map(t => `<a>${t}</a>`).join("");
@@ -245,7 +262,7 @@
     const t = e.target.closest("[data-t]"); if (t) { tagSearch(t.dataset.t); return; }
     const n = e.target.closest("[data-n]"); if (n) open(n.dataset.n);
   };
-  $("wbl").onclick = $("wol").onclick = e => { const b = e.target.closest("[data-n]"); if (b) open(b.dataset.n); };
+  $("wul").onclick = $("wbl").onclick = $("wol").onclick = e => { const b = e.target.closest("[data-n]"); if (b) open(b.dataset.n); };
   $("wtoc").onclick = e => { const a = e.target.closest("[data-h]"); if (a) document.getElementById(a.dataset.h)?.scrollIntoView({ behavior: "smooth" }); };
   $("wbk").onclick = () => { if (!W.hist.length) return; W.fut.push(W.at); open(W.hist.pop(), "nav"); };
   $("wfw").onclick = () => { if (!W.fut.length) return; W.hist.push(W.at); open(W.fut.pop(), "nav"); };
@@ -344,32 +361,33 @@
     const G = ForceGraph()(el).nodeId("id").d3VelocityDecay(.3).cooldownTicks(opt.ticks || 160);
     G.hiN = new Set(); G.hiL = new Set(); G.hover = null;
     G.nodeCanvasObject(painter(G, opt)).nodePointerAreaPaint((n, c, ctx) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(n.x, n.y, opt.R(n) + 4, 0, 7); ctx.fill(); })
-      .linkColor(l => G.hiL.has(l) ? "rgba(94,195,238,.85)" : G.hiN.size ? "rgba(120,140,165,.06)" : l.me ? "rgba(94,195,238,.4)" : "rgba(120,140,165,.2)")
-      .linkWidth(l => l.v ? Math.max(1, Math.sqrt(l.v) * 1.1) : G.hiL.has(l) ? 1.5 : .7)
+      .linkColor(l => G.hiL.has(l) ? l.up ? "rgba(232,162,58,.95)" : "rgba(94,195,238,.85)" : G.hiN.size ? "rgba(120,140,165,.06)" : l.up ? "rgba(232,162,58,.6)" : l.me ? "rgba(94,195,238,.4)" : "rgba(120,140,165,.2)")
+      .linkWidth(l => l.v ? Math.max(1, Math.sqrt(l.v) * 1.1) : G.hiL.has(l) ? 1.5 : l.up ? 1.2 : .7)
       .linkDirectionalParticles(l => G.hiL.has(l) ? 2 : 0).linkDirectionalParticleWidth(2.3).linkDirectionalParticleSpeed(.006).linkDirectionalParticleColor(() => "#bfe9ff")
       .onNodeHover(n => { G.hover = n; G.hiN.clear(); G.hiL.clear();
         if (n) { G.hiN.add(n); G.graphData().links.forEach(l => { if (l.source === n || l.target === n) { G.hiL.add(l); G.hiN.add(l.source); G.hiN.add(l.target); } }); }
         el.style.cursor = n ? "pointer" : ""; });
     return G;
   }
+  const lines = (on, me) => W.L.filter(on).map(l => ({ source: l.source, target: l.target, up: l.up, me: l.source === me || l.target === me }));
   const fit = (G, pad) => G.onEngineStop(() => { G.zoomToFit(400, pad); G.onEngineStop(() => {}); });
 
-  /* ── 로컬 그래프(오른쪽, 크게) — 지금 글 + 이어진 글(링크 많은 순 30개). 홈에서는 분야 입구끼리 */
+  /* ── 로컬 그래프(오른쪽, 크게) — 지금 글 + 이어진 글(상위 글 먼저, 링크 많은 순 30개). 홈에서는 분야 입구끼리 */
   function mini() {
     const el = $("wmini"); if (!W.D || !el.clientWidth || V.classList.contains("nr")) return;
     let nodes, links;
     if (!W.cur) {
       const hs = [...W.hubs, ...W.cards, ...["index", "index-대응"].map(x => W.byId.get(x)).filter(Boolean)], ids = new Set(hs.map(x => x.id));
       nodes = hs.map(x => ({ id: x.id, group: x.group, deg: x.deg, hub: 1 }));
-      links = W.D.links.filter(l => ids.has(l.source) && ids.has(l.target)).map(l => ({ source: l.source, target: l.target }));
+      links = lines(l => ids.has(l.source) && ids.has(l.target));
     } else {
-      const n = W.cur, nb = [...n.nb].sort((a, b) => b.deg - a.deg).slice(0, 30), ids = new Set([n.id, ...nb.map(x => x.id)]);
-      nodes = [{ id: n.id, group: n.group, deg: n.deg, me: 1 }, ...nb.map(x => ({ id: x.id, group: x.group, deg: x.deg }))];
-      links = W.D.links.filter(l => ids.has(l.source) && ids.has(l.target)).map(l => ({ source: l.source, target: l.target, me: l.source === n.id || l.target === n.id }));
+      const n = W.cur, nb = [...new Set([...n.ups, ...[...n.nb].sort((a, b) => b.deg - a.deg)])].slice(0, 30), ids = new Set([n.id, ...nb.map(x => x.id)]);
+      nodes = [{ id: n.id, group: n.group, deg: n.deg, me: 1 }, ...nb.map(x => ({ id: x.id, group: x.group, deg: x.deg, pa: n.ups.includes(x) }))];
+      links = lines(l => ids.has(l.source) && ids.has(l.target), n.id);
     }
     if (!W.mini) {
       W.mini = graph(el, { R: x => x.me ? 8 : x.hub ? 5 + Math.sqrt(x.deg) * .5 : 3.6 + Math.sqrt(x.deg) * .35, fs: 10, cut: 12, ticks: 140,
-        label: (x, s, dim) => !dim && (x.me || x.hub || x === W.mini.hover || (W.mini.hiN.has(x) && W.mini.hiN.size < 25) || s > 1.3 || W.mini.graphData().nodes.length <= 20) });
+        label: (x, s, dim) => !dim && (x.me || x.hub || x.pa || x === W.mini.hover || (W.mini.hiN.has(x) && W.mini.hiN.size < 25) || s > 1.3 || W.mini.graphData().nodes.length <= 20) });
       W.mini.onNodeClick(x => open(x.id));
       W.mini.d3Force("charge").strength(-160); W.mini.d3Force("link").distance(60);
     }
@@ -442,11 +460,11 @@
   function mapGroup(g) {
     M.mode = "group"; M.g = g; M.n = null;
     const ins = W.D.nodes.filter(n => n.group === g), inSet = new Set(ins.map(n => n.id)), out = new Map();
-    W.D.links.forEach(l => { const a = inSet.has(l.source), b = inSet.has(l.target); if (a !== b) { const o = a ? l.target : l.source; out.set(o, (out.get(o) || 0) + 1); } });
+    W.L.forEach(l => { const a = inSet.has(l.source), b = inSet.has(l.target); if (a !== b) { const o = a ? l.target : l.source; out.set(o, (out.get(o) || 0) + 1); } });
     const gh = [...out].sort((a, b) => b[1] - a[1]).slice(0, 18).map(([id]) => id), gs = new Set(gh);
     mapSet({ nodes: [...ins.map(n => ({ id: n.id, group: n.group, deg: n.deg })), ...gh.map(id => { const n = W.byId.get(id); return { id, group: n.group, deg: n.deg, ghost: true }; })],
-      links: W.D.links.filter(l => (inSet.has(l.source) || gs.has(l.source)) && (inSet.has(l.target) || gs.has(l.target)) && (inSet.has(l.source) || inSet.has(l.target))).map(l => ({ source: l.source, target: l.target })) }, -60, 38);
-    $("wmtip").innerHTML = `<b>${esc(g)}</b> 글 ${ins.length}개 · 흐린 점 = 다른 분류에서 많이 이어진 글 — 점을 누르면 그 글을 읽습니다`;
+      links: lines(l => (inSet.has(l.source) || gs.has(l.source)) && (inSet.has(l.target) || gs.has(l.target)) && (inSet.has(l.source) || inSet.has(l.target))) }, -60, 38);
+    $("wmtip").innerHTML = `<b>${esc(g)}</b> 글 ${ins.length}개 · 흐린 점 = 다른 분류에서 많이 이어진 글 · 노란 선 = 상위 · 하위 글 — 점을 누르면 그 글을 읽습니다`;
   }
   function mapNote(id) {
     const n = W.byId.get(id); M.mode = "note"; M.n = id; M.g = n.group;
@@ -455,8 +473,8 @@
     const d2c = new Map(); d1.forEach(x => x.nb.forEach(y => { if (!s1.has(y.id)) d2c.set(y.id, (d2c.get(y.id) || 0) + 1); }));
     const d2 = [...d2c].sort((a, b) => b[1] - a[1]).slice(0, Math.max(0, 70 - d1.length)).map(([k]) => W.byId.get(k)), all = new Set([...s1, ...d2.map(x => x.id)]);
     mapSet({ nodes: [{ id, group: n.group, deg: n.deg, me: 1 }, ...d1.map(x => ({ id: x.id, group: x.group, deg: x.deg })), ...d2.map(x => ({ id: x.id, group: x.group, deg: x.deg, ghost: true }))],
-      links: W.D.links.filter(l => all.has(l.source) && all.has(l.target) && (s1.has(l.source) || s1.has(l.target))).map(l => ({ source: l.source, target: l.target, me: l.source === id || l.target === id })) }, -180, 70);
-    $("wmtip").innerHTML = `<b>${esc(id)}</b> — 바로 이어진 글 ${d1.length}개 · 흐린 점 = 한 단계 건너 ${d2.length}개. 점을 누르면 그 글 둘레로, 가운데 글을 누르면 읽기`;
+      links: lines(l => all.has(l.source) && all.has(l.target) && (s1.has(l.source) || s1.has(l.target)), id) }, -180, 70);
+    $("wmtip").innerHTML = `<b>${esc(id)}</b> — 바로 이어진 글 ${d1.length}개 · 흐린 점 = 한 단계 건너 ${d2.length}개 · 노란 선 = 상위 · 하위 글. 점을 누르면 그 글 둘레로, 가운데 글을 누르면 읽기`;
   }
   function mapClose() { $("wmap").classList.remove("on"); W.map?.pauseAnimation?.(); }
   $("wmx").onclick = mapClose;

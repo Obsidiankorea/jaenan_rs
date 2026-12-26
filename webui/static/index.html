@@ -121,13 +121,15 @@
       </div>
       <div class="wsplit" id="wsr" role="separator" aria-orientation="vertical" aria-label="오른쪽 패널 너비 — 끌거나 ← → 키" tabindex="0"></div>
       <aside class="wr" aria-label="이어진 글">
-        <div class="wgh"><span>로컬 그래프</span><span class="sp"></span><button class="ic" id="wgx" title="크게 보기 (Ctrl+G)" aria-label="로컬 그래프 크게 보기"><svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button></div>
+        <div class="wgh"><span>로컬 그래프</span><small>상위 · 하위 글</small><span class="sp"></span><button class="ic" id="wgx" title="크게 보기 (Ctrl+G)" aria-label="로컬 그래프 크게 보기"><svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button></div>
         <div id="wmini" aria-label="로컬 그래프 — 점을 누르면 그 글로"></div>
         <div class="wtabs" role="tablist" aria-label="오른쪽 탭">
+          <button role="tab" data-rt="up" title="상위 · 하위 글 — 머리말 up 으로 이은 글" aria-label="상위 · 하위 글"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/></svg><span id="wun"></span></button>
           <button role="tab" data-rt="back" title="백링크 — 이 글을 가리키는 글" aria-label="백링크"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg><span id="wbn"></span></button>
           <button role="tab" data-rt="out" title="나가는 링크 — 이 글이 가리키는 글" aria-label="나가는 링크"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></svg><span id="won"></span></button>
           <button role="tab" data-rt="toc" title="개요" aria-label="개요"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></button>
         </div>
+        <div class="wpane" data-rp="up"><div id="wul"></div></div>
         <div class="wpane" data-rp="back"><div id="wbl"></div></div>
         <div class="wpane" data-rp="out"><div id="wol"></div></div>
         <div class="wpane" data-rp="toc"><div class="wtoc" id="wtoc"></div></div>
