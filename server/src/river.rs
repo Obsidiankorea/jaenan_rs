@@ -1,6 +1,7 @@
 //! `GET /api/river?names=…` — 하천 수위 표 행(파이썬 `server/river.py` 의 서버 차례).
 //!
 //! ① 지도 서버 `/api/river`(10분마다 받아 둔 것, X-GN-Key) ② 안 되면 홍수통제소 OpenAPI 직접(`HRFCO_KEY`). 모두 안 되면 None(502).
+//! 당분간 서버 경유(`source::VIA_SERVER`) 동안은 ① 만 — 홍수통제소에 직접 묻지 않는다.
 //! 행 꼴 `{name, v, st, t, late, thr}` — 마지막 값이 90분보다 오래되면 비운다. 단계는 관심 · 주의 · 경계 · 심각 수위로.
 
 use crate::fetch::Net;
@@ -195,6 +196,12 @@ pub async fn levels(net: &Net, names: &[String]) -> Option<Vec<Value>> {
             r.len()
         );
         return Some(r);
+    }
+    if jaenan_core::source::VIA_SERVER {
+        tracing::info!(
+            "[하천 수위] 지도 서버에서 못 받음 — 당분간 서버 경유라 홍수통제소에 직접 묻지 않는다"
+        );
+        return None;
     }
     let r = hrfco(net, names).await;
     tracing::info!(

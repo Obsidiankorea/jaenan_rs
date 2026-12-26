@@ -1607,11 +1607,12 @@ fn gisang_temps() -> Result<
     ),
     String,
 > {
-    let key = home::key("GN_SERVER_KEY");
+    let server = crate::panels2::dash_url();
+    let key = crate::kma::dash_key(&server);
     if key.is_empty() {
         return Err("GN_SERVER_KEY 가 없다".into());
     }
-    let url = format!("{}/api/cold", crate::panels2::dash_url());
+    let url = format!("{server}/api/cold");
     let j: serde_json::Value = tauri::async_runtime::block_on(async {
         let r = crate::server::client(10)
             .get(&url)

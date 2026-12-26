@@ -12,7 +12,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{any, get},
 };
-use jaenan_core::source::{DataSource, Track};
+use jaenan_core::source::{DataSource, Track, VIA_SERVER, VIA_SERVER_NOTE};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -250,6 +250,9 @@ async fn data_source(
     let r = tokio::task::spawn_blocking(move || -> Result<Vec<String>, String> {
         let mut warn = vec![];
         if let Some(m) = mode {
+            if VIA_SERVER {
+                warn.push(format!("{VIA_SERVER_NOTE}(고른 것은 풀린 뒤에 쓰입니다)"));
+            }
             let (now, _) = a2.net.set_mode(m)?;
             a2.queue.clear_cache(); // 받는 곳이 바뀌었으니 만들어 둔 것은 다시
             if now != m {
@@ -740,10 +743,11 @@ async fn kma_relay(
             )),
         }
     };
-    // 자료 받는 곳 — 보고서와 같은 고르기(`source`): 기상청 직접만이면 지도 서버를 건너뛰고, 서버만이면 기상청에 직접 묻지 않는다
+    // 자료 받는 곳 — 보고서와 같은 고르기(`source`): 기상청 직접만이면 지도 서버를 건너뛰고, 서버만이면 기상청에 직접 묻지 않는다.
+    // 당분간 서버 경유 동안은 고르기와 상관없이 늘 지도 서버에만(여기 오는 것은 모두 키로 부르는 기상청 API 다)
     let (mode, _) = app.net.mode();
     let it = jaenan_core::source::item(p);
-    if mode != DataSource::KmaOnly && app.net.has_gn() && !app.net.health.down() {
+    if app.net.has_gn() && (VIA_SERVER || (mode != DataSource::KmaOnly && !app.net.health.down())) {
         // 지도 서버가 매분 · 매시 받아 둔 것 먼저(`/api/kma/raw` 원문 · `/api/alerts/raw` 특보 · `/api/report-data/aws-hourly` 정시 AWS) —
         // 있으면 기상청에 묻지 않는다(보고서 서버 제 작업과 같은 차례, `source::routes`). 없거나 5초 넘으면 대신 받기로
         if let Some(r) = stored(&app, p, &q).await {
@@ -767,6 +771,13 @@ async fn kma_relay(
         app.net
             .health
             .note(Track::Server, &it, false, "중계 — 지도 서버 안 됨");
+    }
+    if VIA_SERVER {
+        // '기상청 실패' 머리를 붙인다 — 옛 판 PC 앱이 '서버 안 됨'으로 읽고 제 키로 직접 묻지 않게
+        return kma_fail(send(
+            StatusCode::BAD_GATEWAY,
+            json!({"ok": false, "error": format!("{it} — 지도 서버에서 못 받음 · {VIA_SERVER_NOTE}")}),
+        ));
     }
     if mode == DataSource::ServerOnly {
         return send(
@@ -1969,8 +1980,12 @@ mod serve_tests {
             .unwrap();
         let v: Value = serde_json::from_slice(&r.bytes().await.unwrap()).unwrap();
         assert_eq!(v["server"]["ok"], true, "{v}");
-        assert_eq!(v["kma"]["ok"], false);
-        assert!(v["kma"]["msg"].as_str().unwrap().contains("ORG_API_KEY"));
+        let (ok, msg) = (&v["kma"]["ok"], v["kma"]["msg"].as_str().unwrap());
+        if VIA_SERVER {
+            assert!(ok.is_null() && msg.contains(VIA_SERVER_NOTE), "{v}"); // 당분간 기상청은 부르지 않는다
+        } else {
+            assert!(ok == false && msg.contains("ORG_API_KEY"), "{v}");
+        }
         // 서버만 — 중계도 기상청에 직접 묻지 않는다(가짜 지도 서버에는 pass 길이 없다)
         let (st, e) = get(
             &format!("{base}/api/kma/api/typ01/url/fct_afs_dl.php?reg="),
@@ -1978,7 +1993,12 @@ mod serve_tests {
         )
         .await;
         assert_eq!(st, 502, "{e}");
-        assert!(e["error"].as_str().unwrap().contains("서버만"));
+        let why = if VIA_SERVER {
+            VIA_SERVER_NOTE
+        } else {
+            "서버만"
+        };
+        assert!(e["error"].as_str().unwrap().contains(why), "{e}");
     }
 
     #[tokio::test(flavor = "multi_thread")]

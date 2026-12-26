@@ -8,6 +8,7 @@
 //!     DB · 수집 자료는 윈도 설치판이면 설치 폴더 바로 아래 `state\`(current 밖 — 업데이트에 끼지 않는다, update::dash_state_dir),
 //!     그 밖(개발 · 맥)은 `dashboard/state/`.
 //!   - `server` gisang.day — 수집 없이 서버가 받아 둔 것을 서버 읽기 열쇠(`GN_SERVER_KEY`)로 받아 보여 준다(gn-server `GN_ORIGIN`, 보기만).
+//!   - **당분간 서버 경유**(`source::VIA_SERVER`, 2026-12-26 기상청 API 호출 한도 초과) 동안은 무엇을 골랐든 `server` 로만 띄운다([`open`]).
 //! - 늘 127.0.0.1 에만 연다(이 PC 에서만). 앱을 닫으면 이 앱이 띄운 대시보드도 내린다(`stop`).
 //! - 기록: `dashboard/dashboard.log`(대시보드가 낸 글 — 키 값은 대시보드가 찍지 않는다).
 
@@ -21,6 +22,7 @@ use std::{
 use serde_json::{Value, json};
 
 use crate::home;
+use jaenan_core::source::VIA_SERVER;
 
 // 받는 곳은 relsrc.rs — NAS(보고서 서버 배포 거울, 기본) 먼저, 안 되면 GitHub 고정 릴리즈 `dashboard`
 pub const PORT: u16 = 8012;
@@ -213,6 +215,7 @@ pub fn stop() {
 
 /// 띄우기 — mode "kma"(자체 API) · "server"(gisang.day). 떠서 답하면 브라우저로 지도를 연다
 pub async fn open(mode: &str, server: &str) -> Result<(), String> {
+    let mode = if VIA_SERVER { "server" } else { mode }; // 자체 API 는 PC 마다 하루 만 번 넘게 부른다
     if alive().as_deref() == Some(mode) && answers().await {
         return Ok(());
     }
@@ -246,7 +249,7 @@ pub async fn open(mode: &str, server: &str) -> Result<(), String> {
     }
     match mode {
         "server" => {
-            let key = home::key("GN_SERVER_KEY");
+            let key = crate::kma::dash_key(server);
             if key.is_empty() {
                 return Err(
                     "서버 읽기 열쇠(GN_SERVER_KEY)가 없습니다 — 설정 › API 키에 넣으세요".into(),

@@ -5,6 +5,9 @@
 //! - `server`(서버만) — 기상청에 직접 묻지 않는다. 지도 서버에 길이 없는 자료(날씨누리 통보문 PDF 등)는 이름을 대며 실패
 //! - `kma`(기상청 직접만) — 지도 서버를 부르지 않는다. 옛 설정 `kma_first: "kma"`('API 직접')는 이것으로 읽는다
 //!
+//! **당분간 서버 경유**(`source::VIA_SERVER`, 2026-12-26 기상청 API 호출 한도 초과) — 켜져 있는 동안은 위 고르기와 상관없이
+//! 키로 부르는 것(기상청 API 허브 · 조위 · 브이월드)을 서버로만 받는다. 이 PC 키로는 부르지 않는다.
+//!
 //! 서버 갈래는 지도 서버에 바로 간다. 지도 서버 열쇠가 없고 기상 서버 토큰(`WEATHER_SERVER_TOKEN`)만 있으면 보고서 서버 중계
 //! (`{기상 서버}/api/kma{경로}` — 서버가 지도 서버 · 제 키로 대신)로 간다 — 행망 PC 는 기상청에 직접 못 닿는다.
 //! 기상청 직접은 30초 기다리고, 끊기거나 502~504 면 1초 뒤 한 번 더. 작업 하나 안에서 같은 자료가 6번 넘게 실패하고 성공보다 많으면 더 묻지 않는다([`JobFetch`]).
@@ -58,16 +61,13 @@ impl AppNet {
         Self::with(&home::key("GN_URL"), &home::key("GN_API_KEY"))
     }
 
-    /// 지도 서버 주소 · 열쇠만 바꿔서(저장 전 [연결 확인])
+    /// 지도 서버 주소 · 열쇠만 바꿔서(저장 전 [연결 확인]). 열쇠가 비었으면 같은 서버의 `GN_SERVER_KEY`([`key_for`])
     pub fn with(gn_url: &str, gn_key: &str) -> Self {
-        let url = gn_url.trim().trim_end_matches('/');
+        let url = gn_or_default(gn_url);
+        let dash = (crate::panels2::dash_url(), home::key("GN_SERVER_KEY"));
         AppNet {
-            gn_url: if url.is_empty() {
-                DEFAULT_GN.into()
-            } else {
-                url.into()
-            },
-            gn_key: gn_key.trim().into(),
+            gn_key: key_for(&url, &[(url.clone(), gn_key.into()), dash]),
+            gn_url: url,
             org_key: home::key("ORG_API_KEY").trim().into(),
             relay_token: home::key("WEATHER_SERVER_TOKEN").trim().into(),
         }
@@ -80,6 +80,35 @@ impl AppNet {
 
 /// 지도 서버 바깥 주소(대시보드)
 pub const DEFAULT_GN: &str = "https://gisang.day";
+
+fn gn_or_default(url: &str) -> String {
+    let u = url.trim().trim_end_matches('/');
+    if u.is_empty() { DEFAULT_GN } else { u }.to_string()
+}
+
+/// `url` 로 보낼 열쇠 — (주소, 열쇠) 차례대로, 주소가 같고 비지 않은 첫 것. 다른 서버로는 열쇠를 보내지 않는다.
+///
+/// 지도 서버의 같은 열쇠를 두 이름으로 나눠 주었다: `GN_API_KEY`(보고서 자료, `GN_URL`) · `GN_SERVER_KEY`([런처 열기], 대시보드 서버 주소).
+/// 한쪽만 적힌 PC 는 다른 쪽이 '열쇠 없음'이 되어 보고서를 만들 때마다 기상청에 직접 물었다 — 서로 대신 쓴다
+fn key_for(url: &str, cands: &[(String, String)]) -> String {
+    let u = url.trim().trim_end_matches('/');
+    cands
+        .iter()
+        .find(|(h, k)| h.trim().trim_end_matches('/') == u && !k.trim().is_empty())
+        .map(|(_, k)| k.trim().to_string())
+        .unwrap_or_default()
+}
+
+/// 대시보드 서버(`server`)로 보낼 열쇠 — `GN_SERVER_KEY`, 비었으면 같은 서버의 `GN_API_KEY`
+pub fn dash_key(server: &str) -> String {
+    key_for(
+        server,
+        &[
+            (server.into(), home::key("GN_SERVER_KEY")),
+            (gn_or_default(&home::key("GN_URL")), home::key("GN_API_KEY")),
+        ],
+    )
+}
 
 fn net_err(e: &reqwest::Error) -> NetErr {
     if e.is_timeout() && !e.is_connect() {
@@ -162,6 +191,10 @@ impl source::Transport for AppNet {
             anal,
             body: body.to_vec(),
         })
+    }
+
+    async fn pause(&self, d: Duration) {
+        tokio::time::sleep(d).await;
     }
 
     async fn kma(&self, url: &str, slow: bool) -> Result<Vec<u8>, String> {
@@ -584,6 +617,18 @@ mod tests {
         }
     }
 
+    /// 나눠 준 이름이 달라도(GN_API_KEY · GN_SERVER_KEY) 같은 서버면 쓰고, 다른 서버로는 보내지 않는다
+    #[test]
+    fn server_key_by_either_name() {
+        let gd = || DEFAULT_GN.to_string();
+        let c = |api: &str, srv: &str| [(gd(), api.to_string()), (gd(), srv.to_string())];
+        assert_eq!(key_for(DEFAULT_GN, &c("a", "s")), "a");
+        assert_eq!(key_for("https://gisang.day/", &c(" ", " s ")), "s");
+        assert_eq!(key_for(DEFAULT_GN, &c("", "")), "");
+        assert_eq!(key_for("http://10.0.0.9:8002", &c("a", "s")), "");
+        assert_eq!(gn_or_default(" "), DEFAULT_GN);
+    }
+
     #[test]
     fn modes_with_loopback() {
         use std::sync::atomic::Ordering;
@@ -597,6 +642,22 @@ mod tests {
         let g = run(&net(&gn, "gk"), DataSource::Auto, &h);
         assert_eq!(g.r.as_deref(), Ok(&b"PASS"[..]), "{g:?}");
         assert_eq!(h.last_track(), Some(source::Track::Server));
+        // 당분간 서버 경유 동안 — 무엇을 골랐든 서버에만 묻고, 이 PC 키로는 부르지 않는다(키가 없다는 말이 나오면 직접 길로 샌 것)
+        if source::VIA_SERVER {
+            for m in DataSource::ALL {
+                let e = run(&net(&gn, "bad"), m, &Health::default()).r.unwrap_err();
+                assert!(
+                    e.contains("401") && e.contains(source::VIA_SERVER_NOTE),
+                    "{m:?} {e}"
+                );
+                let g = run(&net(&gn, "gk"), m, &Health::default());
+                assert_eq!(g.r.as_deref(), Ok(&b"PASS"[..]), "{m:?}");
+            }
+            let v = tauri::async_runtime::block_on(source::check(&net(&gn, "gk")));
+            assert_eq!(v["server"]["ok"], true, "{v}");
+            assert!(v["kma"]["ok"].is_null(), "{v}");
+            return;
+        }
         // 열쇠가 틀리면(401) 서버 먼저는 기상청 직접으로 — 이 시험엔 기상청 키가 없어 '키 없음'으로 드러난다(바깥에 안 나간다)
         let g = run(&net(&gn, "bad"), DataSource::Auto, &h);
         assert!(g.r.unwrap_err().contains("ORG_API_KEY"));

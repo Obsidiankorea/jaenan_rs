@@ -5,6 +5,7 @@
 //! - 갈래 [`Track::Kma`] = 기상청에 직접(이쪽 `ORG_API_KEY`)
 //! - 고르기 [`DataSource`]: `auto`(서버 먼저 — 안 되면 2분 동안 기상청 직접) · `server`(서버만) · `kma`(기상청 직접만). 기본 `auto`.
 //!   설정 파일 열쇠 [`PREF_KEY`](`main_prefs.json` · 서버는 `launcher_prefs.json`), 서버는 환경변수 [`ENV_KEY`] 가 이긴다.
+//! - **당분간 서버 경유** [`VIA_SERVER`] — 켜져 있는 동안 키로 부르는 바깥([`keyed`])은 고르기와 상관없이 서버로만 간다.
 //!
 //! 실제로 보내는 일(reqwest · 키 채우기 · 다시 묻기 · 동시 자리)은 [`Transport`] — 서버 · 앱이 저마다 짠다. 차례와 고르기는 여기 한 곳([`fetch`]).
 //! 지도 서버에 그 자료 길이 없으면(날씨누리 페이지 · 태풍 지도 · apihub-pub 밖) `server` 는 자료 이름을 대며 실패하고, `auto` 는 기상청 직접으로 간다.
@@ -21,6 +22,17 @@ pub const ENV_KEY: &str = "GN_DATA_SOURCE";
 /// 서버 갈래가 안 되면 이만큼 기상청 직접만(`auto`)
 pub const AUTO: Duration = Duration::from_secs(120);
 pub const PASS_HOST: &str = "apihub-pub.kma.go.kr";
+
+/// **당분간 서버 경유**(사용자 2026-12-26) — 기상청 API 호출 한도를 넘겨, 키로 부르는 바깥([`keyed`])은 저장된 고르기와 상관없이
+/// 모두 gisang.day 지도 서버를 거쳐 받고 직접 부르지 않는다(PC 앱 · 보고서 서버 · PC 대시보드 모두).
+/// 저장된 고르기는 지우지 않는다 — 풀 때는 이 값만 `false` 로 바꾸면 저마다 고른 대로 돌아간다.
+/// PC 대시보드 프로그램의 같은 스위치는 gngsmap_rs `server/src/via.rs`.
+pub const VIA_SERVER: bool = true;
+/// 화면 · 오류 글에 같이 싣는 안내
+pub const VIA_SERVER_NOTE: &str =
+    "기상청 API 호출 한도를 넘겨, 당분간 모든 자료를 gisang.day 서버를 거쳐 받습니다";
+/// 서버 경유 동안 서버가 잠깐 안 될 때(배포로 다시 뜨는 중) 이만큼 뒤 한 번 더 — 물러설 직접 길이 없다
+const AGAIN: Duration = Duration::from_secs(4);
 /// 지도 서버 `/api/kma/raw` 가 원문을 받아 두는 길
 pub const GN_RAW: [&str; 3] = [
     "/api/typ01/cgi-bin/url/nph-aws2_min",
@@ -251,6 +263,16 @@ pub fn governed(url: &str) -> bool {
         || host == "sansatai.forest.go.kr"
 }
 
+/// 키로 부르는 바깥인가 — 부를 때마다 그 키의 호출 한도가 준다(기상청 API 허브 · 공공데이터포털 조위 · 브이월드).
+/// 날씨누리 · 태풍 지도 · 산림청은 키가 없어 한도와 상관없다
+pub fn keyed(url: &str) -> bool {
+    let (host, _, _) = parts(url);
+    let host = host.split(':').next().unwrap_or("");
+    (host.starts_with("apihub") && host.ends_with(".kma.go.kr"))
+        || host == "apis.data.go.kr"
+        || host == "api.vworld.kr"
+}
+
 /// 원문 열쇠 — 지도 서버 `kma.raw_key` 와 같아야 한다(인증키 · disp=0 · help=0 은 빼고 이름순)
 pub fn raw_key(path: &str, params: &[(String, String)]) -> String {
     let mut q: Vec<(String, String)> = params
@@ -419,6 +441,8 @@ pub trait Transport: Sync {
     /// 직접(기상청 · 조위 · 브이월드 · 산림청) — 주소 끝 `authKey=` · `{DATA_GO_KR_KEY}` · `{VWORLD_KEY}` 를 제 키로 채운다(키가 없으면 부르지 않고 실패).
     /// 기다리는 시간 · 다시 묻기 · 동시 자리는 보내는 쪽 몫. `slow` = 오래 걸린 작업(한 번만 · 짧게)
     fn kma(&self, url: &str, slow: bool) -> impl Future<Output = Result<Vec<u8>, String>> + Send;
+    /// 잠깐 쉬기 — 여기(core)에는 시계가 없다
+    fn pause(&self, d: Duration) -> impl Future<Output = ()> + Send;
 }
 
 /// 갈래 상태 — 서버 · 앱 하나에 하나. 서버 갈래 쉬는 때 · 마지막으로 쓴 갈래 · 갈래별 성공/실패
@@ -490,7 +514,8 @@ impl Health {
         self.lock().last.as_ref().map(|l| l.0)
     }
 
-    /// 상태 API 용 — `{mode, mode_label, from, server: {ready, state, ok, fail, down_left, last_error, last_ok_ago}, kma: {ok, fail}, last: {track, label, item, ok, ago}}`
+    /// 상태 API 용 — `{mode, mode_label, from, via_server, server: {ready, state, ok, fail, down_left, last_error, last_ok_ago}, kma: {ok, fail}, last: {track, label, item, ok, ago}}`.
+    /// `via_server` = 당분간 서버 경유 안내 글(아니면 null) — 켜져 있는 동안 `mode` 는 저장된 고르기일 뿐 쓰이지 않는다
     pub fn json(&self, mode: DataSource, from: &str, server_ready: bool) -> Value {
         let h = self.lock();
         let left = h
@@ -514,6 +539,7 @@ impl Health {
         };
         json!({
             "mode": mode.as_str(), "mode_label": mode.label(), "from": from,
+            "via_server": VIA_SERVER.then_some(VIA_SERVER_NOTE),
             "server": {
                 "ready": server_ready, "state": state, "ok": h.n[0].0, "fail": h.n[0].1, "down_left": left,
                 "last_error": h.server_err.as_ref().map(|e| json!({"why": e.0, "ago": ago(e.1)})),
@@ -551,11 +577,85 @@ impl Got {
 /// 부르는 쪽이 직접 길(산림청 등)로 따로 받으므로 '기상청 못 받음' 집계에 넣지 않는다(app kma.rs JobFetch)
 pub const SERVER_ONLY: &str = "지도 서버 길만 있는 자료(직접 길은 부르는 쪽이 따로)";
 
+/// 서버 갈래 한 번의 끝
+enum Tried {
+    /// 답이 났다(성공이든 '바깥 실패'든 그 답을 쓴다)
+    Done(Got),
+    /// 서버로는 못 받았다
+    Fail { why: String, bad: Bad },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Bad {
+    /// 닿지 않음 · 5xx — 잠깐 뒤에는 될 수 있다
+    Down,
+    /// 열쇠 거절(401 · 403) — 다시 물어도 같다
+    Key,
+    /// 그 자료만 없다(그 밖 4xx) — 서버는 멀쩡하다
+    Item,
+}
+
+/// 지도 서버 길을 차례로 — `soft` 길은 200 이 아니면 다음 길, 마지막 길의 200 이나 '바깥 실패'(502 + X-GN-*-Fail)는 그 답을 쓴다
+async fn by_server<T: Transport>(
+    t: &T,
+    health: &Health,
+    it: &str,
+    rs: &[Route],
+    slow: bool,
+) -> Tried {
+    let mut why = String::new();
+    let mut bad = Bad::Down;
+    for r in rs {
+        match t.server(r.path, &r.q, r.wait(slow)).await {
+            Ok(x) if x.status == 200 && !(r.soft && x.body.is_empty()) => {
+                health.note(Track::Server, it, true, "");
+                let mut g = Got::new(Ok(x.body), Some(Track::Server), None);
+                g.anal = x.anal;
+                return Tried::Done(g);
+            }
+            Ok(x) if x.status == 401 || x.status == 403 => {
+                why = format!("열쇠 거절 HTTP {}", x.status);
+                bad = Bad::Key;
+                break;
+            }
+            Ok(x) if r.soft => why = format!("HTTP {}", x.status), // 다음 길
+            Ok(x) if x.kma_fail => {
+                health.note(Track::Server, it, true, ""); // 지도 서버는 답했다(바깥 실패도 그 답)
+                let e = format!("HTTP {}(지도 서버 경유)", x.status);
+                return Tried::Done(Got::new(Err(e), Some(Track::Server), None));
+            }
+            Ok(x) => {
+                why = format!("HTTP {}", x.status);
+                bad = if x.status >= 500 {
+                    Bad::Down
+                } else {
+                    Bad::Item
+                };
+            }
+            Err(NetErr::Connect) => {
+                why = NetErr::Connect.why();
+                break;
+            }
+            Err(e) if r.soft => why = e.why(), // 받아 둔 길이 늦다 — 다음 길
+            Err(NetErr::Timeout) => {
+                // 지도 서버가 바깥을 기다리다 — 같은 바깥을 또 두드리지 않는다
+                let e = "응답 없음(지도 서버 경유)";
+                health.note(Track::Server, it, false, e);
+                return Tried::Done(Got::new(Err(e.into()), Some(Track::Server), None));
+            }
+            Err(e) => why = e.why(),
+        }
+    }
+    Tried::Fail { why, bad }
+}
+
 /// 주소 하나([`governed`])를 고른 곳에서. `slow` = 오래 걸린 작업(지도 서버 대신 받기는 25초, 직접은 한 번만)
 ///
-/// 서버 갈래: 길을 차례로 — `soft` 길은 200 이 아니면 다음 길, 마지막 길의 200 이나 '바깥 실패'(502 + X-GN-*-Fail)는 그 답을 쓴다.
-/// 마지막 길이 4xx(401 · 403 밖)면 그 자료만 없는 것 — 서버를 쉬게 하지 않고 이 자료만 직접 길로(`auto`).
+/// 서버 갈래: 길을 차례로([`by_server`]). 마지막 길이 4xx(401 · 403 밖)면 그 자료만 없는 것 — 서버를 쉬게 하지 않고 이 자료만 직접 길로(`auto`).
 /// 닿지 않음 · 5xx · 열쇠 거절이면 `auto` 는 2분 동안 직접 길만, `server` 는 실패.
+///
+/// 당분간 서버 경유([`VIA_SERVER`]) 동안은 키로 부르는 바깥([`keyed`])을 직접 묻지 않는다 — 서버로 못 받으면 안내와 함께 실패.
+/// 키 없는 바깥(날씨누리 · 태풍 지도 · 산림청)은 '기상청 직접만'이어도 서버 먼저, 안 되면 직접.
 pub async fn fetch<T: Transport>(
     t: &T,
     mode: DataSource,
@@ -563,10 +663,36 @@ pub async fn fetch<T: Transport>(
     url: &str,
     slow: bool,
 ) -> Got {
+    fetch_as(t, mode, health, url, slow, VIA_SERVER).await
+}
+
+async fn fetch_as<T: Transport>(
+    t: &T,
+    mode: DataSource,
+    health: &Health,
+    url: &str,
+    slow: bool,
+    via: bool,
+) -> Got {
     let it = item(url);
     let rs = routes(url);
     let server_only_path = url.starts_with("gn-report://");
+    let hold = via && keyed(url);
+    let mode = via_mode(mode, via);
+    if hold {
+        let miss = if !t.server_ready() {
+            Some("gisang.day 열쇠(GN_SERVER_KEY · GN_API_KEY)가 없어 못 받습니다")
+        } else if rs.is_empty() {
+            Some("gisang.day 서버에 이 자료를 받는 길이 없습니다")
+        } else {
+            None
+        };
+        if let Some(m) = miss {
+            return Got::new(Err(format!("{it} — {m} · {VIA_SERVER_NOTE}")), None, None);
+        }
+    }
     let use_server = match mode {
+        _ if hold => true,
         DataSource::KmaOnly => false,
         DataSource::ServerOnly => {
             if !t.server_ready() {
@@ -587,57 +713,36 @@ pub async fn fetch<T: Transport>(
     };
     let mut fell_back = None;
     if use_server {
-        let mut why = String::new();
-        let mut down = true;
-        for r in &rs {
-            match t.server(r.path, &r.q, r.wait(slow)).await {
-                Ok(x) if x.status == 200 && !(r.soft && x.body.is_empty()) => {
-                    health.note(Track::Server, &it, true, "");
-                    let mut g = Got::new(Ok(x.body), Some(Track::Server), None);
-                    g.anal = x.anal;
-                    return g;
-                }
-                Ok(x) if x.status == 401 || x.status == 403 => {
-                    why = format!("열쇠 거절 HTTP {}", x.status);
-                    break;
-                }
-                Ok(x) if r.soft => why = format!("HTTP {}", x.status), // 다음 길
-                Ok(x) if x.kma_fail => {
-                    health.note(Track::Server, &it, true, ""); // 지도 서버는 답했다(바깥 실패도 그 답)
-                    let e = format!("HTTP {}(지도 서버 경유)", x.status);
-                    return Got::new(Err(e), Some(Track::Server), None);
-                }
-                Ok(x) => {
-                    why = format!("HTTP {}", x.status);
-                    down = x.status >= 500;
-                }
-                Err(NetErr::Connect) => {
-                    why = NetErr::Connect.why();
-                    break;
-                }
-                Err(e) if r.soft => why = e.why(), // 받아 둔 길이 늦다 — 다음 길
-                Err(NetErr::Timeout) => {
-                    // 지도 서버가 바깥을 기다리다 — 같은 바깥을 또 두드리지 않는다
-                    let e = "응답 없음(지도 서버 경유)";
-                    health.note(Track::Server, &it, false, e);
-                    return Got::new(Err(e.into()), Some(Track::Server), None);
-                }
-                Err(e) => why = e.why(),
-            }
+        let mut r = by_server(t, health, &it, &rs, slow).await;
+        // 물러설 직접 길이 없으니 서버가 막 다시 뜨는 중이면 한 번만 더 — 조금 전에도 안 됐으면(2분 안) 기다리지 않는다
+        if hold && matches!(&r, Tried::Fail { bad: Bad::Down, .. }) && !health.down() {
+            t.pause(AGAIN).await;
+            r = by_server(t, health, &it, &rs, slow).await;
         }
+        let (why, bad) = match r {
+            Tried::Done(g) => return g,
+            Tried::Fail { why, bad } => (why, bad),
+        };
         health.note(Track::Server, &it, false, &why);
+        if hold {
+            if bad == Bad::Down {
+                health.set_down(&why);
+            }
+            let e = format!("{it} — gisang.day 서버에서 못 받음({why}) · {VIA_SERVER_NOTE}");
+            return Got::new(Err(e), Some(Track::Server), None);
+        }
         if mode == DataSource::ServerOnly {
             let e = format!("{it} — 지도 서버 안 됨({why}) · '서버만'이라 직접 묻지 않습니다");
             return Got::new(Err(e), Some(Track::Server), None);
         }
-        if down {
+        if bad == Bad::Item {
+            fell_back = Some(format!("지도 서버에 이 자료 없음({why}) — 이 자료만 직접"));
+        } else {
             health.set_down(&why);
             fell_back = Some(format!(
                 "지도 서버 안 됨({why}) — {}분 동안 직접",
                 AUTO.as_secs() / 60
             ));
-        } else {
-            fell_back = Some(format!("지도 서버에 이 자료 없음({why}) — 이 자료만 직접"));
         }
     }
     if server_only_path {
@@ -652,6 +757,15 @@ pub async fn fetch<T: Transport>(
         r.as_ref().err().map(String::as_str).unwrap_or(""),
     );
     Got::new(r, Some(Track::Kma), fell_back)
+}
+
+/// 서버 경유 동안 실제로 쓰는 고르기 — '기상청 직접만'은 서버 먼저로 본다(키 없는 바깥도 받아 둔 것이 있으면 서버에서)
+fn via_mode(mode: DataSource, via: bool) -> DataSource {
+    if via && mode == DataSource::KmaOnly {
+        DataSource::Auto
+    } else {
+        mode
+    }
 }
 
 /// 날씨누리 특보 지도 [발효현황, 예비특보] — 지도 서버 `/api/report-data/nuri`(kind warn · pre) → `nuri/img`.
@@ -709,6 +823,7 @@ where
     Fut: Future<Output = Vec<Option<Vec<u8>>>>,
 {
     const IT: &str = "날씨누리 특보 지도";
+    let mode = via_mode(mode, VIA_SERVER); // 키가 없는 자료라 서버에 없으면 날씨누리에 직접
     let try_server = match mode {
         DataSource::KmaOnly => false,
         DataSource::ServerOnly => true,
@@ -746,8 +861,12 @@ where
     (m, format!("{IT} — 날씨누리 직접{why}"))
 }
 
-/// [연결 확인] — 두 갈래를 다 본다. → `{server: {ok, msg}, kma: {ok, msg}}`
+/// [연결 확인] — 두 갈래를 다 본다. → `{server: {ok, msg}, kma: {ok, msg}}`. 당분간 서버 경유 동안 기상청은 부르지 않는다(`kma.ok` = null)
 pub async fn check<T: Transport>(t: &T) -> Value {
+    check_as(t, VIA_SERVER).await
+}
+
+async fn check_as<T: Transport>(t: &T, via: bool) -> Value {
     let server = if !t.server_ready() {
         json!({"ok": false, "msg": "지도 서버 주소 · 열쇠(GN_URL · GN_API_KEY)가 없습니다"})
     } else {
@@ -768,6 +887,9 @@ pub async fn check<T: Transport>(t: &T) -> Value {
             Err(e) => json!({"ok": false, "msg": format!("서버에 {}", e.why())}),
         }
     };
+    if via {
+        return json!({"server": server, "kma": {"ok": null, "msg": format!("부르지 않음 — {VIA_SERVER_NOTE}")}});
+    }
     let url = format!(
         "{}/api/typ01/url/wrn_now_data.php?fe=f&tm=&disp=0&help=0&authKey=",
         crate::kma::HOST
@@ -895,6 +1017,15 @@ mod tests {
         server: fn(&str) -> Result<Resp, NetErr>,
         kma_calls: AtomicUsize,
         server_calls: AtomicUsize,
+        pauses: AtomicUsize,
+    }
+
+    impl Fake {
+        /// (지도 서버 부른 수, 직접 부른 수, 쉰 수)
+        fn counts(&self) -> (usize, usize, usize) {
+            let n = |a: &AtomicUsize| a.load(Ordering::SeqCst);
+            (n(&self.server_calls), n(&self.kma_calls), n(&self.pauses))
+        }
     }
 
     impl Transport for Fake {
@@ -914,6 +1045,9 @@ mod tests {
             self.kma_calls.fetch_add(1, Ordering::SeqCst);
             Ok(b"KMA".to_vec())
         }
+        async fn pause(&self, _d: Duration) {
+            self.pauses.fetch_add(1, Ordering::SeqCst);
+        }
     }
 
     fn fake(ready: bool, server: fn(&str) -> Result<Resp, NetErr>) -> Fake {
@@ -922,6 +1056,7 @@ mod tests {
             server,
             kma_calls: AtomicUsize::new(0),
             server_calls: AtomicUsize::new(0),
+            pauses: AtomicUsize::new(0),
         }
     }
 
@@ -955,7 +1090,7 @@ mod tests {
     fn modes() {
         // 서버 먼저 — 서버가 되면 서버
         let (t, h) = (fake(true, ok), Health::default());
-        let g = run(fetch(&t, DataSource::Auto, &h, U, false));
+        let g = run(fetch_as(&t, DataSource::Auto, &h, U, false, false));
         assert_eq!(
             (g.r.unwrap(), g.track),
             (b"GN".to_vec(), Some(Track::Server))
@@ -963,10 +1098,10 @@ mod tests {
         assert_eq!(h.last_track(), Some(Track::Server));
         // 서버 먼저 — 서버가 안 되면 기상청, 그 뒤 2분은 서버를 부르지 않는다
         let (t, h) = (fake(true, down), Health::default());
-        let g = run(fetch(&t, DataSource::Auto, &h, U, false));
+        let g = run(fetch_as(&t, DataSource::Auto, &h, U, false, false));
         assert_eq!(g.track, Some(Track::Kma));
         assert!(g.fell_back.unwrap().contains("닿지 않음"));
-        run(fetch(&t, DataSource::Auto, &h, U, false));
+        run(fetch_as(&t, DataSource::Auto, &h, U, false, false));
         assert_eq!(
             (
                 t.server_calls.load(Ordering::SeqCst),
@@ -980,42 +1115,155 @@ mod tests {
         );
         // 서버만 — 서버가 안 되면 실패, 기상청은 부르지 않는다
         let (t, h) = (fake(true, down), Health::default());
-        let e = run(fetch(&t, DataSource::ServerOnly, &h, U, false))
+        let e = run(fetch_as(&t, DataSource::ServerOnly, &h, U, false, false))
             .r
             .unwrap_err();
         assert!(e.contains("단기 · 중기예보") && e.contains("서버만"), "{e}");
         assert_eq!(t.kma_calls.load(Ordering::SeqCst), 0);
         // 서버만 — 길 없는 자료는 이름을 대며 실패 · 서버 먼저는 기상청으로
         let (t, h) = (fake(true, ok), Health::default());
-        let e = run(fetch(&t, DataSource::ServerOnly, &h, NURI, false))
+        let e = run(fetch_as(&t, DataSource::ServerOnly, &h, NURI, false, false))
             .r
             .unwrap_err();
         assert!(
             e.starts_with("날씨누리 특보 지도") && e.contains("길이 없습니다"),
             "{e}"
         );
-        let g = run(fetch(&t, DataSource::Auto, &h, NURI, false));
+        let g = run(fetch_as(&t, DataSource::Auto, &h, NURI, false, false));
         assert_eq!((g.track, g.fell_back), (Some(Track::Kma), None));
         // 서버만 — 열쇠 · 주소가 없으면
         let t = fake(false, ok);
         assert!(
-            run(fetch(&t, DataSource::ServerOnly, &h, U, false))
+            run(fetch_as(&t, DataSource::ServerOnly, &h, U, false, false))
                 .r
                 .unwrap_err()
                 .contains("GN_API_KEY")
         );
         // 서버 먼저 — 열쇠가 없으면 그냥 기상청
         assert_eq!(
-            run(fetch(&t, DataSource::Auto, &h, U, false)).track,
+            run(fetch_as(&t, DataSource::Auto, &h, U, false, false)).track,
             Some(Track::Kma)
         );
         // 기상청 직접만 — 서버를 부르지 않는다
         let t = fake(true, ok);
         assert_eq!(
-            run(fetch(&t, DataSource::KmaOnly, &h, U, false)).track,
+            run(fetch_as(&t, DataSource::KmaOnly, &h, U, false, false)).track,
             Some(Track::Kma)
         );
         assert_eq!(t.server_calls.load(Ordering::SeqCst), 0);
+    }
+
+    /// 당분간 서버 경유 — 무엇을 골랐든 키로 부르는 바깥은 직접 묻지 않는다
+    #[test]
+    fn via_server_never_calls_keyed_directly() {
+        let via =
+            |t: &Fake, m: DataSource, h: &Health, u: &str| run(fetch_as(t, m, h, u, false, true));
+        let tide = "https://apis.data.go.kr/1192136/surveyTideLevel/GetSurveyTideLevelApiService?serviceKey={DATA_GO_KR_KEY}&obsCode=DT_0062&reqDate=20261207";
+        for m in DataSource::ALL {
+            // 서버가 되면 서버에서
+            let (t, h) = (fake(true, ok), Health::default());
+            let g = via(&t, m, &h, U);
+            assert_eq!(
+                (g.r.unwrap(), g.track),
+                (b"GN".to_vec(), Some(Track::Server))
+            );
+            assert_eq!(t.counts(), (1, 0, 0), "{m:?}");
+            // 서버가 안 되면 잠깐 뒤 한 번 더 묻고 안내와 함께 실패 — 그 뒤 2분은 기다리지 않고 한 번씩만
+            let (t, h) = (fake(true, down), Health::default());
+            let g = via(&t, m, &h, U);
+            let e = g.r.unwrap_err();
+            assert!(
+                e.contains("단기 · 중기예보")
+                    && e.contains("닿지 않음")
+                    && e.contains(VIA_SERVER_NOTE),
+                "{e}"
+            );
+            assert_eq!((g.track, g.fell_back), (Some(Track::Server), None));
+            assert_eq!(t.counts(), (2, 0, 1), "{m:?}");
+            assert!(via(&t, m, &h, U).r.is_err());
+            assert_eq!(t.counts(), (3, 0, 1), "{m:?}");
+            // 그 자료만 없으면(404) 그것만 실패 — 서버를 쉬게 하지 않는다
+            let (t, h) = (fake(true, by_path), Health::default());
+            assert!(via(&t, m, &h, tide).r.unwrap_err().contains("404"));
+            assert_eq!((t.counts(), h.down()), ((1, 0, 0), false), "{m:?}");
+            // 열쇠가 없으면 부르지 않고 어느 열쇠인지 말한다
+            let t = fake(false, ok);
+            let e = via(&t, m, &h, U).r.unwrap_err();
+            assert!(
+                e.contains("GN_SERVER_KEY") && e.contains(VIA_SERVER_NOTE),
+                "{e}"
+            );
+            assert_eq!(t.counts(), (0, 0, 0), "{m:?}");
+        }
+        // 열쇠 거절 · 기상청 실패는 다시 물어도 같다 — 쉬지 않는다
+        let denied = |_: &str| {
+            Ok(Resp {
+                status: 401,
+                ..Default::default()
+            })
+        };
+        let (t, h) = (fake(true, denied), Health::default());
+        assert!(
+            via(&t, DataSource::Auto, &h, U)
+                .r
+                .unwrap_err()
+                .contains("401")
+        );
+        assert_eq!(t.counts(), (1, 0, 0));
+        let kma = |_: &str| {
+            Ok(Resp {
+                status: 502,
+                kma_fail: true,
+                ..Default::default()
+            })
+        };
+        let (t, h) = (fake(true, kma), Health::default());
+        assert!(
+            via(&t, DataSource::KmaOnly, &h, U)
+                .r
+                .unwrap_err()
+                .contains("502")
+        );
+        assert_eq!(t.counts(), (1, 0, 0));
+        // 키 없는 바깥은 한도와 상관없다 — '기상청 직접만'이어도 서버 먼저, 길이 없으면 직접. '서버만'은 그대로
+        let (t, h) = (fake(true, by_path), Health::default());
+        let slide = format!("{SLIDE_IMG}?srs=3857&bbox=1,2,3,4&w=5&h=6");
+        assert_eq!(via(&t, DataSource::KmaOnly, &h, &slide).r.unwrap(), b"PNG");
+        assert_eq!(
+            via(&t, DataSource::KmaOnly, &h, NURI).track,
+            Some(Track::Kma)
+        );
+        assert!(via(&t, DataSource::ServerOnly, &h, NURI).r.is_err());
+        assert_eq!(t.counts(), (1, 1, 0));
+        // 연결 확인도 기상청은 부르지 않는다
+        let v = run(check_as(&t, true));
+        assert_eq!(
+            (v["server"]["ok"].as_bool(), &v["kma"]["ok"]),
+            (Some(true), &Value::Null),
+            "{v}"
+        );
+        assert_eq!(t.counts().1, 1);
+    }
+
+    #[test]
+    fn keyed_hosts() {
+        for u in [
+            U,
+            "https://apihub.kma.go.kr/api/typ01/x",
+            "https://apis.data.go.kr/1192136/surveyTideLevel/a",
+            "https://api.vworld.kr/req/wmts/1.0.0/{VWORLD_KEY}/Hybrid/10/395/873.png",
+        ] {
+            assert!(keyed(u), "{u}");
+        }
+        for u in [
+            NURI,
+            SLIDE_IMG,
+            "https://typgis.kma.go.kr/typhoon/typhoon/wms?a=1",
+            "https://sansatai.forest.go.kr/mhms_pub/x.do",
+            "https://gisang.day/api/kma/pass?path=/api/typ01/x",
+        ] {
+            assert!(!keyed(u), "{u}");
+        }
     }
 
     #[test]
@@ -1028,7 +1276,7 @@ mod tests {
             })
         });
         let h = Health::default();
-        let g = run(fetch(&t, DataSource::Auto, &h, U, false));
+        let g = run(fetch_as(&t, DataSource::Auto, &h, U, false, false));
         assert!(g.r.unwrap_err().contains("502"));
         assert_eq!(
             (g.track, t.kma_calls.load(Ordering::SeqCst)),
@@ -1121,30 +1369,30 @@ mod tests {
         let slide = format!("{SLIDE_IMG}?srs=3857&bbox=1,2,3,4&w=5&h=6");
         // 정시 관측이 대시보드에 없으면(404) 대신 받기로 — 서버 갈래 그대로
         let (t, h) = (fake(true, by_path), Health::default());
-        let g = run(fetch(&t, DataSource::Auto, &h, awsh, false));
+        let g = run(fetch_as(&t, DataSource::Auto, &h, awsh, false, false));
         assert_eq!(
             (g.r.unwrap(), g.track),
             (b"PASS".to_vec(), Some(Track::Server))
         );
         // 조위 404 — 이 자료만 직접(서버는 쉬지 않는다), 서버만이면 실패
-        let g = run(fetch(&t, DataSource::Auto, &h, tide, false));
+        let g = run(fetch_as(&t, DataSource::Auto, &h, tide, false, false));
         assert_eq!(g.track, Some(Track::Kma));
         assert!(g.fell_back.unwrap().contains("이 자료만"));
         assert!(!h.down());
-        let e = run(fetch(&t, DataSource::ServerOnly, &h, tide, false))
+        let e = run(fetch_as(&t, DataSource::ServerOnly, &h, tide, false, false))
             .r
             .unwrap_err();
         assert!(e.contains("조위") && e.contains("서버만"), "{e}");
         assert_eq!(t.kma_calls.load(Ordering::SeqCst), 1);
         // 산사태 그림 — 서버면 x-anal 까지, 기상청 직접만이면 아무 데도 부르지 않고 실패(부르는 쪽이 산림청 길로)
-        let g = run(fetch(&t, DataSource::Auto, &h, &slide, false));
+        let g = run(fetch_as(&t, DataSource::Auto, &h, &slide, false, false));
         assert_eq!(
             (g.r.unwrap(), g.anal.as_deref()),
             (b"PNG".to_vec(), Some("2026120714"))
         );
         let t2 = fake(true, by_path);
         assert!(
-            run(fetch(&t2, DataSource::KmaOnly, &h, &slide, false))
+            run(fetch_as(&t2, DataSource::KmaOnly, &h, &slide, false, false))
                 .r
                 .is_err()
         );

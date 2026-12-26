@@ -9,6 +9,7 @@
 //! 설정 › 기능(플러그인) 판도 뺐다(2026-12-05) — 옛 런처 몫. Rust 판은 `plugins_off` 를 보지 않고 카드를 다 보인다(api.rs init).
 
 use crate::home;
+use jaenan_core::source;
 use jaenan_ui::opts::{self, SCHEMA, merged};
 #[cfg(test)]
 use jaenan_ui::opts::{KEYS_DAILY, opt_collect, pick};
@@ -540,8 +541,22 @@ fn logo_add(path: &str) -> Result<Value, String> {
 
 // ── 설정 › API 키 ──
 
+/// 당분간 서버 경유 안내는 그때 쓰는 열쇠(GN_SERVER_KEY) 칸에 실어 보낸다 — 화면이 카드 맨 위에 보인다(평소엔 null)
 fn keys_read() -> Value {
-    json!(SCHEMA["keys"].as_array().into_iter().flatten().map(|k| json!({"name": k[0], "label": k[1], "desc": k[2], "value": home::key(&s(&k[0]))})).collect::<Vec<_>>())
+    let one = |k: &Value| {
+        let name = s(&k[0]);
+        let via =
+            (source::VIA_SERVER && name == "GN_SERVER_KEY").then_some(source::VIA_SERVER_NOTE);
+        json!({"name": k[0], "label": k[1], "desc": k[2], "value": home::key(&name), "via": via})
+    };
+    json!(
+        SCHEMA["keys"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(one)
+            .collect::<Vec<_>>()
+    )
 }
 
 fn keys_save(v: &Value) -> Result<Value, String> {
@@ -557,10 +572,9 @@ fn keys_save(v: &Value) -> Result<Value, String> {
             vals.push((n.clone(), s(x).trim().to_string()));
         }
     }
-    if !vals
-        .iter()
-        .any(|(k, x)| k == "ORG_API_KEY" && !x.is_empty())
-    {
+    let has = |n: &str| vals.iter().any(|(k, x)| k == n && !x.is_empty());
+    // 당분간 서버 경유 동안은 기상청 키 없이 서버 열쇠만으로도 쓴다
+    if !has("ORG_API_KEY") && !(source::VIA_SERVER && has("GN_SERVER_KEY")) {
         return Err("기상청 키가 비었습니다".into());
     }
     write_keys(&vals)
@@ -640,7 +654,7 @@ fn parallel_json() -> Value {
 
 /// {mode, gn_url, gn_key, parallel} — 고른 곳은 main_prefs.json(data_source + 옛 kma_first), 주소 · 열쇠는 api_keys.txt
 fn source_save(v: &Value) -> Result<Value, String> {
-    use jaenan_core::source::DataSource;
+    use jaenan_core::source::{DataSource, Transport};
     let m =
         DataSource::parse(&s(&v["mode"])).ok_or("자료 받는 곳은 auto · server · kma 중 하나")?;
     let url = s(&v["gn_url"]).trim().trim_end_matches('/').to_string();
@@ -648,8 +662,7 @@ fn source_save(v: &Value) -> Result<Value, String> {
         return Err("서버 주소는 http:// 또는 https:// 로 시작해야 합니다".into());
     }
     let key = s(&v["gn_key"]).trim().to_string();
-    if m == DataSource::ServerOnly && key.is_empty() && home::key("WEATHER_SERVER_TOKEN").is_empty()
-    {
+    if m == DataSource::ServerOnly && !crate::kma::AppNet::with(&url, &key).server_ready() {
         return Err("'서버만'은 지도 서버 열쇠(GN_API_KEY)가 있어야 합니다".into());
     }
     if v.get("gn_url").is_some() || v.get("gn_key").is_some() {
@@ -666,7 +679,12 @@ fn source_save(v: &Value) -> Result<Value, String> {
         };
     }
     save(ch)?;
-    Ok(json!(format!("저장됨 — {}{more}", m.label())))
+    let what = if source::VIA_SERVER {
+        "당분간 gisang.day 서버 경유"
+    } else {
+        m.label()
+    };
+    Ok(json!(format!("저장됨 — {what}{more}")))
 }
 
 /// [연결 확인] — 화면에 적힌 지도 서버 주소 · 열쇠(저장 전에도)와 저장된 기상청 키로 두 갈래를 다 본다
@@ -675,8 +693,19 @@ async fn source_check(v: &Value) -> Value {
     jaenan_core::source::check(&net).await
 }
 
-/// 적힌 기상청 키로 실제로 불러 본다(저장 전에도) → [맞나, 말]
+/// 적힌 기상청 키로 실제로 불러 본다(저장 전에도) → [맞나, 말].
+/// 당분간 서버 경유 동안은 기상청을 부르지 않고, 자료가 오는 길(gisang.day — 저장된 열쇠)을 본다
 async fn keys_check(key: &str) -> Value {
+    if source::VIA_SERVER {
+        let r = source::check(&crate::kma::AppNet::load()).await;
+        return json!([
+            r["server"]["ok"],
+            format!(
+                "gisang.day 서버: {} · 기상청 키는 확인하지 않았습니다(당분간 쓰지 않음)",
+                s(&r["server"]["msg"])
+            )
+        ]);
+    }
     let key = key.trim();
     if key.is_empty() {
         return json!([false, "기상청 키를 입력하세요"]);

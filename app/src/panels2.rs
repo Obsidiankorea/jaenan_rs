@@ -6,6 +6,7 @@
 
 use crate::{home, panels, server};
 use chrono::{Local, NaiveDateTime};
+use jaenan_core::source::{VIA_SERVER, VIA_SERVER_NOTE};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -86,7 +87,7 @@ pub async fn call(
         ("opt_emergency", "파일열기") => em_open(app, &s(&arg(0))),
         // ── 대시보드 ──
         ("opt_dashboard", "읽기") => Ok(
-            json!({"kma": dash_kma(), "bangjae": false, "server": dash_url(), "state": dash_state(),
+            json!({"kma": dash_kma(), "via": VIA_SERVER.then_some(VIA_SERVER_NOTE), "bangjae": false, "server": dash_url(), "state": dash_state(),
                    "auto": dash_flag_or("dash_open", false), "fallback": dash_flag("dash_fallback")}),
         ),
         // [런처 열기] — 이 PC 에서 대시보드를 띄운다(dashlocal.rs). arg0 = 자료 받는 곳(kma · server), 비면 저장된 것
@@ -161,6 +162,7 @@ fn connect_read() -> Value {
         "bj": get("bangjae_dir", &SCHEMA["bangjae_default"]),
         "srv": get("weather_server_url", &SCHEMA["server_default"]),
         // 옛 두 칸 '데이터 받는 곳' — 설정 › 자료 받는 곳(data_source)과 같은 값을 보인다(기상청 직접만 = API 직접)
+        "via": VIA_SERVER.then_some(VIA_SERVER_NOTE),
         "route": if jaenan_core::source::DataSource::from_prefs(&p) == jaenan_core::source::DataSource::KmaOnly { "kma" } else { "server" },
         "engine": "rhwp",
         "rhwp": [true, "Rust 판은 보고서를 서버에서 만듭니다(이 칸은 파이썬 판 몫)"],
@@ -1530,8 +1532,12 @@ fn dash_state() -> Value {
     json!({"on": d.on, "dot": d.dot, "text": d.text, "fg": d.fg, "msg": d.msg, "ask": Value::Null, "server": dash_url(),
            "local": crate::dashlocal::state()})
 }
-/// 런처가 자료를 어디서 받나 — kma(이 PC 가 기상청에서) · server(gisang.day 에서, 기본)
+/// 런처가 자료를 어디서 받나 — kma(이 PC 가 기상청에서) · server(gisang.day 에서, 기본). 당분간 서버 경유 동안은 늘 server
+/// (고른 것은 설정 파일에 그대로 — 풀리면 다시 쓴다)
 fn dash_kma() -> String {
+    if VIA_SERVER {
+        return "server".into();
+    }
     match home::prefs().get("dash_kma").map(s).as_deref() {
         Some("kma") => "kma".into(),
         _ => "server".into(),
@@ -1567,13 +1573,14 @@ fn dash_save(
     for (k, x) in [
         ("dashboard_mode", json!("server")),
         ("dashboard_server", json!(u)),
-        (
-            "dash_kma",
-            json!(if kma == "kma" { "kma" } else { "server" }),
-        ),
         ("dash_bangjae", json!(false)),
     ] {
         ch.insert(k.into(), x);
+    }
+    // 당분간 서버 경유 동안 화면이 보내는 'server' 는 고른 것이 아니다 — 전에 고른 것을 남긴다
+    if !VIA_SERVER {
+        let k = if kma == "kma" { "kma" } else { "server" };
+        ch.insert("dash_kma".into(), json!(k));
     }
     for (k, v) in [("dash_open", auto), ("dash_fallback", fallback)] {
         if let Some(v) = v {
@@ -1711,7 +1718,8 @@ fn fresh_at(ok_at: Option<&str>, now: NaiveDateTime) -> bool {
 }
 
 /// 받는 곳 지킴이 — 1분마다. gisang.day 모드로 떠 있는데 서버가 3번 연이어 안 되면(답 없음 · 자료 멎음) 기상청 API 로 다시 띄우고,
-/// 그렇게 바꾼 동안 서버가 5번 연이어 되면 gisang.day 로 되돌린다. 대시보드를 끈 동안 · 설정(dash_fallback)이 꺼진 동안은 쉰다
+/// 그렇게 바꾼 동안 서버가 5번 연이어 되면 gisang.day 로 되돌린다. 대시보드를 끈 동안 · 설정(dash_fallback)이 꺼진 동안은 쉰다.
+/// 당분간 서버 경유 동안은 바꾸지 않는다 — 서버 자료가 늦으면 켜져 있는 PC 마다 기상청에 붙어 호출이 PC 수만큼 늘던 자리다
 async fn watch(app: AppHandle) {
     let (mut down, mut back) = (0u32, 0u32);
     loop {
@@ -1720,7 +1728,7 @@ async fn watch(app: AppHandle) {
             (down, back) = (0, 0);
             continue;
         };
-        if !dash_flag("dash_fallback") {
+        if VIA_SERVER || !dash_flag("dash_fallback") {
             (down, back) = (0, 0);
             continue;
         }

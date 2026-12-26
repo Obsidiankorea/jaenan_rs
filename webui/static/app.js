@@ -225,7 +225,7 @@ function lift(c) {
 }
 document.addEventListener("mouseover", e => { const c = e.target.closest?.(".card"); if (c && !c.contains(e.relatedTarget)) lift(c); });
 document.addEventListener("focusin", e => { const c = e.target.closest?.(".card"); if (c) lift(c); });
-/* 왼쪽 위 신호등 — 연결(기상청 API허브 · 보고서 엔진 · 기상 서버)마다 불 하나. 되면 초록, 안 되면(아직 모름 포함) 꺼짐. 누르면 자세히 */
+/* 왼쪽 위 신호등 — 연결(기상청 자료 · 보고서 엔진 · 기상 서버)마다 불 하나. 되면 초록, 안 되면(아직 모름 포함) 꺼짐. 누르면 자세히 */
 function drawLights() {
   const rows = [...$("connpop").querySelectorAll(":scope > div:not(#c-srv), :scope > .eng, #c-srv > div")].filter(e => e.querySelector("i"));
   const items = rows.map(e => { const i = e.querySelector("i"), t = e.querySelector("span")?.textContent || "";

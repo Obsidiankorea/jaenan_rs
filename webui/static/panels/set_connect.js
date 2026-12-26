@@ -14,7 +14,8 @@ PANELS.set_connect = {
       + K.card("기상 서버 (언레이드)", "", `<div class="hint">언레이드의 기상 그림 API(움짤 · 종합 · 실측 · 예측 · 특보지도)가 이 PC 와 같은 그림 설정을 쓰게 보냅니다.
           설정은 이 PC 에서만 고치고 서버는 받아 씁니다. 토큰은 [API 키]의 '기상 서버 토큰'(저장한 값).</div>
         <div class="row2"><span style="width:110px">서버 주소</span><input class="in2" id="c-srv" value="${esc(d.srv)}" style="flex:1" spellcheck="false" aria-label="서버 주소"><button class="btn" id="c-chk">연결 확인</button></div>
-        <div class="row2"><span style="width:110px">데이터 받는 곳</span><div class="seg" id="c-route" role="radiogroup">${[["server", "서버"], ["kma", "API 직접"]].map(([v, t]) => `<span role="radio" tabindex="0" data-v="${v}" class="${d.route === v ? "on" : ""}" aria-checked="${d.route === v}">${t}</span>`).join("")}</div></div>
+        <div class="row2"><span style="width:110px">데이터 받는 곳</span><div class="seg ${d.via ? "off" : ""}" id="c-route" role="radiogroup" ${d.via ? 'aria-disabled="true"' : ""}>${[["server", "서버"], ["kma", "API 직접"]].map(([v, t]) => `<span role="radio" tabindex="0" data-v="${v}" class="${d.route === v ? "on" : ""}" aria-checked="${d.route === v}">${t}</span>`).join("")}</div></div>
+        ${K.via(d.via, "위 고르기는 그대로 두었다가 풀리면 다시 씁니다.")}
         <div class="hint">기상청 자료 · 하천 수위(홍수통제소)를 어디서 받을지. 서버 = 위 서버가 제 키로 대신 받아 준다([API 키]의 서버 토큰 필요) — 서버가 안 되면 이 PC 키로 직접 · API 직접 = 이 PC 키로 기상청 · 홍수통제소에 바로 — 못 닿으면(내부망) 서버로. 하천 수위를 직접 받으려면 [API 키]에 홍수통제소 키(HRFCO_KEY). 스방은 늘 이 PC 에서 직접.</div>
         <div class="row2"><div class="lab"><b>긴급보고서 설정 · 특보 옵션을 저장하면 서버에도 보내기</b></div>${K.sw(d.sync, 'id="c-sync"', "저장하면 서버에도 보내기")}</div>
         <div class="row2" style="flex-wrap:wrap"><button class="btn" id="c-push">지금 보내기</button><button class="btn" id="c-pull">서버 설정 받기</button><span style="width:10px"></span>
@@ -59,7 +60,7 @@ PANELS.set_connect = {
         return;
       }
       const s = e.target.closest("#c-route span, #c-engine span, #c-wsrc span");
-      if (s) s.parentElement.querySelectorAll("span").forEach(x => { x.classList.toggle("on", x === s); x.setAttribute("aria-checked", x === s); });
+      if (s && !s.closest(".off")) s.parentElement.querySelectorAll("span").forEach(x => { x.classList.toggle("on", x === s); x.setAttribute("aria-checked", x === s); });
     });
     const url = () => q("#c-srv").value.trim();
     const srv = (btn, fn, wait) => K.busy(btn, async () => {

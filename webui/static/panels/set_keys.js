@@ -3,9 +3,10 @@
 PANELS.set_keys = {
   title: "API 키", group: "설정", order: 20,
   async render(el, call) {
-    const K = window.KIT, keys = await call("읽기");
+    const K = window.KIT, keys = await call("읽기"), sv = keys.find(k => k.via);   // sv = 당분간 서버 경유일 때 쓰는 열쇠
     el.innerHTML = K.card("API 키", "api_keys.txt", `<div class="hint">값은 api_keys.txt 에만 저장됩니다(코드에 남지 않음). 저장하면 재시작 없이 바로 적용됩니다.
         연결 프로그램은 각자 제 키 파일을 씁니다(대시보드 = 그 폴더의 config\\api_keys.txt).</div>`
+      + (sv ? K.via(sv.via, `기상 자료는 '${sv.label}'만 있으면 받습니다. 기상청 · 홍수통제소 키는 그대로 두었다가 풀리면 다시 씁니다.`) : "")
       + keys.map(k => `<div class="fld" style="grid-template-columns:170px 1fr auto"><label for="k-${esc(k.name)}">${esc(k.label)}</label>
           <input class="in2" type="password" id="k-${esc(k.name)}" data-n="${esc(k.name)}" value="${esc(k.value)}" autocomplete="off" spellcheck="false">
           <button class="btn" data-show="${esc(k.name)}" aria-label="${esc(k.label)} 보기">보기</button>

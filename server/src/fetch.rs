@@ -2,6 +2,8 @@
 //!
 //! **어디서 받나는 `jaenan_core::source`** 한 곳(PC 앱과 같다) — 자료 받는 곳 `auto`(서버 먼저) · `server`(서버만) · `kma`(기상청 직접만).
 //! 고르기: 환경변수 `GN_DATA_SOURCE` → 설정 폴더 `launcher_prefs.json` 의 `data_source` → 기본 `auto`. `PUT /api/data-source` 로 바꾼다.
+//! **당분간 서버 경유**(`source::VIA_SERVER`, 2026-12-26 기상청 API 호출 한도 초과) 동안은 고르기와 상관없이 키로 부르는 것을 지도 서버로만 받는다
+//! — 아래 3 은 키 없는 바깥(날씨누리 · 태풍 지도 · 산림청)에만 남는다.
 //!
 //! 기상청 주소 하나를 받는 차례(`source::fetch`):
 //! 1. 이번 작업에서 같은 자료가 6번 넘게 끝내 실패하고 성공보다 많으면 묻지 않고 '건너뜀'
@@ -242,6 +244,10 @@ impl source::Transport for Net {
             anal,
             body: body.to_vec(),
         })
+    }
+
+    async fn pause(&self, d: Duration) {
+        tokio::time::sleep(d).await;
     }
 
     async fn kma(&self, url: &str, slow: bool) -> Result<Vec<u8>, String> {
@@ -845,6 +851,23 @@ mod loopback {
         let (r, net) = run(up.clone(), DataSource::Auto).await;
         assert_eq!(r.unwrap(), b"PASS");
         assert_eq!(net.health.last_track(), Some(Track::Server));
+        // 당분간 서버 경유 동안 — 무엇을 골랐든 서버에만 묻고, 꺼져 있으면 안내와 함께 실패(이 서버 키로는 부르지 않는다)
+        if source::VIA_SERVER {
+            let hits = HITS.load(Ordering::SeqCst);
+            let (r, net) = run(up, DataSource::KmaOnly).await;
+            assert_eq!(r.unwrap(), b"PASS");
+            assert_eq!(HITS.load(Ordering::SeqCst), hits + 1);
+            assert_eq!(net.source_json()["via_server"], source::VIA_SERVER_NOTE);
+            let (r, net) = run(dead, DataSource::KmaOnly).await;
+            let e = r.unwrap_err();
+            assert!(
+                e.contains(source::VIA_SERVER_NOTE) && e.contains("단기 · 중기예보"),
+                "{e}"
+            );
+            assert_eq!(net.source_json()["server"]["state"], "down");
+            assert_eq!(net.source_json()["kma"]["fail"], 0);
+            return;
+        }
         let (r, net) = run(dead.clone(), DataSource::Auto).await;
         assert!(r.unwrap_err().contains("ORG_API_KEY")); // 서버가 꺼져 기상청 직접으로 갔다
         assert_eq!(net.source_json()["server"]["state"], "down");
@@ -934,8 +957,8 @@ mod loopback {
             assert_eq!(f.get(&format!("{h}?var=RN&tm=202612070100&help=0&authKey=")).unwrap(), b"AWSH");
             assert_eq!(f.get(&format!("{h}?tm=202612070200&help=0&authKey=")).unwrap(), b"PASS"); // 404 → 대신 받기
             assert_eq!(f.get(&format!("{tide}&reqDate=20261207")).unwrap(), b"TIDE");
-            let e = f.get(&format!("{tide}&reqDate=20200101")).unwrap_err(); // 404 → 이 자료만 직접 → 키 없음(바깥에 안 나감)
-            assert!(e.contains("DATA_GO_KR_KEY"), "{e}");
+            let e = f.get(&format!("{tide}&reqDate=20200101")).unwrap_err(); // 404 → 이 자료만 직접 → 키 없음(바깥에 안 나감). 당분간 서버 경유 동안은 직접 길이 없다
+            assert!(e.contains(if source::VIA_SERVER { source::VIA_SERVER_NOTE } else { "DATA_GO_KR_KEY" }), "{e}");
             assert!(!n2.health.down());
             assert_eq!(f.get(tile).unwrap(), b"TILE");
             use jaenan_core::Fetch;
@@ -947,6 +970,10 @@ mod loopback {
             assert!(e.contains("서버만"), "{e}");
             // 기상청 직접만 — 대시보드를 부르지 않는다(브이월드 키가 없어 바깥도 안 부른다)
             n2.set_mode(DataSource::KmaOnly).unwrap();
+            if source::VIA_SERVER {
+                assert_eq!(f.get(&format!("{slide}&g=1")).unwrap(), b"PNG"); // 당분간은 이것도 서버에서
+                return;
+            }
             let before = HITS.load(Ordering::SeqCst);
             let e = f
                 .get("https://api.vworld.kr/req/wmts/1.0.0/{VWORLD_KEY}/Hybrid/10/395/873.png")
