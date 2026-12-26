@@ -559,26 +559,6 @@ pub fn trim_svg(svg: &str, times: u32) -> String {
     format!("{new_head}{}", &svg[head.end()..])
 }
 
-#[cfg(test)]
-mod trim_tests {
-    #[test]
-    fn 내용_끝까지_자르되_a4_보다_짧게는_안_자른다() {
-        let s = r#"<svg xmlns="x" width="100" height="400" viewBox="0 0 100 400"><defs><clipPath id="c"><rect x="0" y="0" width="10" height="390"/></clipPath></defs><text x="1" y="150">가</text><rect x="0" y="160" width="5" height="20"/></svg>"#;
-        let t = super::trim_svg(s, 4);
-        assert!(
-            t.starts_with(r#"<svg xmlns="x" width="100" height="220" viewBox="0 0 100 220">"#),
-            "{t}"
-        );
-        let short = s
-            .replace(r#"y="150""#, r#"y="10""#)
-            .replace(r#"y="160""#, r#"y="20""#);
-        assert!(
-            super::trim_svg(&short, 4).contains(r#"height="100""#),
-            "A4(400/4) 아래로는 안 자름"
-        );
-    }
-}
-
 /// 글 속 시각 괄호 '(06~12시)' · '(21~24)' 를 윗첨자 조각으로 — 앞말과 빈칸 없이 붙어 있어 어절 줄 나눔에서 함께 다닌다
 pub fn time_sup(t: &str) -> Vec<Run> {
     static RE: std::sync::LazyLock<regex::Regex> =
@@ -1136,4 +1116,24 @@ pub fn situation(
     }
     std::fs::write(out, doc.export_hwpx()?).map_err(|e| e.to_string())?;
     Ok(made)
+}
+
+#[cfg(test)]
+mod trim_tests {
+    #[test]
+    fn 내용_끝까지_자르되_a4_보다_짧게는_안_자른다() {
+        let s = r#"<svg xmlns="x" width="100" height="400" viewBox="0 0 100 400"><defs><clipPath id="c"><rect x="0" y="0" width="10" height="390"/></clipPath></defs><text x="1" y="150">가</text><rect x="0" y="160" width="5" height="20"/></svg>"#;
+        let t = super::trim_svg(s, 4);
+        assert!(
+            t.starts_with(r#"<svg xmlns="x" width="100" height="220" viewBox="0 0 100 220">"#),
+            "{t}"
+        );
+        let short = s
+            .replace(r#"y="150""#, r#"y="10""#)
+            .replace(r#"y="160""#, r#"y="20""#);
+        assert!(
+            super::trim_svg(&short, 4).contains(r#"height="100""#),
+            "A4(400/4) 아래로는 안 자름"
+        );
+    }
 }

@@ -694,11 +694,12 @@ mod tests {
         assert_eq!(j["steps"].as_array().unwrap().len(), 2);
         assert_eq!(j["steps"][0]["done"], true);
         assert_eq!(j["steps"][1]["done"], false);
+        // 걸린 시간은 그때그때 다르다(바쁜 컴퓨터에서는 0초가 아니라 0.1초) — 이름과 '도는 중' 만 본다
+        let line = p.lock().unwrap().steps_line();
+        let last = line.rsplit(" · ").next().unwrap();
         assert!(
-            p.lock()
-                .unwrap()
-                .steps_line()
-                .ends_with("강수 표 0초(도는 중)")
+            last.starts_with("강수 표 ") && last.ends_with("초(도는 중)"),
+            "{line}"
         );
         p.lock().unwrap().end_step();
         assert!(p.lock().unwrap().json()["step"].is_null());

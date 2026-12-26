@@ -303,7 +303,7 @@ impl Doc {
         }
         self.set_para(l, &json!({"indent": 0})).ok()?;
         let d = xs[1] - xs[0];
-        (d > 1.0).then(|| K as f64 / d)
+        (d > 1.0).then_some(K as f64 / d)
     }
 
     /// [a, b) 안 줄 수

@@ -263,6 +263,9 @@ mod tests {
     fn 내려받고_올리고_되돌린다() {
         let d = std::env::temp_dir().join(format!("jaenan_srv_tpl_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
+        // 내 서식 자리는 프로그램에 하나뿐이고 한 번만 정해진다 — 같이 도는 시험이 도중에 App::new 로 정하면
+        // 방금 올린 것을 못 찾는다. 먼저 정해 두면 누가 정했든 이 시험 동안 바뀌지 않는다
+        jaenan_reports::set_my_dir(d.join(jaenan_reports::MY_TPL_DIR));
         let rel = template_of("weather").unwrap();
         let src = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
