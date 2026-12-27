@@ -2149,7 +2149,7 @@ impl SigunRain {
             .map(|(s, _)| *s)
             .collect()
     }
-    /// 도 평균 글 — '28.4㎜ (… 기준)', 일부만 받았으면 뒤에 '(18곳 중 16곳 기준)', 하나도 없으면 None(부르는 쪽이 받지 못했다고 적는다)
+    /// 도 평균 글 — '28.4㎜ (… 기준)', 일부만 받았으면 괄호 안에 '(…, 16곳 기준)'(괄호가 둘이면 두 줄로 꺾인다), 하나도 없으면 None(부르는 쪽이 받지 못했다고 적는다)
     pub fn avg_text(&self, start: NaiveDateTime) -> Option<String> {
         let v: Vec<f64> = self.nums().into_iter().flatten().collect();
         if v.is_empty() {
@@ -2159,11 +2159,10 @@ impl SigunRain {
         Some(if v.len() == SIGUN.len() {
             avg_text(Some(jaenan_core::rtable::round1(avg)), start, self.end)
         } else {
-            format!(
-                "{} ({}곳 중 {}곳 기준)",
-                avg_text(Some(avg), start, self.end),
-                SIGUN.len(),
-                v.len()
+            avg_text(Some(avg), start, self.end).replacen(
+                " 기준)",
+                &format!(", {}곳 기준)", v.len()),
+                1,
             )
         })
     }
@@ -2224,7 +2223,7 @@ pub fn sigun_rain(
         end.format("%Y%m%d%H00").to_string(),
         start.format("%Y%m%d%H00").to_string(),
     );
-    let Some((st, en)) = rain::period(&tm, Some(&st)).map(|p| rain::clamp_now(p, ctx.now)) else {
+    let Some((st, en)) = rain::period(&tm, Some(&st)).map(|p| rain::clamp_hour(p, ctx.now)) else {
         return SigunRain { vals: none(), end };
     };
     let (got, used) = rain::sums_upto(ctx, st, en, &jaenan_core::REP_STN);

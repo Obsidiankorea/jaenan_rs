@@ -5,7 +5,7 @@
 
 use base64::Engine;
 use jaenan_core::{Ctx, Fetch, Kind};
-use jaenan_reports::{kakao, temp_table};
+use jaenan_reports::{climate, kakao, temp_table};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::io::Read;
@@ -196,6 +196,95 @@ fn 카톡_강수_스방_평균() {
         c.contains("기상청 AWS 대표지점") && c.contains("창원 -"),
         "{c}"
     );
+}
+
+/// 정시 뒤 10분 안(17:07 · [05시 대기]의 05시 몇 분) — 그 정시 자료가 벌써 와 있으면 그것까지, 아직이면 한 시간 앞까지.
+/// 카톡 누적강수와 시군 강우(호우 대처 · 강우예상 · 대처상황)가 같은 셈이다
+#[test]
+fn 정시_뒤_10분_안에도_온_자료까지_센다() {
+    /// 18개 대표지점 모두 — 전날 총량 2.0, 16시까지 1.0, (왔으면) 17시까지 1.5
+    struct Awsh(bool);
+    impl Fetch for Awsh {
+        fn get(&mut self, url: &str) -> Result<Vec<u8>, String> {
+            let (t, v) = [
+                ("202612270000", 2.0),
+                ("202612271600", 1.0),
+                ("202612271700", 1.5),
+            ]
+            .into_iter()
+            .find(|(t, _)| url.contains(&format!("tm={t}&")))
+            .ok_or("HTTP 504")?;
+            let head = "#START7777\n".to_string();
+            if t == "202612271700" && !self.0 {
+                return Ok(head.into_bytes());
+            }
+            Ok(jaenan_core::REP_STN
+                .iter()
+                .fold(head, |s, n| s + &format!("{t} {n} 5.0 0 0 {v} 0\n"))
+                .into_bytes())
+        }
+    }
+    let at = |h: u32, m: u32| {
+        chrono::NaiveDate::from_ymd_opt(2026, 12, 27)
+            .unwrap()
+            .and_hms_opt(h, m, 0)
+            .unwrap()
+    };
+    let start = at(0, 0) - chrono::Duration::days(1);
+    for (now, came, hour, mm) in [
+        (at(17, 7), true, 17, "3.5"),
+        (at(17, 7), false, 16, "3.0"),
+        (at(17, 0), true, 17, "3.5"),
+        (at(16, 55), false, 16, "3.0"), // 아직 안 온 시각
+    ] {
+        let mut f = Awsh(came);
+        let mut ctx = Ctx {
+            tm: "202612271700".into(),
+            now,
+            kind: Kind::Weather,
+            fetch: &mut f,
+        };
+        let line = kakao::precip_line(&mut ctx, "202612271700", None);
+        assert!(
+            line.contains(&format!("~ 27. {hour}시 : 창원 {mm}, 진주 {mm}")),
+            "{now} {came}: {line}"
+        );
+        let r = climate::sigun_rain(&mut ctx, start, at(17, 0), None);
+        assert_eq!(
+            (r.end, r.vals[0].as_str()),
+            (at(hour, 0), mm),
+            "{now} {came}"
+        );
+    }
+}
+
+/// 도 평균 글 — 몇 곳 빠져도 괄호는 하나(둘이면 좁은 칸에서 두 줄로 꺾인다). 다 받은 날은 예전 글 그대로
+#[test]
+fn 평균강우량_괄호는_하나() {
+    let at = |d: u32, h: u32| {
+        chrono::NaiveDate::from_ymd_opt(2026, 11, d)
+            .unwrap()
+            .and_hms_opt(h, 0, 0)
+            .unwrap()
+    };
+    let text = |vals: Vec<&str>| {
+        climate::SigunRain {
+            vals: vals.into_iter().map(String::from).collect(),
+            end: at(26, 17),
+        }
+        .avg_text(at(25, 0))
+    };
+    let mut v = vec!["2.0"; 18];
+    assert_eq!(
+        text(v.clone()).unwrap(),
+        "2.0㎜ (11.25. 00:00 ~ 11.26. 17:00 기준)"
+    );
+    v[1] = "none";
+    assert_eq!(
+        text(v).unwrap(),
+        "2.0㎜ (11.25. 00:00 ~ 11.26. 17:00, 17곳 기준)"
+    );
+    assert_eq!(text(vec!["none"; 18]), None);
 }
 
 /// 카톡보고 글 — 녹화에서 자료를 빼거나 바꿔 만든다 → (글, 알림)

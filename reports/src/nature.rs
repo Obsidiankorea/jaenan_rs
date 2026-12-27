@@ -1572,7 +1572,7 @@ pub fn sigun_grid(vals: &[String], head: &str, last: &str) -> Grid {
             std::iter::once(head.to_string())
                 .chain(vals[i..i + 9].iter().map(|v| {
                     if ["", "none", "None"].contains(&v.as_str()) {
-                        "-".to_string()
+                        crate::UNKNOWN.to_string() // 못 받은 칸 — '-' 면 비가 없던 것으로 읽힌다
                     } else {
                         v.clone()
                     }

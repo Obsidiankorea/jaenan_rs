@@ -11,7 +11,9 @@
 //!   - **당분간 서버 경유**(`source::VIA_SERVER`, 2026-12-26 기상청 API 호출 한도 초과) 동안은 무엇을 골랐든 `server` 로만 띄운다([`open`]).
 //!     하나만 다르다 — 나스가 정말 멈춘 것을 지킴이(panels2.rs `watch`)가 확인하면 `kma` 로 띄우며 `GN_SELF_OK=1` 을 준다
 //!     (대시보드 프로그램의 같은 막기 gngsmap_rs `server/src/via.rs` 가 이것을 보고 비켜 준다).
-//! - 늘 127.0.0.1 에만 연다(이 PC 에서만). 앱을 닫으면 이 앱이 띄운 대시보드도 내린다(`stop`).
+//! - 늘 127.0.0.1 에만 연다(이 PC 에서만). 앱을 닫으면 이 앱이 띄운 대시보드도 내린다(`stop`). 앱이 죽거나 강제로 꺼져 남은 것은
+//!   다음에 앱을 켤 때(panels2.rs `sweep_left`) · 다시 띄울 때 내린다([`clear_port`] — 이 앱 자리의 프로그램만).
+//! - 자체 API 로 못 띄우면 서버에서 받는 것으로 되돌려 띄우고, 서버로 되돌리지 못하면 자체 API 는 남기지 않고 내린다([`after_fail`]).
 //! - 기록: `dashboard/dashboard.log`(대시보드가 낸 글 — 키 값은 대시보드가 찍지 않는다).
 
 use std::{
@@ -37,6 +39,8 @@ struct Run {
 }
 static RUN: Mutex<Option<Run>> = Mutex::new(None);
 static BUSY: Mutex<String> = Mutex::new(String::new());
+/// 마지막으로 띄우지 못한 까닭 — 제대로 뜨면 지운다(대시보드 판이 한 줄로 보인다)
+static WHY: Mutex<String> = Mutex::new(String::new());
 
 /// 이 PC 묶음 이름 — 없으면 아직 안 되는 운영체제
 fn asset() -> Option<&'static str> {
@@ -72,6 +76,10 @@ pub fn url(path: &str) -> String {
 }
 pub fn busy(s: &str) {
     *BUSY.lock().unwrap() = s.into();
+}
+
+pub fn why(s: &str) {
+    *WHY.lock().unwrap() = s.into();
 }
 
 /// 묶음 받기 · 풀기 — 새 판이 없으면 그대로. 못 물어봐도 있는 것이 있으면 그것으로
@@ -137,7 +145,12 @@ async fn ensure() -> Result<(), String> {
             Err(e) => errs.push(format!("{} 받다 끊김 {e}", src.label())),
         }
     }
-    let b = got.ok_or_else(|| format!("내려받지 못했습니다 — {}", errs.join(" · ")))?;
+    let b = match got {
+        Some(b) => b,
+        // 새 판이 있는 줄은 알지만 못 받았다 — 있는 것으로(받는 곳을 바꾸는 일이 이것 때문에 막히지 않게)
+        None if have.is_some() => return Ok(()),
+        None => return Err(format!("내려받지 못했습니다 — {}", errs.join(" · "))),
+    };
     busy("푸는 중…");
     stop(); // 돌던 옛 판을 내리고 바꿔 끼운다
     let d = dir();
@@ -216,19 +229,97 @@ pub fn stop() {
 }
 
 /// 띄우기 — mode "kma"(자체 API) · "server"(gisang.day). 떠서 답하면 브라우저로 지도를 연다.
-/// `nas_dead` = 나스가 멈춘 것을 확인했다 — 당분간 서버 경유 동안에도 자체 API 로 띄울 수 있다
+/// `nas_dead` = 나스가 멈춘 것을 확인했다 — 당분간 서버 경유 동안에도 자체 API 로 띄울 수 있다.
+/// Err 여도 지도는 떠 있을 수 있다 — 자체 API 로 못 띄워 서버에서 받는 것으로 되돌린 때(글 끝에 그렇게 적는다)
 pub async fn open(mode: &str, server: &str, nas_dead: bool) -> Result<(), String> {
-    let mode = mode_for(mode, VIA_SERVER, nas_dead);
+    let r = open_or_back(mode_for(mode, VIA_SERVER, nas_dead), server, nas_dead).await;
+    why(r.as_ref().err().map_or("", |e| e));
+    r
+}
+async fn open_or_back(mode: &str, server: &str, nas_dead: bool) -> Result<(), String> {
+    let Err(e) = start(mode, server, nas_dead).await else {
+        return Ok(());
+    };
+    match after_fail(mode, alive().as_deref()) {
+        Next::Leave => Err(e),
+        Next::Stop => {
+            stop();
+            Err(e)
+        }
+        Next::Server => match start("server", server, false).await {
+            Ok(()) => Err(format!(
+                "{e} — 지도는 서버에서 받는 것으로 되돌려 띄웠습니다"
+            )),
+            Err(_) => Err(e),
+        },
+    }
+}
+
+/// 띄우지 못한 뒤에 할 일
+#[derive(Debug, PartialEq)]
+enum Next {
+    Leave,
+    Stop,
+    Server,
+}
+
+/// `want` 로 띄우다 실패했고 지금 `now` 가 떠 있다. 자체 API 로 못 띄워 지도가 꺼졌으면 서버에서 받는 것으로,
+/// 서버로 되돌리다 실패했는데 자체 API 가 그대로면 내린다 — 나스가 살아 있는 동안 이 PC 가 기상청을 부르지 않게
+fn after_fail(want: &str, now: Option<&str>) -> Next {
+    match (want, now) {
+        ("kma", None) => Next::Server,
+        ("server", Some("kma")) => Next::Stop,
+        _ => Next::Leave,
+    }
+}
+
+async fn start(mode: &str, server: &str, nas_dead: bool) -> Result<(), String> {
     if alive().as_deref() == Some(mode) && answers().await {
         return Ok(());
     }
     if alive().is_none() {
-        leftover(PORT)?;
+        clear_left().await?;
     }
+    // 떠 있는 지도를 내리기 전에 — 열쇠 · 자료 폴더 · 묶음부터 본다. 여기서 안 되면 떠 있던 것은 그대로다
+    let (mut c, bj_on) = command(mode, server, nas_dead).await?;
     ensure().await?;
     stop();
-    let mut c = Command::new(exe());
     let d = dir();
+    let log = std::fs::File::create(d.join("dashboard.log")).map_err(|e| e.to_string())?;
+    let log2 = log.try_clone().map_err(|e| e.to_string())?;
+    c.stdin(Stdio::null()).stdout(log).stderr(log2);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000); // 검은 창 없이
+    }
+    busy("띄우는 중…");
+    let child = c
+        .spawn()
+        .map_err(|e| format!("대시보드를 띄우지 못했습니다 — {e}"))?;
+    *RUN.lock().unwrap() = Some(Run {
+        child,
+        mode: mode.into(),
+        bj: bj_on,
+    });
+    for _ in 0..60 {
+        if answers().await {
+            return Ok(());
+        }
+        if alive().is_none() {
+            return Err(format!(
+                "대시보드가 바로 꺼졌습니다 — 기록: {}",
+                d.join("dashboard.log").display()
+            ));
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    Err("대시보드가 30초 안에 답하지 않습니다 — 잠시 뒤 다시 누르세요".into())
+}
+
+/// 띄울 명령(환경변수까지) · 스방도 모으나 — 열쇠가 없거나 자료 폴더를 못 만들면 까닭. 아직 아무것도 띄우거나 내리지 않는다
+async fn command(mode: &str, server: &str, nas_dead: bool) -> Result<(Command, bool), String> {
+    let mut c = Command::new(exe());
     let state = state_dir();
     std::fs::create_dir_all(&state).map_err(|e| e.to_string())?;
     c.current_dir(prog_dir())
@@ -275,12 +366,16 @@ pub async fn open(mode: &str, server: &str, nas_dead: bool) -> Result<(), String
                     "기상청 API허브 키(ORG_API_KEY)가 없습니다 — 설정 › API 키에 넣으세요".into(),
                 );
             }
+            // 대시보드 프로그램은 이 파일에서만 키를 읽는다 — 못 열면 떠도 아무것도 모으지 못한다
+            let kf = home::key_file_now();
+            std::fs::File::open(&kf)
+                .map_err(|e| format!("키 파일을 열지 못했습니다({}) — {e}", kf.display()))?;
             let kma = "https://apihub-pub.kma.go.kr";
             if nas_dead {
                 c.env("GN_SELF_OK", "1"); // 나스가 멈춘 것을 확인했다 — 대시보드(via.rs)가 막지 않는다
             }
             c.env("GN_STATE", &state)
-                .env("GN_KEYS_FILE", home::key_file_now())
+                .env("GN_KEYS_FILE", kf)
                 .env("GN_UPSTREAM", "http://127.0.0.1:9")
                 .env("GN_NO_PYTHON", "1")
                 .env("GN_WRITE", "1")
@@ -310,36 +405,7 @@ pub async fn open(mode: &str, server: &str, nas_dead: bool) -> Result<(), String
             }
         }
     }
-    let log = std::fs::File::create(d.join("dashboard.log")).map_err(|e| e.to_string())?;
-    let log2 = log.try_clone().map_err(|e| e.to_string())?;
-    c.stdin(Stdio::null()).stdout(log).stderr(log2);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        c.creation_flags(0x0800_0000); // 검은 창 없이
-    }
-    busy("띄우는 중…");
-    let child = c
-        .spawn()
-        .map_err(|e| format!("대시보드를 띄우지 못했습니다 — {e}"))?;
-    *RUN.lock().unwrap() = Some(Run {
-        child,
-        mode: mode.into(),
-        bj: bj_on,
-    });
-    for _ in 0..60 {
-        if answers().await {
-            return Ok(());
-        }
-        if alive().is_none() {
-            return Err(format!(
-                "대시보드가 바로 꺼졌습니다 — 기록: {}",
-                d.join("dashboard.log").display()
-            ));
-        }
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    }
-    Err("대시보드가 30초 안에 답하지 않습니다 — 잠시 뒤 다시 누르세요".into())
+    Ok((c, bj_on))
 }
 
 /// 실제로 띄울 받는 곳 — 당분간 서버 경유 동안 자체 API 는 PC 마다 하루 만 번 넘게 부른다. 나스가 멈췄을 때만
@@ -438,26 +504,134 @@ async fn clear_inner() -> Result<(), String> {
     Err("10분 안에 끝나지 않아 멈췄습니다".into())
 }
 
+/// 이 PC 안(127.0.0.1)만 묻는다 — 시스템 프록시(행망)를 거치면 프록시의 오류 답을 지도의 답으로 읽는다
+async fn ask(u: &str, timeout_s: u64) -> Option<reqwest::Response> {
+    let c = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(timeout_s))
+        .build();
+    c.ok()?.get(u).send().await.ok()
+}
+
 /// 그 포트에서 HTTP 가 답하나(어떤 답이든)
 async fn answers() -> bool {
-    crate::server::client(3)
-        .get(url("/healthz"))
-        .send()
-        .await
-        .is_ok()
+    ask(&url("/healthz"), 3).await.is_some()
+}
+
+/// 그 자리(포트)를 누가 쓰고 있나
+fn taken(port: u16) -> bool {
+    let at = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    std::net::TcpStream::connect_timeout(&at, Duration::from_secs(1)).is_ok()
+}
+
+/// 이 앱 자리의 지도 프로그램(경로가 `exe` 와 똑같은 것) 가운데 지금 이 앱이 쥐지 않은 것 — 앱이 갑자기 꺼지며 남은 것이다.
+/// 다른 자리에 깐 앱 · 이름만 같은 프로그램은 세지 않는다
+fn orphans(exe: &Path) -> Vec<u32> {
+    #[cfg(windows)]
+    let out = {
+        use std::os::windows::process::CommandExt;
+        // 경로 견주기까지 저쪽에서 하고 번호만 받는다(한글 경로가 글자 바꾸기에 깨지지 않게)
+        Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command"])
+            .arg("Get-Process -Name gn-server -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $env:GN_DASH_EXE } | ForEach-Object { $_.Id }")
+            .env("GN_DASH_EXE", exe)
+            .creation_flags(0x0800_0000)
+            .output()
+    };
+    #[cfg(not(windows))]
+    let out = Command::new("ps")
+        .args(["-axww", "-o", "pid=,args="])
+        // 한글이 든 경로가 '?' 로 나오지 않게
+        .env(
+            "LC_ALL",
+            if cfg!(target_os = "macos") {
+                "en_US.UTF-8"
+            } else {
+                "C.UTF-8"
+            },
+        )
+        .output();
+    let text = out
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    // 목록을 받은 **뒤에** 본다 — 그 사이 이 앱이 새로 띄운 것을 남은 것으로 잡지 않게
+    let mine = RUN.lock().unwrap().as_ref().map(|r| r.child.id());
+    text.lines()
+        .filter_map(|l| pid_of(l, exe))
+        .filter(|p| Some(*p) != mine)
+        .collect()
+}
+
+/// 윈도 — 번호만 온다. 맥 — '번호 명령줄': 인자 없이 뜬 것만(자료 비우기 `clear-collected` 는 하던 일을 마치게 둔다)
+fn pid_of(line: &str, exe: &Path) -> Option<u32> {
+    let l = line.trim();
+    if cfg!(windows) {
+        return l.parse().ok();
+    }
+    let (pid, cmd) = l.split_once(' ')?;
+    (cmd.trim() == exe.to_string_lossy())
+        .then(|| pid.parse().ok())
+        .flatten()
+}
+
+fn kill(pid: u32) {
+    let p = pid.to_string();
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = Command::new("taskkill")
+            .args(["/F", "/PID", &p])
+            .creation_flags(0x0800_0000)
+            .output();
+    }
+    #[cfg(not(windows))]
+    let _ = Command::new("kill").args(["-9", &p]).output();
 }
 
 /// 우리가 띄운 것이 없는데 그 자리가 차 있으면 — 앱이 갑자기 꺼질 때 남은 지도 프로그램이다. 그 위에 띄우면 새것은 자리가 없어
-/// 죽고, 남은 것의 답을 '됐다'로 보게 된다(자체 수집으로 남았으면 나스가 돌아와도 계속 기상청을 부른다)
-fn leftover(port: u16) -> Result<(), String> {
-    let at = std::net::SocketAddr::from(([127, 0, 0, 1], port));
-    if std::net::TcpStream::connect_timeout(&at, Duration::from_secs(1)).is_err() {
-        return Ok(());
+/// 죽고, 남은 것의 답을 '됐다'로 보게 된다(자체 수집으로 남았으면 나스가 돌아와도 계속 기상청을 부른다). 이 앱 자리의 것이면
+/// 내리고 true, 자리가 비어 있으면 false, 다른 프로그램이거나 안 내려지면 까닭
+fn clear_port(port: u16, exe: &Path) -> Result<bool, String> {
+    if !taken(port) {
+        return Ok(false);
+    }
+    let ids = orphans(exe);
+    ids.iter().for_each(|p| kill(*p));
+    if !ids.is_empty() {
+        // 내린 뒤 자리가 비기까지 잠깐
+        for _ in 0..20 {
+            if !taken(port) {
+                return Ok(true);
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
     }
     Err(format!(
         "이 PC 의 {port} 자리를 다른 프로그램이 쓰고 있습니다 — 앱이 갑자기 꺼지며 남은 지도 프로그램({})이면 작업 관리자(맥은 활성 상태 보기)에서 끝낸 뒤 다시 누르세요",
-        exe().file_name().unwrap_or_default().to_string_lossy()
+        exe.file_name().unwrap_or_default().to_string_lossy()
     ))
+}
+/// [`clear_port`] — 지도 자리(8012)
+pub async fn clear_left() -> Result<bool, String> {
+    if alive().is_some() {
+        return Ok(false); // 그 사이 이 앱이 새로 띄웠다 — 남은 것이 아니다
+    }
+    let exe = exe();
+    tauri::async_runtime::spawn_blocking(move || clear_port(PORT, &exe))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// 앱이 갑자기 꺼지며 남은 **자체 수집** 지도 프로그램이 있나. '서버에서 받기'로 남은 것은 기상청을 부르지 않으니 아니다
+pub async fn left_self() -> bool {
+    alive().is_none() && taken(PORT) && !relays(&url("/api/pc/selfcheck")).await
+}
+
+/// '서버에서 받기'로 떠 있나 — 자가 점검 경로는 그 모드에만 있다(대시보드 origin.rs). 확실하지 않으면 아니라고 본다
+async fn relays(selfcheck: &str) -> bool {
+    ask(selfcheck, 30)
+        .await
+        .is_some_and(|r| r.status().is_success())
 }
 
 /// 판에 보일 상태
@@ -468,6 +642,7 @@ pub fn state() -> Value {
         "on": mode.is_some(),
         "mode": mode,
         "busy": b,
+        "why": WHY.lock().unwrap().clone(),
         "url": url("/map.html"),
         "version": local_version(),
         "os": asset(),
@@ -492,15 +667,145 @@ mod tests {
         assert_eq!(mode_for("kma", false, false), "kma");
     }
 
-    /// 남은 지도 프로그램이 자리를 쥐고 있으면 띄우지 않고 까닭을 — 비어 있으면 그냥 띄운다
+    /// 자리를 다른 프로그램이 쥐고 있으면 건드리지 않고 까닭을 — 비어 있으면 그냥 띄운다
     #[test]
-    fn 남은_프로그램이_있으면_알린다() {
+    fn 남의_프로그램이_있으면_알린다() {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
-        let e = leftover(port).unwrap_err();
+        let e = clear_port(port, Path::new("/없는/자리/gn-server")).unwrap_err();
         assert!(e.contains("남은") && e.contains("gn-server"), "{e}");
         drop(l);
-        assert!(leftover(port).is_ok());
+        // 같이 도는 시험이 막 띄우는 프로그램이 닫은 자리를 잠깐 물고 있을 수 있다
+        let free = (0..20).any(|_| {
+            std::thread::sleep(Duration::from_millis(50));
+            clear_port(port, Path::new("/없는/자리/gn-server")) == Ok(false)
+        });
+        assert!(free);
+    }
+
+    /// 남은 지도 프로그램은 자리(경로)가 똑같은 것만 찾아 내린다 — 이름만 같은 것 · 자료 비우기는 그대로
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn 남은_것은_이_앱_자리의_것만_내린다() {
+        let d = std::env::temp_dir().join(format!("dash-left-{}", std::process::id()));
+        let run = |dir: &str, args: &[&str]| {
+            let p = d.join(dir).join("gn-server");
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            if !p.exists() {
+                std::os::unix::fs::symlink("/bin/cat", &p).unwrap(); // 들어올 글을 기다리며 떠 있는다
+            }
+            let c = Command::new(&p)
+                .args(args)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap();
+            (p, c)
+        };
+        let (ours, mut a) = run("이 앱", &[]);
+        let (_, mut b) = run("다른 앱", &[]);
+        let (_, mut c) = run("이 앱", &["-"]); // 인자가 있는 것
+        assert_eq!(orphans(&ours), vec![a.id()]);
+        orphans(&ours).into_iter().for_each(kill);
+        assert!(!a.wait().unwrap().success());
+        assert!(orphans(&ours).is_empty());
+        for x in [&mut b, &mut c] {
+            assert!(x.try_wait().unwrap().is_none(), "남의 것은 그대로");
+            x.kill().unwrap();
+            x.wait().unwrap();
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// 위와 같은 것을 윈도에서 — 이 시험 프로그램을 gn-server.exe 로 베껴 [`남은_프로그램_흉내`] 를 돌린다
+    #[test]
+    #[cfg(windows)]
+    fn 남은_것은_이_앱_자리의_것만_내린다_윈도() {
+        // 임시 폴더는 짧은 이름(RUNNER~1)일 수 있어 저장소 target 아래에
+        let d = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .join("target")
+            .join(format!("dash-left-{}", std::process::id()));
+        let run = |dir: &str| {
+            let p = d.join(dir).join("gn-server.exe");
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::copy(std::env::current_exe().unwrap(), &p).unwrap();
+            let c = Command::new(&p)
+                .args([
+                    "--exact",
+                    "dashlocal::tests::남은_프로그램_흉내",
+                    "--ignored",
+                ])
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap();
+            (p, c)
+        };
+        let (ours, mut a) = run("이 앱");
+        let (_, mut b) = run("다른 앱");
+        // 막 뜬 프로그램은 경로가 잠깐 비어 있다
+        let mut got = vec![];
+        for _ in 0..20 {
+            got = orphans(&ours);
+            if !got.is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        assert_eq!(got, vec![a.id()]);
+        got.into_iter().for_each(kill);
+        assert!(!a.wait().unwrap().success());
+        assert!(orphans(&ours).is_empty());
+        assert!(b.try_wait().unwrap().is_none(), "남의 것은 그대로");
+        b.kill().unwrap();
+        b.wait().unwrap();
+        let _ = std::fs::remove_dir_all(&d);
+    }
+    #[test]
+    #[ignore = "남은 지도 프로그램 흉내 — 위 시험이 따로 띄운다"]
+    fn 남은_프로그램_흉내() {
+        std::thread::sleep(Duration::from_secs(120));
+    }
+
+    /// 자체 수집으로 남은 것만 가린다 — '서버에서 받기'는 자가 점검에 답하고, 자체 수집은 그 경로를 모른다(404)
+    #[test]
+    fn 자체_수집으로_남은_것인지_가린다() {
+        let ask = |status: &'static str| {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let u = format!("http://{}/api/pc/selfcheck", l.local_addr().unwrap());
+            let t = std::thread::spawn(move || {
+                use std::io::{Read, Write};
+                let (mut s, _) = l.accept().unwrap();
+                let _ = s.read(&mut [0u8; 2048]);
+                let _ = write!(
+                    s,
+                    "HTTP/1.1 {status}\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{{}}"
+                );
+            });
+            let r = tauri::async_runtime::block_on(relays(&u));
+            t.join().unwrap();
+            r
+        };
+        assert!(ask("200 OK"));
+        assert!(!ask("404 Not Found"));
+        assert!(!ask("503 Service Unavailable"));
+    }
+
+    /// 자체 API 로 못 띄워 꺼졌으면 서버에서 받는 것으로. 서버로 되돌리지 못하면 자체 API 를 남기지 않는다
+    #[test]
+    fn 못_띄웠을_때_할_일() {
+        assert_eq!(after_fail("kma", None), Next::Server);
+        assert_eq!(after_fail("server", Some("kma")), Next::Stop);
+        // 내리기 전에 실패해 서버 지도가 그대로 떠 있다 · 늦게 뜨는 중이다 · 서버도 못 띄웠다
+        for (want, now) in [
+            ("kma", Some("server")),
+            ("kma", Some("kma")),
+            ("server", Some("server")),
+            ("server", None),
+        ] {
+            assert_eq!(after_fail(want, now), Next::Leave, "{want} {now:?}");
+        }
     }
 
     #[test]

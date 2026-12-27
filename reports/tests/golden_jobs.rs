@@ -169,7 +169,12 @@ fn run(
     let made = Doc::open_path(&out).unwrap().snapshot();
     let got: Value = if late_rain {
         let t = made.to_string();
-        let t = t.replace(climate::LOST_RAIN, "-").replace("미확인", " ");
+        let blank = if name.starts_with("meeting") {
+            "-"
+        } else {
+            " "
+        }; // 회의 표는 빈칸이 아니라 '-' 였다
+        let t = t.replace(climate::LOST_RAIN, "-").replace("미확인", blank);
         serde_json::from_str(&t).unwrap()
     } else {
         made.clone()
@@ -633,7 +638,10 @@ fn meeting() {
         |ctx, env, out| jaenan_reports::nature::meeting(ctx, env, &a, out).map(|_| ()),
     );
     let line = format!("※ 누적 평균강우량 : {}", climate::LOST_RAIN);
-    assert!(got["tables"].to_string().contains(&line), "{line}");
+    let tables = got["tables"].to_string();
+    assert!(tables.contains(&line), "{line}");
+    // 강우 표 18칸 — 못 받은 칸이 '-'(비 없음)로 남지 않는다
+    assert_eq!(tables.matches("미확인").count(), 18, "{tables}");
 }
 
 /// 그림 칸 — 못 받은 칸에 이름을 적고 알림은 한 줄. '넣지 않음'으로 고른 칸은 그대로 빈다

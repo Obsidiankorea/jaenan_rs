@@ -103,6 +103,7 @@ pub async fn call(
                 let _ = w.close();
             }
             crate::dashlocal::stop();
+            crate::dashlocal::why("");
             Ok(dash_state())
         }
         ("opt_dashboard", "상태") => Ok(dash_state()),
@@ -1638,7 +1639,11 @@ async fn dash_clear(app: &AppHandle) -> Result<Value, String> {
     let mode = crate::dashlocal::running_mode();
     let r = crate::dashlocal::clear().await;
     if let Some(m) = mode {
-        let up = relaunch(app, &m, FALLBACK.load(Ordering::Relaxed)).await;
+        let fell = FALLBACK.load(Ordering::Relaxed);
+        let up = relaunch(app, &m, fell).await;
+        if fell {
+            mark_fallback(); // 자체 API 로 못 띄워 서버로 되돌렸을 수 있다
+        }
         r?; // 비우기가 안 된 까닭이 먼저
         up.map_err(|e| format!("비웠지만 대시보드를 다시 띄우지 못했습니다 — {e}"))?;
         return Ok(dash_state());
@@ -1714,16 +1719,36 @@ async fn relaunch(app: &AppHandle, mode: &str, nas_dead: bool) -> Result<Value, 
     Ok(dash_state())
 }
 
-/// 앱을 켤 때 — 설정(dash_open, 기본 꺼짐)을 켰고 대시보드를 받아 둔 PC 면 저장된 받는 곳으로 띄운다
+/// 앱을 켤 때 — 설정(dash_open, 기본 꺼짐)을 켰고 대시보드를 받아 둔 PC 면 저장된 받는 곳으로 띄운다.
+/// 띄우지 않는 PC 도 지난번에 남은 것은 본다([`sweep_left`])
 pub fn autostart(app: AppHandle) {
-    if !dash_flag_or("dash_open", false) || !crate::dashlocal::has_bundle() {
-        return;
-    }
+    let up = dash_flag_or("dash_open", false) && crate::dashlocal::has_bundle();
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = launch(&app, &dash_kma(), false).await {
+        if up && let Err(e) = launch(&app, &dash_kma(), false).await {
             DASH.lock().unwrap().msg = format!("[대시보드] 켤 때 자동으로 띄우지 못했습니다 — {e}");
         }
+        sweep_left().await;
     });
+}
+
+/// 앱이 죽거나 강제로 꺼지며 남은 **자체 수집** 지도 프로그램 — 지킴이가 없어 나스가 돌아와도 계속 기상청을 부른다.
+/// 나스가 살아 있으면 내리고, 멈춰 있으면 돌아올 때까지 1분마다 본다. 그 사이 [런처 열기]로 새로 띄웠으면 거기서 치웠다
+async fn sweep_left() {
+    let mut fail = 0;
+    while fail < 5 && crate::dashlocal::left_self().await {
+        if nas_alive().await {
+            let msg = match crate::dashlocal::clear_left().await {
+                Ok(true) => "[대시보드] 지난번에 앱이 갑자기 꺼지며 남아 기상청에서 직접 모으던 지도 프로그램을 내렸습니다".into(),
+                Ok(false) => return,
+                Err(e) => {
+                    fail += 1; // 우리 것이 아니거나 못 내렸다
+                    format!("[대시보드] {e}")
+                }
+            };
+            DASH.lock().unwrap().msg = msg;
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+    }
 }
 
 static WATCHING: AtomicBool = AtomicBool::new(false);
@@ -1919,10 +1944,16 @@ async fn watch(app: AppHandle) {
                 }
             }
             Turn::ToServer => {
-                if relaunch(&app, "server", false).await.is_ok() {
-                    FALLBACK.store(false, Ordering::Relaxed);
-                    DASH.lock().unwrap().msg =
-                        format!("[대시보드] {} 가 돌아와 다시 서버에서 받습니다", dash_url());
+                let r = relaunch(&app, "server", false).await;
+                mark_fallback(); // 못 띄웠어도 자체 수집은 내려져 있다(dashlocal::open)
+                DASH.lock().unwrap().msg = match &r {
+                    Ok(_) => format!("[대시보드] {} 가 돌아와 다시 서버에서 받습니다", dash_url()),
+                    Err(e) => format!(
+                        "[대시보드] {} 가 돌아와 직접 모으기는 멈췄지만 지도를 다시 띄우지 못했습니다 — {e}",
+                        dash_url()
+                    ),
+                };
+                if r.is_ok() {
                     reload_dash(&app);
                 }
             }

@@ -76,7 +76,7 @@ pub fn red(t: impl Into<String>) -> Vec<jaenan_hwp::Run> {
 }
 /// 못 받았다는 칸인가 — 표에서 빨갛게
 fn is_lost(t: &str) -> bool {
-    t == LOST_MM || t.contains("받지 못함")
+    t == LOST_MM || t == crate::UNKNOWN || t.contains("받지 못함")
 }
 
 /// 강수량 글 — 0 은 '-', 못 받은 것은 '결측', 그 밖은 소수 한 자리
@@ -131,6 +131,9 @@ pub fn make(doc: &mut Doc, field: &str, g: &Grid) -> Result<(), String> {
                 let mut p = font.clone();
                 if r < g.header_rows {
                     p["bold"] = json!(true);
+                }
+                if s == crate::UNKNOWN {
+                    p["fontSize"] = json!(800); // 시군 칸이 좁아 표 글씨 크기로는 '미확 / 인' 두 줄로 꺾인다
                 }
                 let _ = doc.cell_char(&t, r as u16, c as u16, p, Some("맑은 고딕"));
             }

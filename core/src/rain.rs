@@ -49,6 +49,15 @@ pub fn clamp_now(
     }
 }
 
+/// 아직 안 온 시각만 방금 지난 정시로 당긴다 — 그 정시 자료가 벌써 왔는지는 [`sums_upto`] 가 물어보고 정한다.
+/// [`clamp_now`] 는 묻지 않고 10분을 기다려, 17:07 에 17시 자료가 와 있어도 16시까지만 셌다
+pub fn clamp_hour(
+    p: (NaiveDateTime, NaiveDateTime),
+    now: NaiveDateTime,
+) -> (NaiveDateTime, NaiveDateTime) {
+    clamp_now(p, now + Duration::minutes(10))
+}
+
 /// 기간 누적을 만들 [(tm, 부호)]
 pub fn pieces(st: NaiveDateTime, en: NaiveDateTime) -> Vec<(String, f64)> {
     let (sd, ed) = (st.date(), en.date());
@@ -562,6 +571,24 @@ mod clamp_tests {
     fn t(s: &str) -> NaiveDateTime {
         NaiveDateTime::parse_from_str(s, "%Y%m%d%H%M").unwrap()
     }
+    /// [`super::sums_upto`] 와 같이 쓰는 것 — 정시가 지났으면 그대로, 아직 안 온 시각만 방금 지난 정시로
+    #[test]
+    fn 안_온_시각만_방금_정시로() {
+        let p = (t("202612140000"), t("202612150500"));
+        assert_eq!(super::clamp_hour(p, t("202612150500")).1, p.1);
+        assert_eq!(super::clamp_hour(p, t("202612150507")).1, p.1);
+        assert_eq!(
+            super::clamp_hour(p, t("202612160900")).1,
+            p.1,
+            "지난 보고서"
+        );
+        assert_eq!(
+            super::clamp_hour(p, t("202612150459")).1,
+            t("202612150400"),
+            "04:59 — 05시는 아직"
+        );
+    }
+
     #[test]
     fn 기준_시각_전이면_마지막_정시까지() {
         let p = (t("202612140000"), t("202612150600"));
