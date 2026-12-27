@@ -512,6 +512,21 @@ async fn wait_issue(
     }
 }
 
+/// 팝업으로 띄울 줄 — 로그의 '📢 ' 줄과 답의 notice(못 받은 자료 알림). 겹치면 하나만
+fn popups(r: &Value) -> Vec<String> {
+    let list = |k: &str| r[k].as_array().into_iter().flatten().map(s);
+    let mut out: Vec<String> = vec![];
+    for t in list("log")
+        .filter_map(|t| t.strip_prefix("📢 ").map(String::from))
+        .chain(list("notice").map(|t| t.trim_start_matches("📢 ").to_string()))
+    {
+        if !out.contains(&t) {
+            out.push(t);
+        }
+    }
+    out
+}
+
 async fn run_job(
     app: Arc<App>,
     jid: u64,
@@ -597,12 +612,11 @@ async fn run_job(
     let took = t0.elapsed().as_secs();
     match r {
         Ok(r) => {
+            for n in popups(&r) {
+                ui.emit(json!({"t": "notice", "id": jid, "kind": "warn", "title": name.clone(), "text": n, "sticky": true}));
+            }
             for l in r["log"].as_array().into_iter().flatten() {
-                let t = s(l);
-                if let Some(n) = t.strip_prefix("📢 ") {
-                    ui.emit(json!({"t": "notice", "id": jid, "kind": "warn", "title": name.clone(), "text": n, "sticky": true}));
-                }
-                ui.emit(json!({"t": "log", "id": jid, "text": format!("[서버] {t}")}));
+                ui.emit(json!({"t": "log", "id": jid, "text": format!("[서버] {}", s(l))}));
             }
             if !r["ok"].as_bool().unwrap_or(false) {
                 return fail(app.mask(&s(&r["error"])));
@@ -637,6 +651,14 @@ async fn run_job(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 못 받은 자료 알림은 웹에서도 팝업 — 📢 줄과 겹치면 한 번만, 정상이면 없다
+    #[test]
+    fn 알림은_웹에서도_팝업() {
+        let r = json!({"log": ["[서버] x", "📢 특보 없음", "움짤 6장 중 1장"], "notice": ["움짤 6장 중 1장", "📢 특보 없음"]});
+        assert_eq!(popups(&r), ["특보 없음", "움짤 6장 중 1장"]);
+        assert!(popups(&json!({"log": ["[서버] x"], "notice": []})).is_empty());
+    }
 
     /// 통째로 못 받은 자료는 이름까지, 일부만 못 받은 것은 수만(빨간 점) — 정상인 날에는 둘 다 빈다
     #[test]
