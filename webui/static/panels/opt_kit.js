@@ -7,8 +7,8 @@ window.OPT = {
   /* 일일상황보고 기준 — 기준 일시 앞의 가장 가까운 06:00(기온 · 강수량 · 다우지점은 06시 자료) */
   base6() { const d = OPT.base(); if (d.getHours() < 6) d.setDate(d.getDate() - 1); d.setHours(6, 0, 0, 0); return d; },
   ymdh(d, mm) { const p = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}${mm ? ":" + p(d.getMinutes()) : ""}`; },
-  /* 끝에서 (days-1)일 앞 00시 — 옛 ⚙ '빠른 설정'(_기간채우기)과 같다 */
-  daysStart(days, mm) { const d = OPT.base(); d.setDate(d.getDate() - Math.max(1, +days) + 1); d.setHours(0, 0, 0, 0); return OPT.ymdh(d, mm); },
+  /* 끝(from — 없으면 기준 일시)에서 (days-1)일 앞 00시 — 옛 ⚙ '빠른 설정'(_기간채우기)과 같다 */
+  daysStart(days, mm, from) { const d = from ? new Date(from) : OPT.base(); d.setDate(d.getDate() - Math.max(1, +days) + 1); d.setHours(0, 0, 0, 0); return OPT.ymdh(d, mm); },
   /* 설명(.hint · 항목 밑 작은 글)은 감추고 제목 줄 ⓘ 로 펼친다 */
   card: (t, sub, body) => `<section class="card2"><h3>${esc(t)}${sub ? ` <small>${esc(sub)}</small>` : ""}${/class="hint"|<small>/.test(body) ? `<button type="button" class="oi" aria-expanded="false" title="설명" aria-label="${esc(t)} 설명">i</button>` : ""}</h3>${body}</section>`,
   /* 접는 묶음 — 접혀도 제목 줄에 지금 고른 것(data-sum)이 보인다. 눌러 펼쳐 고친다(사용자 2026-12-14) */

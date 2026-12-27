@@ -908,6 +908,42 @@ fn 못_받은_칸은_빈칸이_아니라_빨간_글로() {
     );
 }
 
+/// 기상상황보고(17시) — 기상청이 하나도 답하지 않으면 아침 · 낮 기온 칸도 빈칸이 아니라 '미확인'
+#[test]
+fn 기상상황보고의_아침_낮_기온도_미확인() {
+    let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 27).unwrap();
+    let mut f = Down;
+    let mut ctx = Ctx {
+        tm: "202612271700".into(),
+        now: day.and_hms_opt(17, 20, 0).unwrap(),
+        kind: Kind::Weather,
+        fetch: &mut f,
+    };
+    let fl = full(&mut ctx, &Opts::default());
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/weather_down.rs.hwp");
+    let tpl = root().join("template/서버/재난상황과/01_기상상황보고.template");
+    let made = situation(&ctx, &fl, &tpl, &out, &daily_opts()).unwrap();
+    assert!(made.skipped.is_empty(), "{made:?}");
+    let got = Doc::open_path(&out).unwrap().snapshot();
+    let val = |k: &str| -> Vec<String> {
+        got["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|x| x[0] == k)
+            .map(|x| x[1].as_str().unwrap_or("").to_string())
+            .collect()
+    };
+    for k in [
+        "+0오전최저최고",
+        "+0오후최저최고",
+        "+1오전최저최고",
+        "+2오후최저최고",
+    ] {
+        assert_eq!(val(k), ["미확인"], "{k}");
+    }
+}
+
 /// 여름 보고인데 훈련 종류가 '한파' 로 남아 있으면 그 칸만 빨갛게 — 겨울은 그대로 검게. 문서 글은 같다
 #[test]
 fn 여름_한파_훈련은_빨갛게() {

@@ -843,7 +843,7 @@ fn missing_cells(
         group("오늘 파고", vec!["+0파고".into()], UNKNOWN);
         group("내일 파고", vec!["+1파고".into()], UNKNOWN);
     }
-    // 날마다 날씨 표 — 단기예보(+1~+3일) · 중기예보(+5일부터). 사이의 4일째는 어느 쪽에도 없을 때가 있어 둘 다 없을 때만
+    // 날마다 날씨 표 — 단기예보(+1~+3일) · 중기예보(+5일부터). 사이의 4일째는 둘 다 받은 날에도 비는 때가 있어, 한쪽이라도 못 받은 날에만
     let day = |d: i32| -> Vec<String> {
         ["w1", "w2", "w", "g1", "g2", "g", "c"]
             .iter()
@@ -852,8 +852,20 @@ fn missing_cells(
     };
     let short = group("단기예보 날씨", (1..=3).flat_map(day).collect(), UNKNOWN);
     let mid = group("중기예보 날씨", (5..=10).flat_map(day).collect(), UNKNOWN);
-    if short && mid {
+    if short || mid {
         group("4일째 날씨", day(4), UNKNOWN);
+    }
+    // 기상상황보고의 아침(최저) · 낮(최고) 기온 — 단기예보와 오늘 관측에서. 하루치가 둘 다 없을 때만
+    for (i, name) in [
+        "오늘 아침 · 낮 기온",
+        "내일 아침 · 낮 기온",
+        "모레 아침 · 낮 기온",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let keys = ["오전최저최고", "오후최저최고"].map(|k| format!("+{i}{k}"));
+        group(name, keys.to_vec(), UNKNOWN);
     }
     (cells, what)
 }

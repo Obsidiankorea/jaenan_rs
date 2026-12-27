@@ -21,10 +21,11 @@
         + `</section>`;
       // 날짜가 박힌 칸(기간 시작 · 훈련 시군)은 적은 그날 것만 보인다 — 어제 것이 오늘 보고에 나가지 않게(숨은 칸에 보고일을 함께 저장)
       const 보고일 = (typeof dailyT === "function" ? dailyT() : OPT.ymdh(OPT.base6()).replace(/\D/g, "")).slice(0, 8);
+      const 시작 = n => OPT.daysStart(n, false, new Date(+보고일.slice(0, 4), +보고일.slice(4, 6) - 1, +보고일.slice(6, 8)));   // 새벽(0~3시)에 열면 보고일은 어제다 — 그날에서 센다
       const 날칸 = k => `<input type="hidden" data-k="${k}" value="${보고일}">`;
       if (강수) {
         if (v.precip_day !== 보고일) { v.precip_start = ""; if (String(v.precip_days) === "0") v.precip_days = 2; }   // 직접 적은 시작은 그날만, 다음 날은 기본(이틀)
-        const 기본시작 = OPT.daysStart(2);
+        const 기본시작 = 시작(2);
         h += OPT.fold("강수량", "rain",
           OPT.sw("do_precip", v.do_precip !== false, "강수량 입력")
           + OPT.line(OPT.txt("자료"), `<div class="rads">${OPT.radio("daily_rain_src", v.daily_rain_src || (v.rain_report_basis === false ? "kma" : "bangjae"), [["bangjae", "스방"], ["kma", "기상청 AWS"]])}</div>`)
@@ -83,11 +84,11 @@
       OPT.wire(el, () => {
         if (강수) {                                       // 빠른 설정을 바꾸면 그 날수로 기간 시작을 채운다
           const dd = OPT.val(el, "precip_days");
-          if (dd !== lastDays) { lastDays = dd; if (dd !== "0") OPT.set(el, "precip_start", OPT.daysStart(dd)); }
+          if (dd !== lastDays) { lastDays = dd; if (dd !== "0") OPT.set(el, "precip_start", 시작(dd)); }
         }
         sync();
       });
-      if (강수 && lastDays !== "0") OPT.set(el, "precip_start", OPT.daysStart(lastDays));   // 열 때 다시 계산(날짜가 굳지 않게)
+      if (강수 && lastDays !== "0") OPT.set(el, "precip_start", 시작(lastDays));   // 열 때 다시 계산(날짜가 굳지 않게)
       sync();
       return { save: () => call("저장", OPT.read(el)) };
     };
