@@ -109,7 +109,9 @@ pub fn push_note(s: String) {
     });
 }
 pub fn take_notes() -> Vec<String> {
-    merge_notes(NOTES.with(|n| std::mem::take(&mut *n.borrow_mut())))
+    let mut v = merge_notes(NOTES.with(|n| std::mem::take(&mut *n.borrow_mut())));
+    v.extend(crate::source::take_old()); // 기한 지난 자료로 만든 것 — 보고서 하나에 한 줄
+    v
 }
 
 /// 같은 까닭의 현재기온 줄을 한 줄로 — 「창원 현재기온: 대표지점(155) 자료 없음 — 21시 정시 값으로 대신함…」 18줄 →

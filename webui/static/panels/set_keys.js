@@ -16,7 +16,7 @@ PANELS.set_keys = {
         ${at.is_fresh && !at.chosen ? "" : `<div class="row2">${at.is_fresh ? "" : `<button class="btn" id="k-fresh" title="${esc(at.fresh)}">기본 위치로 바꾸기</button>`}${at.chosen ? `<button class="btn" id="k-undo">고른 위치 풀기</button>` : ""}</div>`}`)
       + K.card("API 키", "api_keys.txt", `<div class="hint">값은 위 키 파일에만 저장됩니다(코드에 남지 않음). 저장하면 재시작 없이 바로 적용됩니다.
         이 PC 에 띄운 대시보드는 [런처 끄기] → [런처 열기] 뒤에 새 키를 씁니다.</div>`
-      + (sv ? K.via(sv.via, `기상 자료는 '${sv.label}'만 있으면 받습니다. 기상청 · 홍수통제소 키는 그대로 두었다가 풀리면 다시 씁니다.`) : "")
+      + (sv ? K.via(sv.via, `기상 자료는 '${sv.label}'만 있으면 받습니다. 기상청 · 홍수통제소 키는 나스가 멈췄을 때 이 PC 가 직접 받는 데 쓰니 지우지 마세요.`) : "")
       + keys.map(k => `<div class="fld" style="grid-template-columns:170px 1fr auto"><label for="k-${esc(k.name)}">${esc(k.label)}</label>
           <input class="in2" type="password" id="k-${esc(k.name)}" data-n="${esc(k.name)}" value="${esc(k.value)}" autocomplete="off" spellcheck="false">
           <button class="btn" data-show="${esc(k.name)}" aria-label="${esc(k.label)} 보기">보기</button>

@@ -6,7 +6,8 @@
 //! - `kma`(기상청 직접만) — 지도 서버를 부르지 않는다. 옛 설정 `kma_first: "kma"`('API 직접')는 이것으로 읽는다
 //!
 //! **당분간 서버 경유**(`source::VIA_SERVER`, 2026-12-26 기상청 API 호출 한도 초과) — 켜져 있는 동안은 위 고르기와 상관없이
-//! 키로 부르는 것(기상청 API 허브 · 조위 · 브이월드)을 서버로만 받는다. 이 PC 키로는 부르지 않는다.
+//! 키로 부르는 것(기상청 API 허브 · 조위 · 브이월드)을 서버로만 받는다. 이 PC 키로는 부르지 않는다
+//! — 나스가 정말 멈춘 것을 확인했을 때만 2분씩 이 PC 키로 직접(`source::server_dead`).
 //!
 //! 서버 갈래는 지도 서버에 바로 간다. 지도 서버 열쇠가 없고 기상 서버 토큰(`WEATHER_SERVER_TOKEN`)만 있으면 보고서 서버 중계
 //! (`{기상 서버}/api/kma{경로}` — 서버가 지도 서버 · 제 키로 대신)로 간다 — 행망 PC 는 기상청에 직접 못 닿는다.
@@ -137,6 +138,10 @@ impl source::Transport for AppNet {
         self.direct_gn() || !self.relay_token.is_empty()
     }
 
+    fn kma_ready(&self) -> bool {
+        !self.org_key.is_empty()
+    }
+
     async fn server(
         &self,
         path: &str,
@@ -148,6 +153,9 @@ impl source::Transport for AppNet {
                 .get(format!("{}{path}", self.gn_url))
                 .query(query)
                 .header("X-GN-Key", &self.gn_key)
+                .header(source::STRICT.0, source::STRICT.1)
+        } else if path == source::HEALTHZ {
+            client(timeout.as_secs().max(1) + 5).get(format!("{}/health", home::server_url())) // 중계로 쓰는 PC — 살아 있나도 보고서 서버에
         } else if path == "/api/kma/pass" && !self.relay_token.is_empty() {
             // 보고서 서버 중계 — 그 서버가 지도 서버 · 제 키로 대신 받는다
             let p = query
@@ -160,10 +168,11 @@ impl source::Transport for AppNet {
                 .get(format!("{}/api/kma{p}", home::server_url()))
                 .query(&q)
                 .bearer_auth(&self.relay_token)
+                .header(source::STRICT.0, source::STRICT.1)
         } else {
             return Err(NetErr::Other("중계로는 없는 길".into()));
         };
-        let wait = if self.direct_gn() {
+        let wait = if self.direct_gn() || path == source::HEALTHZ {
             timeout
         } else {
             Duration::from_secs(RELAY_S)
@@ -177,10 +186,8 @@ impl source::Transport for AppNet {
             && (h.contains_key("X-GN-Kma-Fail")
                 || h.contains_key("X-GN-Upstream-Fail")
                 || (!self.direct_gn() && status < 500 && status != 401 && status != 403));
-        let anal = h
-            .get("x-anal")
-            .and_then(|v| v.to_str().ok())
-            .map(String::from);
+        let text = |k: &str| h.get(k).and_then(|v| v.to_str().ok()).map(String::from);
+        let (anal, got_at) = (text("x-anal"), text(source::GOT_AT));
         let body = r
             .bytes()
             .await
@@ -189,12 +196,13 @@ impl source::Transport for AppNet {
             status,
             kma_fail,
             anal,
+            got_at,
             body: body.to_vec(),
         })
     }
 
     async fn pause(&self, d: Duration) {
-        tokio::time::sleep(d).await;
+        tokio::time::sleep(if cfg!(test) { d / 100 } else { d }).await;
     }
 
     async fn kma(&self, url: &str, slow: bool) -> Result<Vec<u8>, String> {
@@ -276,7 +284,9 @@ async fn other(u: &reqwest::Url) -> Result<Vec<u8>, String> {
     } else {
         let n = AppNet::load();
         if n.direct_gn() && u.as_str().starts_with(&n.gn_url) {
-            rb = rb.header("X-GN-Key", &n.gn_key);
+            rb = rb
+                .header("X-GN-Key", &n.gn_key)
+                .header(source::STRICT.0, source::STRICT.1);
         }
     }
     let r = rb.send().await.map_err(|e| format!("닿지 않음: {e}"))?;
@@ -421,6 +431,7 @@ impl jaenan_core::Fetch for JobFetch {
         } else {
             SHARED.get_or(url, || fetch_one(&mut self.calls, &mut anal))
         };
+        source::note_used(&HEALTH, url); // 기한 지난 자료 · 나스가 멈춰 직접 받는 중 — 보고서 메모로
         self.anal = if shared { None } else { anal };
         if let Ok(b) = &r {
             self.memo.insert(url.to_string(), b.clone());
@@ -656,6 +667,21 @@ mod tests {
             let v = tauri::async_runtime::block_on(source::check(&net(&gn, "gk")));
             assert_eq!(v["server"]["ok"], true, "{v}");
             assert!(v["kma"]["ok"].is_null(), "{v}");
+            // 나스가 멈춤(닫힌 자리) — 이 PC 키로 직접 가려 한다. 이 시험엔 키가 없어 부르지 않고 그렇다고 알린다
+            let dead = {
+                let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+                format!("http://{}", l.local_addr().unwrap())
+            };
+            let h = Health::default();
+            let e = run(&net(&dead, "gk"), DataSource::Auto, &h).r.unwrap_err();
+            assert!(
+                e.contains("나스가 멈췄고 이 PC 에 기상청 키가 없습니다"),
+                "{e}"
+            );
+            assert_eq!(
+                h.json(DataSource::Auto, "file", true)["server"]["state"],
+                "dead"
+            );
             return;
         }
         // 열쇠가 틀리면(401) 서버 먼저는 기상청 직접으로 — 이 시험엔 기상청 키가 없어 '키 없음'으로 드러난다(바깥에 안 나간다)

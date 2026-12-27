@@ -12,7 +12,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{any, get},
 };
-use jaenan_core::source::{DataSource, Track, VIA_SERVER, VIA_SERVER_NOTE};
+use jaenan_core::source::{self, DataSource, Track, VIA_SERVER, VIA_SERVER_NOTE};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -725,11 +725,15 @@ async fn kma_relay(
             .unwrap_or("application/octet-stream")
             .to_string();
         let anal = r.headers().get("x-anal").cloned();
+        let got_at = r.headers().get(source::GOT_AT).cloned();
         match r.bytes().await {
             Ok(b) => {
                 let mut res = bytes(st, &ct, b.to_vec());
                 if let Some(a) = anal {
                     res.headers_mut().insert("x-anal", a);
+                }
+                if let Some(a) = got_at {
+                    res.headers_mut().insert("x-gn-got-at", a);
                 }
                 if st.as_u16() >= 400 {
                     res.headers_mut()
@@ -744,13 +748,18 @@ async fn kma_relay(
         }
     };
     // 자료 받는 곳 — 보고서와 같은 고르기(`source`): 기상청 직접만이면 지도 서버를 건너뛰고, 서버만이면 기상청에 직접 묻지 않는다.
-    // 당분간 서버 경유 동안은 고르기와 상관없이 늘 지도 서버에만(여기 오는 것은 모두 키로 부르는 기상청 API 다)
+    // 당분간 서버 경유 동안은 고르기와 상관없이 늘 지도 서버에만(여기 오는 것은 모두 키로 부르는 기상청 API 다) — 지도 서버가 정말 멈췄을 때만 이 서버 키로
     let (mode, _) = app.net.mode();
     let it = jaenan_core::source::item(p);
-    if app.net.has_gn() && (VIA_SERVER || (mode != DataSource::KmaOnly && !app.net.health.down())) {
+    let strict = headers.contains_key(source::STRICT.0); // 새 앱 — 기한 지난 특보는 받지 않는다. 옛 앱에는 지금처럼 준다
+    let dead = VIA_SERVER && app.net.health.dead();
+    if app.net.has_gn()
+        && !dead
+        && (VIA_SERVER || (mode != DataSource::KmaOnly && !app.net.health.down()))
+    {
         // 지도 서버가 매분 · 매시 받아 둔 것 먼저(`/api/kma/raw` 원문 · `/api/alerts/raw` 특보 · `/api/report-data/aws-hourly` 정시 AWS) —
         // 있으면 기상청에 묻지 않는다(보고서 서버 제 작업과 같은 차례, `source::routes`). 없거나 5초 넘으면 대신 받기로
-        if let Some(r) = stored(&app, p, &q).await {
+        if let Some(r) = stored(&app, p, &q, strict).await {
             app.net.health.note(Track::Server, &it, true, "");
             return r;
         }
@@ -758,7 +767,7 @@ async fn kma_relay(
         gq.extend(q.iter().cloned());
         if let Ok(r) = app
             .net
-            .gn_get("/api/kma/pass")
+            .gn_get_as("/api/kma/pass", strict)
             .query(&gq)
             .timeout(std::time::Duration::from_secs(95))
             .send()
@@ -774,10 +783,24 @@ async fn kma_relay(
     }
     if VIA_SERVER {
         // '기상청 실패' 머리를 붙인다 — 옛 판 PC 앱이 '서버 안 됨'으로 읽고 제 키로 직접 묻지 않게
-        return kma_fail(send(
-            StatusCode::BAD_GATEWAY,
-            json!({"ok": false, "error": format!("{it} — 지도 서버에서 못 받음 · {VIA_SERVER_NOTE}")}),
-        ));
+        let fail = |e: String| {
+            kma_fail(send(
+                StatusCode::BAD_GATEWAY,
+                json!({"ok": false, "error": format!("{it} — {e}")}),
+            ))
+        };
+        if !source::server_dead(&*app.net, &app.net.health).await {
+            return fail(format!("지도 서버에서 못 받음 · {VIA_SERVER_NOTE}"));
+        }
+        // 지도 서버가 멈췄다 — 이 서버 키로(동시 자리 · 다시 묻기는 보고서와 같은 길)
+        let note = app.net.health.dead_note().unwrap_or_default();
+        let url = format!("{}&authKey=", ask_url(p, &q));
+        let r = source::Transport::kma(&*app.net, &url, false).await;
+        app.net.health.note(Track::Kma, &it, r.is_ok(), "");
+        return match r {
+            Ok(b) => bytes(StatusCode::OK, "application/octet-stream", b),
+            Err(e) => fail(format!("{note}({e})")),
+        };
     }
     if mode == DataSource::ServerOnly {
         return send(
@@ -1002,22 +1025,27 @@ fn kma_fail(mut r: Response) -> Response {
     r
 }
 
-/// 중계 길 `p`(api/typ01/…) · 물음 `q` 를 지도 서버에 받아 둔 것에서 — 200 이고 비지 않은 답만
-async fn stored(app: &App, p: &str, q: &[(String, String)]) -> Option<Response> {
-    let url = format!(
+/// 중계 길 `p`(api/typ01/…) · 물음 `q` → 기상청 주소(인증키 없이)
+fn ask_url(p: &str, q: &[(String, String)]) -> String {
+    format!(
         "https://{}/{p}?{}",
         jaenan_core::source::PASS_HOST,
         form_urlencoded::Serializer::new(String::new())
             .extend_pairs(q)
             .finish()
-    );
+    )
+}
+
+/// 중계 길 `p` · 물음 `q` 를 지도 서버에 받아 둔 것에서 — 200 이고 비지 않은 답만(`strict` 면 기한 지난 특보는 빼고)
+async fn stored(app: &App, p: &str, q: &[(String, String)], strict: bool) -> Option<Response> {
+    let url = ask_url(p, q);
     for r in jaenan_core::source::routes(&url)
         .into_iter()
         .filter(|r| r.soft)
     {
         let Ok(x) = app
             .net
-            .gn_get(r.path)
+            .gn_get_as(r.path, strict)
             .query(&r.q)
             .timeout(std::time::Duration::from_secs(5))
             .send()
@@ -1025,7 +1053,8 @@ async fn stored(app: &App, p: &str, q: &[(String, String)]) -> Option<Response> 
         else {
             continue;
         };
-        if x.status().as_u16() != 200 {
+        let got_at = x.headers().get(source::GOT_AT).cloned();
+        if x.status().as_u16() != 200 || (strict && got_at.is_some() && source::is_alert(&url)) {
             continue;
         }
         let ct = x
@@ -1037,7 +1066,11 @@ async fn stored(app: &App, p: &str, q: &[(String, String)]) -> Option<Response> 
         if let Ok(b) = x.bytes().await
             && !b.is_empty()
         {
-            return Some(bytes(StatusCode::OK, &ct, b.to_vec()));
+            let mut res = bytes(StatusCode::OK, &ct, b.to_vec());
+            if let Some(a) = got_at {
+                res.headers_mut().insert("x-gn-got-at", a);
+            }
+            return Some(res);
         }
     }
     None
@@ -2129,6 +2162,70 @@ mod serve_tests {
         assert_eq!(r.status(), 502);
         assert!(r.headers().contains_key("X-GN-Kma-Fail"));
         assert_eq!(PASS.load(Ordering::SeqCst), 1);
+    }
+
+    /// 중계 — 기한 지난 답의 머리(X-GN-Got-At)를 넘기고, 새 앱(X-GN-Strict)에는 옛 특보를 주지 않는다(옛 앱에는 지금처럼).
+    /// 지도 서버가 멈췄으면 이 서버 키로 — 이 시험엔 키가 없어 '키 없음'으로 드러난다(바깥에 안 나간다)
+    #[tokio::test(flavor = "multi_thread")]
+    async fn kma_relay_old_answers_and_dead_monitor() {
+        let fake = Router::new()
+            .route(
+                "/api/alerts/raw",
+                axum::routing::get(|| async { ([("X-GN-Got-At", "2026-12-26T18:40")], "OLD") }),
+            )
+            .route(
+                "/api/kma/pass",
+                axum::routing::get(|h: HeaderMap, q: RawQuery| async move {
+                    if q.0.unwrap_or_default().contains("wrn_now") {
+                        assert!(h.contains_key("x-gn-strict"));
+                        return (StatusCode::BAD_GATEWAY, [("X-GN-Kma-Fail", "1")], "x")
+                            .into_response();
+                    }
+                    ([("X-GN-Got-At", "2026-12-26T18:40")], "OLD").into_response()
+                }),
+            );
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let gn = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, fake).await.unwrap() });
+        let ask = |base: String, p: &'static str, strict: bool| async move {
+            let mut rb = reqwest::Client::new()
+                .get(format!("{base}/api/kma/api/typ01/url/{p}"))
+                .bearer_auth("test-token-123");
+            if strict {
+                rb = rb.header("X-GN-Strict", "1");
+            }
+            let r = rb.send().await.unwrap();
+            let at = r
+                .headers()
+                .get("x-gn-got-at")
+                .map(|v| v.to_str().unwrap().to_string());
+            (r.status().as_u16(), at, r.text().await.unwrap())
+        };
+        let (base, _app) = start(
+            "srvkmaold",
+            crate::keys::Keys::from_pairs(&[("GN_URL", &gn), ("GN_API_KEY", "gk")]),
+        )
+        .await;
+        let at = Some("2026-12-26T18:40".to_string());
+        let wrn = "wrn_now_data.php?fe=f&tm=&disp=0&help=0";
+        assert_eq!(
+            ask(base.clone(), wrn, false).await,
+            (200, at.clone(), "OLD".to_string())
+        );
+        assert_eq!(ask(base.clone(), wrn, true).await.0, 502);
+        assert_eq!(ask(base, "fct_afs_dl.php?reg=", true).await.1, at);
+        let dead = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            format!("http://{}", l.local_addr().unwrap())
+        };
+        let (base, app) = start(
+            "srvkmadead",
+            crate::keys::Keys::from_pairs(&[("GN_URL", &dead), ("GN_API_KEY", "gk")]),
+        )
+        .await;
+        let (st, _, t) = ask(base, "fct_afs_dl.php?reg=", true).await;
+        assert!(st == 502 && t.contains("지도 서버가 멈췄고"), "{t}");
+        assert!(app.net.health.dead());
     }
 }
 

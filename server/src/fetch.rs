@@ -3,7 +3,7 @@
 //! **어디서 받나는 `jaenan_core::source`** 한 곳(PC 앱과 같다) — 자료 받는 곳 `auto`(서버 먼저) · `server`(서버만) · `kma`(기상청 직접만).
 //! 고르기: 환경변수 `GN_DATA_SOURCE` → 설정 폴더 `launcher_prefs.json` 의 `data_source` → 기본 `auto`. `PUT /api/data-source` 로 바꾼다.
 //! **당분간 서버 경유**(`source::VIA_SERVER`, 2026-12-26 기상청 API 호출 한도 초과) 동안은 고르기와 상관없이 키로 부르는 것을 지도 서버로만 받는다
-//! — 아래 3 은 키 없는 바깥(날씨누리 · 태풍 지도 · 산림청)에만 남는다.
+//! — 아래 3 은 키 없는 바깥(날씨누리 · 태풍 지도 · 산림청)과, 지도 서버가 정말 멈춘 것을 확인했을 때(`source::server_dead`, 2분씩)에만 남는다.
 //!
 //! 기상청 주소 하나를 받는 차례(`source::fetch`):
 //! 1. 이번 작업에서 같은 자료가 6번 넘게 끝내 실패하고 성공보다 많으면 묻지 않고 '건너뜀'
@@ -103,9 +103,20 @@ impl Net {
     }
 
     pub fn gn_get(&self, path: &str) -> reqwest::RequestBuilder {
-        self.client
+        self.gn_get_as(path, true)
+    }
+
+    /// `strict` = 기한 지난 특보는 주지 말라(`source::STRICT`). 중계(`/api/kma`)만 부른 앱을 따른다 — 옛 앱은 실패를 빈칸으로 적는다
+    pub fn gn_get_as(&self, path: &str, strict: bool) -> reqwest::RequestBuilder {
+        let rb = self
+            .client
             .get(format!("{}{path}", self.gn_url))
-            .header("X-GN-Key", &self.gn_key)
+            .header("X-GN-Key", &self.gn_key);
+        if strict {
+            rb.header(source::STRICT.0, source::STRICT.1)
+        } else {
+            rb
+        }
     }
 
     pub fn org_key(&self) -> &str {
@@ -197,8 +208,15 @@ impl Net {
 
 /// 실제로 보내기 — 지도 서버(`X-GN-Key`) · 기상청 직접(자리 · 다시 묻기)
 impl source::Transport for Net {
+    const PEER: &'static str = "지도 서버";
+    const HERE: &'static str = "보고서 서버에";
+
     fn server_ready(&self) -> bool {
         self.has_gn()
+    }
+
+    fn kma_ready(&self) -> bool {
+        !self.org_key.is_empty()
     }
 
     async fn server(
@@ -230,10 +248,8 @@ impl source::Transport for Net {
         let h = r.headers();
         let kma_fail = (h.contains_key("X-GN-Kma-Fail") || h.contains_key("X-GN-Upstream-Fail"))
             && status >= 400;
-        let anal = h
-            .get("x-anal")
-            .and_then(|v| v.to_str().ok())
-            .map(String::from);
+        let text = |k: &str| h.get(k).and_then(|v| v.to_str().ok()).map(String::from);
+        let (anal, got_at) = (text("x-anal"), text(source::GOT_AT));
         let body = r
             .bytes()
             .await
@@ -242,12 +258,13 @@ impl source::Transport for Net {
             status,
             kma_fail,
             anal,
+            got_at,
             body: body.to_vec(),
         })
     }
 
     async fn pause(&self, d: Duration) {
-        tokio::time::sleep(d).await;
+        tokio::time::sleep(if cfg!(test) { d / 100 } else { d }).await;
     }
 
     async fn kma(&self, url: &str, slow: bool) -> Result<Vec<u8>, String> {
@@ -546,7 +563,9 @@ impl JobFetch {
             .timeout(Duration::from_secs(CAP_S))
             .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
         if net.has_gn() && u.as_str().starts_with(&net.gn_url) {
-            rb = rb.header("X-GN-Key", &net.gn_key);
+            rb = rb
+                .header("X-GN-Key", &net.gn_key)
+                .header(source::STRICT.0, source::STRICT.1);
         }
         let r = rb.send().await.map_err(|e| {
             if e.is_timeout() {
@@ -626,6 +645,9 @@ impl jaenan_core::Fetch for JobFetch {
         // 산사태 그림은 x-anal 이 같이 와야 해서 나눠 받지 않는다
         if self.replay.is_some() || !self.share || url.starts_with(source::SLIDE_IMG) {
             let r = self.fetch(url); // 저장본 재현 · 감시 — 나눠 쓰지 않는다
+            if self.replay.is_none() {
+                source::note_used(&self.net.health, url);
+            }
             if let Ok(b) = &r {
                 self.memo.insert(url.to_string(), b.clone());
             }
@@ -634,6 +656,7 @@ impl jaenan_core::Fetch for JobFetch {
         // 같이 도는 보고서와 나눠 받기 — 같은 주소는 한 번만 부르고 2분 동안 다시 쓴다
         let net = self.net.clone();
         let (r, shared) = net.shared.get_or(url, || self.fetch(url));
+        source::note_used(&net.health, url); // 기한 지난 자료 · 지도 서버가 멈춰 직접 받는 중 — 보고서 메모로
         if shared && source::governed(url) {
             let lab = label(url);
             match &r {
@@ -756,6 +779,7 @@ mod loopback {
                 get(|h: HeaderMap, q: axum::extract::RawQuery| async move {
                     let q = q.0.unwrap_or_default();
                     assert_eq!(h.get("x-gn-key").unwrap(), "gk");
+                    assert_eq!(h.get("x-gn-strict").unwrap(), "1");
                     assert!(!q.to_lowercase().contains("authkey"), "{q}");
                     if q.contains("fail") {
                         (
@@ -859,13 +883,15 @@ mod loopback {
             assert_eq!(r.unwrap(), b"PASS");
             assert_eq!(HITS.load(Ordering::SeqCst), hits + 1);
             assert_eq!(net.source_json()["via_server"], source::VIA_SERVER_NOTE);
+            // 닫힌 자리 = 지도 서버가 멈춤 → 이 서버 키로 직접 — 이 시험엔 키가 없어 '키 없음'으로 드러난다(바깥에 안 나간다)
             let (r, net) = run(dead, DataSource::KmaOnly).await;
             let e = r.unwrap_err();
             assert!(
-                e.contains(source::VIA_SERVER_NOTE) && e.contains("단기 · 중기예보"),
+                e.contains("지도 서버가 멈췄고 보고서 서버에 기상청 키가 없습니다")
+                    && e.contains("단기 · 중기예보"),
                 "{e}"
             );
-            assert_eq!(net.source_json()["server"]["state"], "down");
+            assert_eq!(net.source_json()["server"]["state"], "dead");
             assert_eq!(net.source_json()["kma"]["fail"], 0);
             return;
         }
