@@ -444,12 +444,19 @@ fn preload_wx(tm12: &str, f: &mut crate::kma::JobFetch, log: &mut Vec<String>) {
         return;
     }
     let mut g = WX.lock().unwrap_or_else(|e| e.into_inner());
+    let mut once = None; // 통보문이 아직 어제 것인 묶음 — 이번에만 쓰고 다음에 다시 묻는다
     if g.as_ref().is_none_or(|(d, _)| *d != day) {
         match tauri::async_runtime::block_on(crate::server::get_json(
             &format!("/api/daily-wx/{day}"),
             20,
         )) {
-            Ok(v) if v["urls"].is_object() => *g = Some((day.clone(), v)),
+            Ok(v) if v["urls"].is_object() => {
+                if wx_late(&v, &day) {
+                    once = Some(v);
+                } else {
+                    *g = Some((day.clone(), v));
+                }
+            }
             Ok(v) => {
                 log.push(format!(
                     "[예보] 서버에 받아 둔 예보 없음 — {} · 기상청에서 받습니다",
@@ -465,7 +472,9 @@ fn preload_wx(tm12: &str, f: &mut crate::kma::JobFetch, log: &mut Vec<String>) {
             }
         }
     }
-    let Some((_, v)) = g.as_ref() else { return };
+    let Some(v) = once.as_ref().or(g.as_ref().map(|x| &x.1)) else {
+        return;
+    };
     let mut n = 0;
     for (u, b) in v["urls"].as_object().into_iter().flatten() {
         if let Some(b) = b
@@ -477,10 +486,22 @@ fn preload_wx(tm12: &str, f: &mut crate::kma::JobFetch, log: &mut Vec<String>) {
         }
     }
     log.push(format!(
-        "[예보] 서버가 {}에 받아 둔 예보 {n}개를 씀(단기 {} 발표)",
+        "[예보] 서버가 {}에 받아 둔 예보 {n}개를 씀(단기 {} 발표{})",
         v["at"].as_str().unwrap_or("?"),
-        jaenan_core::tm_text(v["issue"].as_str().unwrap_or(""))
+        jaenan_core::tm_text(v["issue"].as_str().unwrap_or("")),
+        match v["notice"].as_str() {
+            Some(_) if wx_late(v, &day) => " · 통보문은 아직 새 발표가 없어 따로 받음".to_string(),
+            Some(n) => format!(" · 통보문 {} 발표", jaenan_core::tm_text(n)),
+            None => String::new(), // 통보문 발표를 적지 않는 옛 서버
+        }
     ));
+}
+
+/// 받아 둔 묶음의 통보문이 그날 05시 발표보다 옛것인가(발표를 적지 않는 옛 서버의 묶음은 예전처럼 새것으로 본다)
+fn wx_late(v: &serde_json::Value, day: &str) -> bool {
+    v["notice"]
+        .as_str()
+        .is_some_and(|n| n < format!("{day}05").as_str())
 }
 
 /// 자료 받기 — 보고서 [만들기]와 실시간 미리보기가 같이 쓴다. 기상 옵션(스방 · 다우지점 · 강수 기간 · 특보)은 모두 `p` 에서.
@@ -1593,9 +1614,18 @@ pub fn climate(
                 .iter()
                 .map(|b| format!("[기준] {} — {}", b.name, b.at)),
         );
-        made?;
+        made.map_err(|e| with_lost(e, &f.summary()))?;
         Ok((out, log))
     })())
+}
+
+/// 만들지 못한 까닭 뒤에 못 받은 기상청 자료를 — '태풍 목록을 받지 못했습니다' 만으로는 무엇이 막혔는지 알 수 없다
+fn with_lost(e: String, lost: &[String]) -> String {
+    if lost.is_empty() {
+        e
+    } else {
+        format!("{e}\n기상청 못 받음 — {}", lost.join(" · "))
+    }
 }
 
 /// 기상서버(gisang.day 경남기상지도) 겨울 화면 `/api/cold` — 시군마다 가장 낮은 AWS 지점의 지금 기온({시군: ℃}, 관측 정시).
@@ -2085,6 +2115,27 @@ mod same_day_tests {
         assert!(!s("맑음", "흐림"));
         assert!(!s("none", "none"));
         assert!(!s("", ""));
+    }
+
+    /// 만들지 못하면 못 받은 자료를 까닭 뒤에 — 다 받았는데 실패한 것은 그 글 그대로
+    #[test]
+    fn 실패_글_뒤에_못_받은_자료() {
+        let e = || "태풍 목록을 기상청에서 받지 못했습니다".to_string();
+        assert_eq!(super::with_lost(e(), &[]), e());
+        assert_eq!(
+            super::with_lost(e(), &["태풍 목록 3/3(HTTP 504)".into()]),
+            "태풍 목록을 기상청에서 받지 못했습니다\n기상청 못 받음 — 태풍 목록 3/3(HTTP 504)"
+        );
+    }
+
+    /// 서버 묶음의 통보문이 어제 것이면 그날 것으로 기억하지 않는다 — 발표를 적지 않는 옛 서버는 예전처럼
+    #[test]
+    fn 늦은_통보문_묶음을_가린다() {
+        let late = |v: serde_json::Value| super::wx_late(&v, "20261216");
+        assert!(late(serde_json::json!({"notice": "202612151700"})));
+        assert!(late(serde_json::json!({"notice": ""})));
+        assert!(!late(serde_json::json!({"notice": "202612160500"})));
+        assert!(!late(serde_json::json!({"issue": "202612160500"})));
     }
 }
 
