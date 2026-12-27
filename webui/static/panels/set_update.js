@@ -45,7 +45,7 @@ PANELS.set_update = {
         K.msg(q("#v-msg"), null, "확인하는 중… (새 판이 있으면 받기까지 몇 분)");
         const r = await call("새판확인").catch(e => ({ state: "error", err: e.message }));
         const from = r.src ? ` (${r.src}에서)` : "";
-        const tw = r.test_err ? ` · 테스트판은 못 물음(${String(r.test_err).slice(0, 80)})` : "";
+        const tw = r.test_err ? ` · 테스트판은 못 물음(${String(r.test_err).slice(0, 80)})` : r.stable_err ? ` · 정식판은 못 물음(${String(r.stable_err).slice(0, 80)})` : "";
         if (r.state === "ready") { K.msg(q("#v-msg"), true, r.back ? `정식판 ${r.ver} 로 되돌릴 준비가 됐습니다${from} — [다시 켜서 바꾸기]` : `새 ${r.test ? "테스트판" : "판"} ${r.ver} 를 받아 두었습니다${from}${tw}`); q("#v-go").hidden = false; }
         else if (r.state === "none") K.msg(q("#v-msg"), true, `최신입니다${from}${tw}`);
         else K.msg(q("#v-msg"), false, `확인 실패 — ${String(r.err || r.state).slice(0, 260)} (모르는 것이지 최신이 아닙니다)`);
