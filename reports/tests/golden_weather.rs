@@ -84,6 +84,7 @@ fn check(kind: Kind, golden: &str, template: &str) {
     let mut want = modernize(want);
     if golden.starts_with("daily") {
         precip_to_field(&mut want, &got);
+        example_rows(&mut want);
     }
     let mut got = got;
     grade_rain_row(&mut got);
@@ -180,6 +181,48 @@ fn precip_to_field(want: &mut Value, got: &Value) {
         {
             f[1] = g.clone();
         }
+    }
+}
+
+/// 소방 자료가 없는 날 1쪽 예시 4건 — 파이썬 판은 어제 날짜를 찍었다. 이제 '예시' 라고 적고 합계 0 도 '-'(사용자 2026-12-27).
+/// 기준 문서의 그 자리만 바꿔 견준다(나머지 칸 · 표는 그대로)
+fn example_rows(want: &mut Value) {
+    let mut date = String::new();
+    for f in want["fields"].as_array_mut().into_iter().flatten() {
+        if f[0] == "상황날짜" {
+            date = f[1].as_str().unwrap_or("").to_string();
+            f[1] = Value::from("예시");
+        }
+    }
+    assert!(!date.is_empty());
+    for c in want["tables"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .flat_map(|t| t.as_array_mut().into_iter().flatten())
+        .flat_map(|r| r.as_array_mut().into_iter().flatten())
+    {
+        let Some(t) = c.as_str() else { continue };
+        let t = if let Some(rest) = t.strip_prefix(date.as_str()) {
+            format!("예시{rest}")
+        } else if t.starts_with("주요 사건") {
+            format!("{t}\n{}", jaenan_reports::fire::EXAMPLE)
+        } else if t.contains("상황처리현황 0건")
+            || [
+                "(화재 0",
+                "구조 0,",
+                "구급 0,",
+                "생활안전 0,",
+                "구급상담 0)",
+            ]
+            .iter()
+            .any(|p| t.starts_with(p))
+        {
+            t.replace('0', "-")
+        } else {
+            continue;
+        };
+        *c = Value::from(t);
     }
 }
 
@@ -658,4 +701,281 @@ fn fit_limits_from_prefs() {
     assert_eq!(jaenan_reports::fit_from(&p), (70, -50));
     p.insert("fit_min_ratio".into(), Value::from(120));
     assert_eq!(jaenan_reports::fit_from(&p).0, 100);
+}
+
+/// 쪽 그림(SVG)의 글자 — (빨간 글, 그 밖의 글). 빈칸은 뺀다
+fn red_and_rest(svg: &str) -> (String, String) {
+    let (mut red, mut rest) = (String::new(), String::new());
+    for x in svg.split("<text").skip(1) {
+        let Some((attr, t)) = x.split_once('>') else {
+            continue;
+        };
+        let t = t.split('<').next().unwrap_or("");
+        let to = if attr.contains("fill=\"#ff0000\"") {
+            &mut red
+        } else {
+            &mut rest
+        };
+        to.extend(t.chars().filter(|c| !c.is_whitespace()));
+    }
+    (red, rest)
+}
+
+fn daily_opts() -> WeatherOpts {
+    WeatherOpts {
+        icons: false,
+        icon_mm: 8.0,
+        icon_dir: root().join("template/icons/weather"),
+        logo: None,
+        maps: vec![],
+        daw: vec![],
+        daw_off: false,
+        alert_end: Default::default(),
+        page2: None,
+        fit: jaenan_reports::FIT_DEFAULT,
+        page1: None,
+    }
+}
+
+const DAILY_TPL: &str = "template/서버/재난상황과/02_일일상황보고.template";
+
+/// 사건 · 사고 표 — (머리 줄 위 ~ 표 끝 높이, 그 쪽의 빨간 글, 나머지 글)
+fn event_page(d: &Doc) -> (f64, String, String) {
+    let svg = (0..d.page_count())
+        .map(|i| d.page_svg(i).unwrap())
+        .find(|s| {
+            let (r, n) = red_and_rest(s);
+            format!("{r}{n}").contains("비닐하우스내쓰러진채")
+        })
+        .expect("사건 · 사고 표가 있는 쪽");
+    // 표 바깥 세로 폭 — '구분' 머리와 마지막 줄 글자의 y 차이
+    let y = |mark: char| -> Vec<f64> {
+        svg.split("<text")
+            .skip(1)
+            .filter(|x| x.split_once('>').is_some_and(|(_, t)| t.starts_with(mark)))
+            .filter_map(|x| {
+                // 장평이 있는 글자는 자리를 transform="…(x,y)" 에 적는다
+                let a = x.split_once('>')?.0;
+                match a.find("translate(") {
+                    Some(i) => a[i..].split_once(')')?.0.rsplit(',').next()?.parse().ok(),
+                    None => {
+                        let a = &a[a.find(" y=\"")? + 4..];
+                        a[..a.find('"')?].parse().ok()
+                    }
+                }
+            })
+            .collect()
+    };
+    let top = y('피').into_iter().fold(f64::INFINITY, f64::min); // '피해 현황'
+    let end = y('을').into_iter().fold(0.0, f64::max); // '…그을림 등'
+    let (r, n) = red_and_rest(&svg);
+    (end - top, r, n)
+}
+
+/// 소방 자료가 없는 날(사용자 2026-12-27) — 예시 4건은 남고, 어제 날짜 대신 '예시', 글씨는 모두 빨강, 표 크기 · 쪽수는 서식 그대로
+#[test]
+fn 소방_자료가_없으면_예시라고_보인다() {
+    let tpl = root().join(DAILY_TPL);
+    let mut d = Doc::open_path(&tpl).unwrap();
+    let (h0, _, _) = event_page(&d);
+    let n0 = d.page_count();
+    jaenan_reports::fire::example(&mut d).unwrap();
+    // 저장했다가 다시 열어도 그대로 — 한글이 여는 파일(hwpx)로 본다
+    let d = Doc::open(&d.export_hwpx().unwrap()).unwrap();
+    assert_eq!(d.page_count(), n0, "쪽수가 바뀌면 안 된다");
+    let (h1, red, rest) = event_page(&d);
+    assert!((h1 - h0).abs() < 1.0, "표 높이 {h0} → {h1}");
+    for w in [
+        "※소방자료없음—아래는서식의예시입니다",
+        "예시",
+        "14:45",
+        "온열질환",
+        "양산시하북면",
+        "6,157천원",
+        "(남/40대)",
+        "(화재-,구조-,구급-,생활안전-,구급상담-)",
+    ] {
+        assert!(red.contains(w), "빨간 글에 {w} 가 없다: {red}");
+    }
+    for w in ["온열질환", "하일면", "천원", "(인명)", "완진", "22:48"] {
+        assert!(!rest.contains(w), "예시 줄인데 빨갛지 않다 {w}: {rest}");
+    }
+    assert!(!format!("{red}{rest}").contains("상황처리현황0건"));
+    // 미리보기(고르기 창)도 같은 모양
+    let pages = jaenan_reports::daily_preview(&tpl, None, None, None).unwrap();
+    assert!(
+        pages
+            .iter()
+            .any(|p| red_and_rest(p).0.contains("아래는서식의예시입니다"))
+    );
+}
+
+struct Down;
+impl Fetch for Down {
+    fn get(&mut self, _: &str) -> Result<Vec<u8>, String> {
+        Err("기상청 멈춤".into())
+    }
+}
+
+/// 기상청이 하나도 답하지 않은 날 — 빈칸('특보 없음' · 0mm 로 읽힌다) 대신 빨간 글. 행안부도 못 받았으면 '특이사항 없음'을 적지 않는다
+#[test]
+fn 못_받은_칸은_빈칸이_아니라_빨간_글로() {
+    let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 27).unwrap();
+    let mut f = Down;
+    let mut ctx = Ctx {
+        tm: "202612270600".into(),
+        now: day.and_hms_opt(6, 30, 0).unwrap(),
+        kind: Kind::Daily,
+        fetch: &mut f,
+    };
+    jaenan_core::temps::take_notes();
+    let o = Opts {
+        rain_rows: Some(vec![1, 5]),
+        ..Default::default()
+    };
+    let fl = jaenan_reports::wx_text(
+        &full(&mut ctx, &o),
+        Kind::Daily,
+        &Default::default(),
+        &ctx.tm.clone(),
+    );
+    let mut wo = daily_opts();
+    wo.page2 = Some(jaenan_reports::mois::Page2 {
+        day: Some(day),
+        ndms_kind: "한파".into(),
+        ndms_time: "11:00".into(),
+        missing: true,
+        ..Default::default()
+    });
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/daily_down.rs.hwp");
+    let made = situation(&ctx, &fl, &root().join(DAILY_TPL), &out, &wo).unwrap();
+    assert!(made.skipped.is_empty(), "{made:?}");
+    let d = Doc::open_path(&out).unwrap();
+    let red: String = (0..d.page_count())
+        .map(|i| red_and_rest(&d.page_svg(i).unwrap()).0)
+        .collect();
+    for w in [
+        "특보조회실패—날씨누리에서확인",
+        "통보문을받지못함—직접확인",
+        "예상강수량을받지못함—직접확인",
+        "(기온미확인,",
+        "행안부일일상황을받지못함",
+    ] {
+        assert!(red.contains(w), "{w} 가 없다: {red}");
+    }
+    let got = d.snapshot();
+    let val = |k: &str| -> Vec<String> {
+        got["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|x| x[0] == k)
+            .map(|x| x[1].as_str().unwrap_or("").to_string())
+            .collect()
+    };
+    for k in [
+        "창원", "합천", "1강", "18강", "+0파고", "+1파고", "+2c", "+6w1",
+    ] {
+        assert_eq!(val(k), ["미확인"], "{k}");
+    }
+    // 둘째 줄(5일간)도
+    let all = d.all_lines().join("|");
+    assert!(all.matches("미확인").count() >= 18 * 3, "{all}");
+    assert!(!all.contains("특이사항 없음"), "{all}");
+    let notes = jaenan_core::temps::take_notes();
+    let n: Vec<&String> = notes
+        .iter()
+        .filter(|n| n.starts_with("받지 못한 자료"))
+        .collect();
+    assert_eq!(n.len(), 1, "한 줄로 묶는다: {notes:?}");
+    for w in [
+        "기상특보",
+        "통보문",
+        "예상 강수량",
+        "현재기온",
+        "행안부 일일상황",
+        "강수량",
+    ] {
+        assert!(n[0].contains(w), "{w}: {n:?}");
+    }
+    assert!(notes.iter().any(|n| n.contains("요일 차례")), "{notes:?}");
+    assert!(
+        !notes.iter().any(|n| n.contains("모든 시군")),
+        "아침 자동을 미루게 하는 말: {notes:?}"
+    );
+}
+
+/// 여름 보고인데 훈련 종류가 '한파' 로 남아 있으면 그 칸만 빨갛게 — 겨울은 그대로 검게. 문서 글은 같다
+#[test]
+fn 여름_한파_훈련은_빨갛게() {
+    for (tm, y, mo, d, want) in [
+        ("202607020600", 2026, 7, 2, true),
+        ("202612270600", 2026, 12, 27, false),
+    ] {
+        let day = chrono::NaiveDate::from_ymd_opt(y, mo, d).unwrap();
+        let mut f = Down;
+        let mut ctx = Ctx {
+            tm: tm.into(),
+            now: day.and_hms_opt(6, 30, 0).unwrap(),
+            kind: Kind::Daily,
+            fetch: &mut f,
+        };
+        let fl = full(&mut ctx, &Opts::default());
+        let mut wo = daily_opts();
+        wo.page2 = Some(jaenan_reports::mois::Page2 {
+            day: Some(day),
+            ndms_kind: "한파".into(),
+            ndms_time: "11:00".into(),
+            ndms_sigun: "창원, 진주".into(),
+            ..Default::default()
+        });
+        let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/daily_train.rs.hwp");
+        situation(&ctx, &fl, &root().join(DAILY_TPL), &out, &wo).unwrap();
+        let doc = Doc::open_path(&out).unwrap();
+        let (mut red, mut rest) = (String::new(), String::new());
+        for i in 0..doc.page_count() {
+            let (r, n) = red_and_rest(&doc.page_svg(i).unwrap());
+            red += &r;
+            rest += &n;
+        }
+        let k = "한파/창원,진주";
+        assert_eq!(red.contains(k), want, "{tm}");
+        assert_eq!(rest.contains(k), !want, "{tm}");
+    }
+}
+
+/// 06시 기온이 없어 05시 값을 넣었으면 표 위 글에 그 시각을 — 정상이면 글이 그대로
+#[test]
+fn 기온이_앞_정시_값이면_시각을_적는다() {
+    let mut f = Down;
+    let mut ctx = Ctx {
+        tm: "202612270600".into(),
+        now: chrono::NaiveDate::from_ymd_opt(2026, 12, 27)
+            .unwrap()
+            .and_hms_opt(6, 30, 0)
+            .unwrap(),
+        kind: Kind::Daily,
+        fetch: &mut f,
+    };
+    let mut fl = full(&mut ctx, &Opts::default());
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/daily_hour.rs.hwp");
+    for (used, want) in [
+        ("202612270600", "12.26. ~ 27. 기상청 AWS 지점"),
+        (
+            "202612270500",
+            "기온 05:00 관측, 강수량 12.26. ~ 27. 기상청 AWS 지점",
+        ),
+    ] {
+        fl.temp_tm = Some(used.into());
+        situation(&ctx, &fl, &root().join(DAILY_TPL), &out, &daily_opts()).unwrap();
+        let got = Doc::open_path(&out).unwrap().snapshot();
+        let v: Vec<&Value> = got["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|x| x[0] == "기준강수량")
+            .map(|x| &x[1])
+            .collect();
+        assert_eq!(v, [want], "{used}");
+    }
 }

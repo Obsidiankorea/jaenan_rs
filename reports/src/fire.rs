@@ -847,6 +847,71 @@ pub fn fill(doc: &mut jaenan_hwp::Doc, p: &Page1) -> Result<(), String> {
     Ok(())
 }
 
+/// 소방 자료가 없는 날 사건 · 사고 표 머리에 적는 글
+pub const EXAMPLE: &str = "※ 소방 자료 없음 — 아래는 서식의 예시입니다";
+
+/// 소방 자료가 없는 날 — 서식의 예시 4건은 남기되 실제 사건으로 읽히지 않게 한다(사용자 2026-12-27 "예시인것만 시각적으로 보이면됨").
+/// 날짜 칸은 어제 날짜 대신 빨간 '예시', 예시 줄 글씨는 모두 빨갛게, 표 머리에 빨간 [`EXAMPLE`] 한 줄, 합계는 받은 값이 아니므로 '0' 대신 '-'.
+/// 표 머리 줄은 이미 두 줄('일시 / (신고접수)') 높이라 한 줄을 더해도 표가 커지지 않는다
+pub fn example(doc: &mut jaenan_hwp::Doc) -> Result<(), String> {
+    const RED: &str = "#ff0000";
+    let red = |t: &str| jaenan_hwp::Run {
+        text: t.into(),
+        color: Some(RED.into()),
+        ..Default::default()
+    };
+    doc.rich("상황날짜", &[red("예시")])?;
+    for (from, to) in [
+        ("(화재 0, ", "(화재 -, "),
+        ("구조 0,", "구조 -,"),
+        ("구급 0,  ", "구급 -,  "),
+        ("생활안전 0,", "생활안전 -,"),
+        ("구급상담 0)", "구급상담 -)"),
+        ("상황처리현황 0건", "상황처리현황 -건"),
+    ] {
+        doc.replace_all(from, to)?;
+    }
+    if let Some(t) = doc
+        .tables()
+        .into_iter()
+        .find(|t| t.rows == 1 && t.cols == 6 && doc.cell_text(t, 0, 1).starts_with("(화재"))
+    {
+        for c in 1..t.cols {
+            doc.cell_text_color(&t, 0, c, RED)?;
+        }
+        let title: Vec<char> = doc.cell_text(&t, 0, 0).chars().collect();
+        if let Some(i) = title.iter().position(|c| *c == '-') {
+            doc.cell_char_at(&t, 0, 0, 0, i, i + 2, serde_json::json!({"textColor": RED}))?;
+        }
+    }
+    let Some(t) = doc
+        .tables()
+        .into_iter()
+        .find(|t| t.cols == 4 && doc.cell_text(t, 0, 3).contains("피해"))
+    else {
+        return Err("서식에 사건 · 사고 표가 없습니다".into());
+    };
+    for r in 1..t.rows {
+        for c in 0..t.cols {
+            // 구분이 같은 줄은 첫 칸이 합쳐져 있다(화재 둘) — 없는 칸은 건너뛴다
+            if doc.cell_index(&t, r, c).is_ok() {
+                doc.cell_text_color(&t, r, c, RED)?;
+            }
+        }
+    }
+    let ci = doc.cell_index(&t, 0, 2)?;
+    let head = jaenan_hwp::Run {
+        text: format!("{}\n", doc.cell_text(&t, 0, 2)),
+        ..Default::default()
+    };
+    doc.set_cell_text(&t, 0, 2, "")?;
+    doc.rich_at(
+        &(t.section, t.para, vec![(t.control, ci, 0)]),
+        &[head, red(EXAMPLE)],
+    )?;
+    Ok(())
+}
+
 /// 그날(보고 기준일 `day`) 소방 파일 찾기 — 이름에 '(MM. DD.' 가 든 hwpx · hwp 를 새것부터 열어 읽히는 첫 파일
 pub fn find(dirs: &[std::path::PathBuf], day: NaiveDate) -> Option<std::path::PathBuf> {
     let keys = [

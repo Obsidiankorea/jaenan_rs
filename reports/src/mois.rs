@@ -394,14 +394,11 @@ pub fn find(dirs: &[std::path::PathBuf], yymmdd: &str) -> Option<std::path::Path
 
 const WD: [&str; 7] = ["월", "화", "수", "목", "금", "토", "일"];
 
-/// '12.10.' 의 날짜 — 해는 기준일에서(기준일보다 두 달 넘게 뒤면 지난해)
+/// '12.10.' 의 날짜 — 해는 지난해 · 올해 · 다음 해 가운데 기준일과 가장 가까운 것(12월 보고의 '1.1.' 은 다음 해, 1월 보고의 '12.31.' 은 지난해)
 fn date_of(day: NaiveDate, mo: u32, d: u32) -> Option<NaiveDate> {
-    let y = if mo > day.month() + 1 {
-        day.year() - 1
-    } else {
-        day.year()
-    };
-    NaiveDate::from_ymd_opt(y, mo, d)
+    (-1..=1)
+        .filter_map(|k| NaiveDate::from_ymd_opt(day.year() + k, mo, d))
+        .min_by_key(|x| (*x - day).num_days().abs())
 }
 
 static DATE: LazyLock<Regex> =
@@ -472,7 +469,13 @@ pub struct Page2 {
     pub accidents: Vec<Block>,
     /// 고른 상자 — 묶음 아래(그 묶음을 안 골랐으면 대처상황 끝에)
     pub panels: Vec<Panel>,
+    /// 행안부 일일상황을 받지 못했거나 읽지 못했다 — '특이사항 없음' 대신 빨간 [`MISSING`] 한 줄
+    pub missing: bool,
 }
+
+/// 행안부 원문이 없는 날 — '특이사항 없음' 은 원문을 읽었는데 사고가 없을 때만 적는다
+pub const MISSING: &str = "행안부 일일상황을 받지 못함 — 대처상황 · 주요 사고 직접 확인";
+const RED: &str = "#ff0000";
 
 /// NDMS 도 주관 정기 훈련 — 요일마다 3개 시군(우리 보고서 11.13.~12.12. 차례, 30일 가운데 28일 맞음). 일요일은 없다(월요일 보고에 줄 없음)
 pub fn ndms_sigun(d: NaiveDate) -> &'static str {
@@ -648,6 +651,21 @@ fn marks(s: &str, bold: bool) -> Vec<ParaRun> {
     out
 }
 
+/// 훈련 시군을 적지 않아 요일 차례로 짐작해 넣었으면 만든 뒤 알릴 한 줄 — 문서 글은 그대로
+pub fn guess_note(p: &Page2) -> Option<String> {
+    let (v, ndms) = train_fields(p);
+    let what = &v.iter().find(|x| x.0 == "NDMS내용")?.1;
+    (ndms && p.ndms_sigun.trim().is_empty()).then(|| {
+        format!("어제 훈련 {what} — 요일 차례로 넣은 값입니다. 실제 훈련과 맞는지 확인하세요")
+    })
+}
+
+/// 5~10월 훈련인데 종류가 '한파'(기본값이 남은 것) — 그 칸을 빨간 글씨로
+pub fn odd_season(p: &Page2) -> bool {
+    let day = p.day.unwrap_or_else(|| chrono::Local::now().date_naive());
+    p.ndms_kind.trim() == "한파" && (5..=10).contains(&day.pred_opt().unwrap_or(day).month())
+}
+
 /// 2쪽 서식 □1 「재난대응 능력강화 훈련 및 점검 실시」 줄의 누름틀 — 서식에 글꼴 · 크기 그대로 두고 날짜 · 시각 · 내용만(사용자 2026-12-18).
 /// NDMS 시군이 없는 날(일요일)은 `None` — 그 문단을 지운다
 pub fn train_fields(p: &Page2) -> (Vec<(&'static str, String)>, bool) {
@@ -711,7 +729,13 @@ pub fn lines(p: &Page2) -> Vec<Vec<ParaRun>> {
         panel(&mut out, i, x);
     }
     head(&mut out, "국내 주요 사고");
-    if p.accidents.is_empty() {
+    if p.missing {
+        let mut l = styled(&format!(" {MISSING}"), true);
+        for r in l.iter_mut().filter(|r| r.text != DOT) {
+            r.color = Some(RED.into());
+        }
+        out.push(l);
+    } else if p.accidents.is_empty() {
         out.push(styled(" 특이사항 없음", true));
     }
     // 사고 하나는 문단 하나 — 행안부 원문의 줄 나눔은 잇는다(둘째 줄부터 '(' 에 맞춰 저절로 넘어가게, 사용자 2026-12-18)
@@ -913,6 +937,67 @@ mod tests {
         .iter()
         .map(|s| s.to_string())
         .collect()
+    }
+
+    #[test]
+    fn 요일은_가장_가까운_해로() {
+        let d = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap();
+        // 12월 보고의 1월은 다음 해 — 2027-01-01 은 금요일(2026-01-01 은 목요일)
+        assert_eq!(add_wd("해맞이(1.1.)", d(2026, 12, 31)), "해맞이(1.1.(금))");
+        // 1월 보고의 12월은 지난해
+        assert_eq!(add_wd("12.31. 08:09", d(2027, 1, 1)), "12.31.(목) 08:09");
+        assert_eq!(add_wd("12.10.08:09", d(2026, 12, 11)), "12.10.(목)08:09");
+        // 없는 날짜는 되는 해만 — 2.29. 는 2028 년에만
+        assert_eq!(date_of(d(2027, 12, 30), 2, 29), Some(d(2028, 2, 29)));
+        assert_eq!(date_of(d(2026, 3, 1), 2, 29), None);
+        assert_eq!(add_wd("12.10.(목)", d(2026, 12, 11)), "12.10.(목)");
+    }
+
+    #[test]
+    fn 행안부를_못_받으면_특이사항_없음을_적지_않는다() {
+        let text =
+            |p: &Page2| -> String { lines(p).iter().flatten().map(|r| r.text.as_str()).collect() };
+        let day = NaiveDate::from_ymd_opt(2026, 12, 27);
+        let p = Page2 {
+            day,
+            missing: true,
+            ..Default::default()
+        };
+        assert!(text(&p).contains(MISSING) && !text(&p).contains("특이사항 없음"));
+        assert!(
+            lines(&p)
+                .iter()
+                .flatten()
+                .any(|r| r.text.contains("받지 못함") && r.color.as_deref() == Some(RED))
+        );
+        // 읽었는데 사고가 없으면 예전 그대로
+        let p = Page2 {
+            day,
+            ..Default::default()
+        };
+        assert!(text(&p).contains("특이사항 없음") && !text(&p).contains("받지 못함"));
+    }
+
+    #[test]
+    fn 요일로_짐작한_훈련은_알린다() {
+        let p = |y, m, d, sigun: &str| Page2 {
+            day: NaiveDate::from_ymd_opt(y, m, d),
+            ndms_kind: "한파".into(),
+            ndms_time: "11:00".into(),
+            ndms_sigun: sigun.into(),
+            ..Default::default()
+        };
+        let n = guess_note(&p(2026, 12, 27, "")).unwrap(); // 어제 = 토요일
+        assert!(n.contains("한파 / 함양, 거창, 합천"), "{n}");
+        assert!(
+            guess_note(&p(2026, 12, 27, "창원, 진주")).is_none(),
+            "직접 적은 값"
+        );
+        assert!(
+            guess_note(&p(2026, 12, 28, "")).is_none(),
+            "일요일은 훈련 줄이 없다"
+        );
+        assert!(!odd_season(&p(2026, 12, 27, "")) && odd_season(&p(2026, 7, 2, "")));
     }
 
     #[test]

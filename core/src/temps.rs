@@ -244,19 +244,30 @@ pub fn collect(ctx: &mut Ctx) -> (Vec<(&'static str, f64)>, Option<String>) {
     (out, used)
 }
 
-/// 칸 채우기 — 대신 채운 시군(Sub)을 돌려준다(보고서가 빨간 글씨로)
-pub fn fill(ctx: &mut Ctx, v: &mut Values) -> Vec<Sub> {
+/// 칸 채우기 — 대신 채운 시군(Sub, 보고서가 빨간 글씨로)과 실제로 쓴 정시(하나도 못 받았으면 None).
+/// 기준 정시 자료가 아직 없어 앞 정시 값을 넣었으면 메모 한 줄(사용자 2026-12-27 "그냥 쓴 자료의 시각을 써").
+/// 메모에 '모든 시군' 을 적지 않는다 — 아침 자동은 그 말이 있으면 보내지 않고 미룬다(server autodaily::not_yet)
+pub fn fill(ctx: &mut Ctx, v: &mut Values) -> (Vec<Sub>, Option<String>) {
     for c in SIGUN {
         v.insert(c.into(), "none".into());
     }
     if ctx.kind.skip("현재기온") {
-        return vec![];
+        return (vec![], None);
     }
-    let (out, _, subs) = collect_full(ctx);
+    let (out, used, subs) = collect_full(ctx);
+    let used = used.filter(|_| !out.is_empty());
+    if let Some(u) = used.as_deref().filter(|u| u.get(..10) != ctx.tm.get(..10)) {
+        let hh = |s: &str| s.get(8..10).unwrap_or("?").to_string();
+        push_note(format!(
+            "현재기온 — {}시 자료를 받지 못해 {}시 값을 넣었습니다(보고서 기온표 위 기준 글에 적음)",
+            hh(&ctx.tm),
+            hh(u)
+        ));
+    }
     for (c, t) in out {
         v.insert(c.into(), py_float(t));
     }
-    subs
+    (subs, used)
 }
 
 #[cfg(test)]
@@ -320,5 +331,61 @@ mod tests {
         let n = take_notes();
         assert!(n[0].contains("의령") && n[0].contains("10시"), "{n:?}");
         assert!(n[1].contains("자료없음"));
+    }
+
+    /// `at` 정시에만 정시자료가 있다(빈 글이면 하나도 없음)
+    struct At(&'static str);
+    impl crate::Fetch for At {
+        fn get(&mut self, url: &str) -> Result<Vec<u8>, String> {
+            if self.0.is_empty() || !url.contains("var=TA") || !url.contains(self.0) {
+                return Err("없음".into());
+            }
+            let rows: String = REP_STN
+                .iter()
+                .map(|s| format!("{} {s} 1.5\n", self.0))
+                .collect();
+            Ok(format!("# YYMMDDHHMI STN TA\n{rows}").into_bytes())
+        }
+    }
+    fn used_at(at: &'static str) -> (Values, Option<String>, Vec<String>) {
+        let mut f = At(at);
+        let mut ctx = Ctx {
+            tm: "202612270600".into(),
+            now: chrono::NaiveDate::from_ymd_opt(2026, 12, 27)
+                .unwrap()
+                .and_hms_opt(6, 5, 0)
+                .unwrap(),
+            kind: crate::Kind::Daily,
+            fetch: &mut f,
+        };
+        let mut v = Values::new();
+        take_notes();
+        let (_, used) = fill(&mut ctx, &mut v);
+        (v, used, take_notes())
+    }
+    #[test]
+    fn 앞_정시_값을_썼으면_그_시각을_알린다() {
+        // 06시 자료가 있으면 알림 없음
+        let (v, used, n) = used_at("202612270600");
+        assert_eq!(
+            (v["창원"].as_str(), used.as_deref()),
+            ("1.5", Some("202612270600"))
+        );
+        assert!(n.is_empty(), "{n:?}");
+        // 06시가 비어 05시 값 — 쓴 시각을 돌려주고 한 줄로 알린다
+        let (v, used, n) = used_at("202612270500");
+        assert_eq!(
+            (v["창원"].as_str(), used.as_deref()),
+            ("1.5", Some("202612270500"))
+        );
+        assert_eq!(n.len(), 1, "{n:?}");
+        assert!(n[0].contains("06시") && n[0].contains("05시"), "{n:?}");
+        assert!(
+            !n[0].contains("모든 시군"),
+            "아침 자동을 미루게 하면 안 된다: {n:?}"
+        );
+        // 하나도 없으면 쓴 시각도 없다
+        let (v, used, _) = used_at("");
+        assert_eq!((v["창원"].as_str(), used), ("none", None));
     }
 }

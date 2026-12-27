@@ -116,6 +116,8 @@ pub struct Full {
     pub weekday: Vec<(String, u32)>,
     /// 현재기온 — 대표지점이 빠져 대신 채운 시군(빨간 글씨)
     pub temp_subs: Vec<temps::Sub>,
+    /// 현재기온에 실제로 쓴 정시(YYYYMMDDHHMM) — 기준 정시 자료가 없으면 앞 정시. 하나도 못 받았거나 그 칸이 없는 보고서면 None
+    pub temp_tm: Option<String>,
 }
 
 /// 'YYYYMMDDHH[MM]' → '12.13. 06시'(분이 있으면 '12.13. 06:30'). 모양이 다르면 그대로
@@ -144,7 +146,7 @@ pub fn full(ctx: &mut Ctx, o: &Opts) -> Full {
     let mut v = Values::new();
     dates::fill(ctx, &mut v);
     steps::step("기온");
-    let temp_subs = temps::fill(ctx, &mut v);
+    let (temp_subs, temp_tm) = temps::fill(ctx, &mut v);
     steps::step("통보문");
     let notice = notice::fill(ctx, &mut v);
     steps::step("강수량");
@@ -217,7 +219,17 @@ pub fn full(ctx: &mut Ctx, o: &Opts) -> Full {
             format!("{} 발표", tm_text(s))
         }
     };
-    let mut basis = vec![("현재기온".to_string(), format!("{} 관측", tm_text(&tm)))];
+    // 실제로 쓴 정시를 적는다 — 06시 자료가 없어 05시 값을 넣고 '06시 관측' 이라고 적지 않게(사용자 2026-12-27)
+    let temp_at = match &temp_tm {
+        Some(u) if u.get(..10) != tm.get(..10) => format!(
+            "{} 관측({}시 자료 없음)",
+            tm_text(u),
+            tm.get(8..10).unwrap_or("?")
+        ),
+        None if !ctx.kind.skip("현재기온") => "못 받음".to_string(),
+        _ => format!("{} 관측", tm_text(&tm)),
+    };
+    let mut basis = vec![("현재기온".to_string(), temp_at)];
     basis.push(("기상개황(통보문)".into(), issued(&notice.issue)));
     if o.rain_rows.as_ref().is_none_or(|r| !r.is_empty()) {
         let st = o
@@ -238,6 +250,7 @@ pub fn full(ctx: &mut Ctx, o: &Opts) -> Full {
         notice,
         weekday,
         temp_subs,
+        temp_tm,
     }
 }
 

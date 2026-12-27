@@ -1608,6 +1608,19 @@ impl Doc {
             .map_err(e)?;
         Ok(())
     }
+    /// 칸(r, c) 글 전부의 색 — 글꼴 · 굵기 · 크기는 그대로(문단마다)
+    pub fn cell_text_color(&mut self, t: &TableAt, r: u16, c: u16, rgb: &str) -> Result<()> {
+        let ci = self.cell_index(t, r, c)?;
+        let lens: Vec<usize> = self.table_ref(t)?.cells[ci]
+            .paragraphs
+            .iter()
+            .map(|p| p.text.chars().count())
+            .collect();
+        for (i, n) in lens.into_iter().enumerate().filter(|(_, n)| *n > 0) {
+            self.cell_char_at(t, r, c, i, 0, n, json!({"textColor": rgb}))?;
+        }
+        Ok(())
+    }
     /// 칸 첫 문단 모양(정렬 등 — rhwp_table.mjs `para`)
     pub fn cell_para(&mut self, t: &TableAt, r: u16, c: u16, props: Value) -> Result<()> {
         self.core
@@ -1832,6 +1845,27 @@ impl Doc {
         if !text.is_empty() {
             self.core
                 .insert_text_in_cell_by_path(it.section, it.para, &path, 0, text)
+                .map_err(e)?;
+        }
+        Ok(())
+    }
+
+    /// 칸 첫 문단 글자 모양(색 · 크기) — 주지 않은 것은 그대로
+    pub fn inner_cell_char(&mut self, it: &InnerTable, r: u16, c: u16, props: Value) -> Result<()> {
+        let (ci, text) = self.inner_cell(it, r, c).ok_or("칸이 없다")?;
+        let len = text.split('\n').next().unwrap_or("").chars().count();
+        let mut path = it.steps.clone();
+        path.push((it.control, ci, 0));
+        if len > 0 {
+            self.core
+                .apply_char_format_in_cell_by_path(
+                    it.section,
+                    it.para,
+                    &path,
+                    0,
+                    len,
+                    &props.to_string(),
+                )
                 .map_err(e)?;
         }
         Ok(())

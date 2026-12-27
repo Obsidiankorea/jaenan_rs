@@ -445,6 +445,31 @@ pub fn rain_layout(doc: &mut jaenan_hwp::Doc, v: &jaenan_core::Values) -> jaenan
     Ok(())
 }
 
+/// 강수량 `k`째 줄(0 부터) 18칸에 빨간 '미확인' — [`rain_layout`] 뒤에 부른다
+fn rain_unknown(doc: &mut jaenan_hwp::Doc, k: usize) -> jaenan_hwp::Result<()> {
+    if k == 0 {
+        for n in 1..=18 {
+            doc.rich(&format!("{n}강"), &[unknown_small()])?;
+        }
+        return Ok(());
+    }
+    let t = doc
+        .inner_tables()
+        .into_iter()
+        .find(|t| t.rows >= 3 && t.cols >= 19 && doc.inner_cell_text(t, 1, 0).contains("기온"))
+        .ok_or("기온 · 강수량 표를 못 찾음")?;
+    for c in 1..=18u16 {
+        doc.inner_set_cell_text(&t, 2 + k as u16, c, UNKNOWN)?;
+        doc.inner_cell_char(
+            &t,
+            2 + k as u16,
+            c,
+            serde_json::json!({"textColor": "#ff0000", "fontSize": 800}),
+        )?;
+    }
+    Ok(())
+}
+
 /// 일일상황보고 고르기 창 미리보기 — 서식에 1쪽 소방 · 2쪽 행안부만 넣고 쪽마다 SVG(날씨 칸은 서식 그대로)
 pub fn daily_preview(
     tpl: &std::path::Path,
@@ -458,8 +483,9 @@ pub fn daily_preview(
         jaenan_core::rain::layout_marks(&mut v, r);
         rain_layout(&mut d, &v).map_err(|e| e.to_string())?;
     }
-    if let Some(p) = p1 {
-        fire::fill(&mut d, p)?;
+    match p1 {
+        Some(p) => fire::fill(&mut d, p)?,
+        None => fire::example(&mut d)?,
     }
     if let Some(p) = p2 {
         d.para_lines_with("예방활동", &mois::lines(p), Some(&mois::dot()))
@@ -745,6 +771,131 @@ fn run(text: &str) -> Run {
     }
 }
 
+fn red(text: &str) -> Run {
+    Run {
+        text: text.to_string(),
+        color: Some("#ff0000".into()),
+        ..Default::default()
+    }
+}
+
+/// 시군 칸(폭 10mm)의 빨간 '미확인' — 서식 글씨 크기로는 두 줄로 접혀 표가 커진다
+fn unknown_small() -> Run {
+    Run {
+        pt: Some(8.0),
+        ..red(UNKNOWN)
+    }
+}
+
+/// 특보 조회가 실패한 날 — 빈칸이면 '특보 없음' 으로 읽힌다
+pub const WRN_FAIL: &str = "특보 조회 실패 — 날씨누리에서 확인";
+/// 폭이 좁은 표 칸(기온 · 강수량 · 파고 · 날씨)을 받지 못했을 때
+pub const UNKNOWN: &str = "미확인";
+
+/// 받지 못한 핵심 칸 — (칸, 빨간 글)과 알림에 적을 이름(사용자 2026-12-27 "못 받은 자료를 없음으로 쓰지 않게").
+/// 정말 값이 없는 칸(예상 강수가 없는 날, 단기와 중기 사이 4일째 …)까지 빨개지지 않게, 자료 한 벌이 통째로 없을 때만 그 칸들을 적는다.
+/// 강수량 줄은 줄마다라 [`missing_rain`] 이 따로 본다
+fn missing_cells(
+    kind: Kind,
+    full: &Full,
+    names: &BTreeSet<String>,
+) -> (Vec<(String, String)>, Vec<&'static str>) {
+    let no = |k: &str| {
+        full.v
+            .get(k)
+            .is_none_or(|s| s.trim().is_empty() || s.trim().eq_ignore_ascii_case("none"))
+    };
+    let (mut cells, mut what) = (vec![], vec![]);
+    let mut group = |name: &'static str, keys: Vec<String>, text: &str| -> bool {
+        let keys: Vec<String> = keys.into_iter().filter(|k| names.contains(k)).collect();
+        let miss = !keys.is_empty() && keys.iter().all(|k| no(k));
+        if miss {
+            cells.extend(keys.into_iter().map(|k| (k, text.to_string())));
+            what.push(name);
+        }
+        miss
+    };
+    if full.alert_lines.is_empty() {
+        group("기상특보", vec!["특보".into()], WRN_FAIL);
+    }
+    // 통보문은 한 번에 받는다 — 발표 시각이 없고 [기상현황]도 'none' 이면 통째로 못 받은 것(받았는데 그날 글만 없는 칸은 그대로 빈칸)
+    if full.notice.issue.is_empty() && full.v.get("종합").is_some_and(|s| s == "none") {
+        let days = if kind == Kind::Daily { 2 } else { 3 };
+        let keys = std::iter::once("종합".to_string())
+            .chain((1..=days).map(|i| format!("동네예보 통보문{i}")))
+            .collect();
+        group("통보문", keys, "통보문을 받지 못함 — 직접 확인");
+        group(
+            "예상 강수량",
+            vec!["강수량".into()],
+            "예상 강수량을 받지 못함 — 직접 확인",
+        );
+    }
+    if kind == Kind::Daily {
+        group(
+            "현재기온",
+            jaenan_core::SIGUN.iter().map(|s| s.to_string()).collect(),
+            UNKNOWN,
+        );
+        // '(기온 -8 ~ 13℃,' · '파고 [칸] )' — 서식의 괄호가 짝이 맞게
+        group("오늘 기온", vec!["+0cc".into()], "(기온 미확인,");
+        group("내일 기온", vec!["+1cc".into()], "(기온 미확인,");
+        group("오늘 파고", vec!["+0파고".into()], UNKNOWN);
+        group("내일 파고", vec!["+1파고".into()], UNKNOWN);
+    }
+    // 날마다 날씨 표 — 단기예보(+1~+3일) · 중기예보(+5일부터). 사이의 4일째는 어느 쪽에도 없을 때가 있어 둘 다 없을 때만
+    let day = |d: i32| -> Vec<String> {
+        ["w1", "w2", "w", "g1", "g2", "g", "c"]
+            .iter()
+            .map(|x| format!("+{d}{x}"))
+            .collect()
+    };
+    let short = group("단기예보 날씨", (1..=3).flat_map(day).collect(), UNKNOWN);
+    let mid = group("중기예보 날씨", (5..=10).flat_map(day).collect(), UNKNOWN);
+    if short && mid {
+        group("4일째 날씨", day(4), UNKNOWN);
+    }
+    (cells, what)
+}
+
+/// 강수량 줄이 통째로 비었나 — 있는 줄(옵션으로 뺀 줄은 빼고) 가운데 18개 시군이 모두 없는 줄 번호
+fn missing_rain(v: &jaenan_core::Values) -> Vec<usize> {
+    let rows = v
+        .get("강수량줄")
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(1);
+    (0..rows)
+        .filter(|k| {
+            (1..=18).all(|n| {
+                let key = if *k == 0 {
+                    format!("{n}강")
+                } else {
+                    format!("{n}강@{k}")
+                };
+                v.get(&key)
+                    .is_none_or(|s| s.trim().is_empty() || s == "none")
+            })
+        })
+        .collect()
+}
+
+/// 현재기온에 기준 정시가 아닌 값을 썼으면 그 시각 글 — '05:00'(날이 다르면 '12.26. 23:00')
+fn other_hour(full: &Full, tm: &str) -> Option<String> {
+    let u = full
+        .temp_tm
+        .as_deref()
+        .filter(|u| u.get(..10) != tm.get(..10))?;
+    let hm = format!("{}:{}", u.get(8..10)?, u.get(10..12).unwrap_or("00"));
+    if u.get(..8) == tm.get(..8) {
+        return Some(hm);
+    }
+    let (m, d) = (
+        u.get(4..6)?.trim_start_matches('0'),
+        u.get(6..8)?.trim_start_matches('0'),
+    );
+    Some(format!("{m}.{d}. {hm}"))
+}
+
 /// [상황날짜] 칸 — '11.⁠ 16.(월)' · 줄 바꿈 · 빨간 '20:00'. 월 · 일 사이는 고정폭 빈 칸(U+2007, 한 자리 월은 두 칸 — 서식 견본대로).
 /// 날짜는 기준일 **전날** — 07시 보고에 넣는 사건 · 사고는 대개 전날 것이다(2026-12 사용자). 시각은 기준 시각 그대로(손으로 고치는 자리)
 fn situation_date(tm: &str) -> Option<Vec<Run>> {
@@ -983,6 +1134,12 @@ pub fn situation(
             Err(e) => made.skipped.push(format!("상황처리현황: {e}")),
         }
         placed.insert("상황날짜".to_string());
+    } else if ctx.kind == Kind::Daily {
+        // 소방 자료 없음 — 예시 4건은 두되 날짜 자리에 빨간 '예시', 글씨는 빨갛게(어제 날짜를 찍으면 실제 사건처럼 보인다)
+        if let Err(e) = fire::example(&mut doc) {
+            made.skipped.push(format!("상황처리현황 예시 표시: {e}"));
+        }
+        placed.insert("상황날짜".to_string());
     } else if names.contains("상황날짜")
         && let Some(r) = situation_date(&ctx.tm)
     {
@@ -1004,6 +1161,16 @@ pub fn situation(
     let daw_plain: String = daw.iter().map(|r| r.text.as_str()).collect();
     if !daw.is_empty() {
         rich.push(("다우지점".into(), daw));
+    }
+    // 받지 못한 핵심 칸 — 빈칸으로 두지 않고 빨간 글로
+    let (miss, mut miss_what) = missing_cells(ctx.kind, full, &names);
+    for (cell, text) in miss.into_iter().filter(|c| !placed.contains(&c.0)) {
+        let r = if jaenan_core::SIGUN.contains(&cell.as_str()) {
+            unknown_small()
+        } else {
+            red(&text)
+        };
+        rich.push((cell, vec![r]));
     }
     for (cell, runs) in rich {
         match doc.rich(&cell, &runs) {
@@ -1056,11 +1223,23 @@ pub fn situation(
                 if !ndms {
                     doc.drop_paras("NDMS날짜", 0, false)?;
                 }
+                if names.contains("NDMS내용")
+                    && let Some(n) = mois::guess_note(p)
+                {
+                    jaenan_core::temps::push_note(n);
+                }
                 for (k, v) in &train {
                     if names.contains(*k) && (ndms || !k.starts_with("NDMS")) {
-                        doc.fill(k, v)?;
+                        if *k == "NDMS내용" && mois::odd_season(p) {
+                            doc.rich(k, &[red(v)])?; // 여름에 '한파' 훈련 — 종류를 안 바꾼 것
+                        } else {
+                            doc.fill(k, v)?;
+                        }
                         placed.insert(k.to_string());
                     }
+                }
+                if p.missing {
+                    miss_what.push("행안부 일일상황");
                 }
                 doc.para_lines_with("예방활동", &mois::lines(p), Some(&mois::dot()))?;
                 made.rich.push("예방활동".into());
@@ -1088,6 +1267,20 @@ pub fn situation(
     if !daw_plain.is_empty() && !o.daw_off {
         vals.insert("다우지점".into(), daw_plain);
     }
+    if ctx.kind == Kind::Daily
+        && let Some(at) = other_hour(full, &ctx.tm)
+    {
+        // 표 위 글은 '(…, 금일 06:00 기준)' — 기온만 앞 정시 값이면 그 시각을 앞에 적는다(사용자 2026-12-27)
+        let r = vals.get("기준강수량").map(|s| s.trim()).unwrap_or("");
+        let t = match r {
+            "" | "none" => format!("기온 {at} 관측"),
+            r if r.starts_with(|c: char| c.is_ascii_digit()) => {
+                format!("기온 {at} 관측, 강수량 {r}")
+            }
+            r => format!("기온 {at} 관측, {r}"),
+        };
+        vals.insert("기준강수량".into(), t);
+    }
     for (k, v) in &vals {
         if placed.contains(k) || !names.contains(k) {
             continue;
@@ -1104,6 +1297,20 @@ pub fn situation(
         if let Err(e) = rain_layout(&mut doc, &vals) {
             made.skipped.push(format!("강수량 줄: {e}"));
         }
+        // 강수량이 통째로 없는 줄 — 빈칸이면 0mm 로 읽힌다. 첫 줄은 누름틀, 둘째 줄부터는 표에 더한 줄
+        let gone = if names.contains("1강") {
+            missing_rain(&vals)
+        } else {
+            vec![]
+        };
+        if !gone.is_empty() {
+            miss_what.push("강수량");
+        }
+        for k in gone {
+            if let Err(e) = rain_unknown(&mut doc, k) {
+                made.skipped.push(format!("강수량 '미확인' 표시: {e}"));
+            }
+        }
         // 조판 다듬기 — 단어 단위 줄 나눔 · 2.5줄→2줄 · 내어쓰기 · 문단 위 여백 · *, ※ 작은 맑은 고딕(jaenan_hwp::tidy)
         made.tidy = Some(doc.tidy(&jaenan_hwp::Tidy {
             fill_min_ratio: o.fit.0,
@@ -1113,6 +1320,12 @@ pub fn situation(
     } else if let Err(e) = doc.squeeze_widows(o.fit.0, o.fit.1) {
         // 기상상황보고 — 끝줄에 한두 글자만 넘어간 문단은 자간 · 장평으로 한 줄로(사용자 2026-12-15)
         made.skipped.push(format!("끝줄 끌어올리기: {e}"));
+    }
+    if !miss_what.is_empty() {
+        jaenan_core::temps::push_note(format!(
+            "받지 못한 자료 — {}. 보고서의 빨간 글씨 칸을 직접 확인하세요",
+            miss_what.join(" · ")
+        ));
     }
     std::fs::write(out, doc.export_hwpx()?).map_err(|e| e.to_string())?;
     Ok(made)
