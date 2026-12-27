@@ -453,6 +453,7 @@ pub fn run(job: &str, args: &Map<String, Value>, env: &Env) -> Result<Outcome, J
     };
     jaenan_reports::climate::set_temp_override(None);
     let _ = jaenan_reports::climate::take_raw(); // [범위] 창 견본은 PC 판 몫
+    o.log.extend(jaenan_core::temps::take_logs());
     o.notice.extend(jaenan_core::temps::take_notes());
     o.log.push(format!(
         "[서버] {job} — 기상청 자료 · 부른 주소 {}개",
@@ -922,7 +923,7 @@ fn situation(
             n("daw_total", 10) as usize,
         )
     } else {
-        vec![]
+        Some(vec![])
     };
     jaenan_core::steps::step("날씨누리 특보 지도");
     let maps = if kind == Kind::Weather {
@@ -951,7 +952,8 @@ fn situation(
         icon_dir: root.join("template/icons/weather"),
         logo: logo(env),
         maps,
-        daw,
+        daw_lost: daw.is_none(),
+        daw: daw.unwrap_or_default(),
         daw_off: false,
         alert_end: jaenan_reports::AlertEnd::from_opt(
             a.get("alert_end").and_then(Value::as_str),

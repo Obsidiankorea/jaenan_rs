@@ -45,14 +45,20 @@ pub struct Data {
     pub cur: Vec<Option<f64>>,
     /// 대신 채운 현재기온 칸 · 통보문을 못 받은 칸(빨간 글씨)
     pub red: Vec<(String, String)>,
+    /// 못 받은 그림 칸(작은 빨간 글)
+    pub lost_pics: Vec<(String, Vec<Run>)>,
     pub used: Option<String>,
     pub d1: NaiveDate,
     pub mins: Vec<Option<f64>>,
+    /// 단기예보를 받았나 — 못 받았으면 빈 칸은 '미확인'
+    pub mins_ok: bool,
     pub snow: Vec<Option<f64>>,
     /// 신적설을 받았나 — 못 받았으면 빈 칸이 '-'(눈 없음) 가 아니라 '미확인'
     pub snow_ok: bool,
     pub rain: Vec<Option<f64>>,
     pub daw: Vec<(f64, String, String)>,
+    /// 다우 지역을 뽑을 강수 표를 못 받았다 — 비가 없는 것과 다르다
+    pub daw_lost: bool,
     pub pics: Vec<Pic>,
     pub basis: Vec<crate::Basis>,
 }
@@ -198,6 +204,9 @@ pub fn gather(ctx: &mut Ctx, env: &Env, a: &GatherArgs) -> Data {
         .iter()
         .map(|s| now_t.iter().find(|x| x.0 == *s).map(|x| x.1))
         .collect();
+    if now_t.is_empty() {
+        c::note_temps_lost();
+    }
     let d1 = t.date() + Duration::days(1);
     let mins: Vec<Option<f64>> = SIGUN
         .iter()
@@ -206,27 +215,27 @@ pub fn gather(ctx: &mut Ctx, env: &Env, a: &GatherArgs) -> Data {
     let sn = c::new_snow(ctx, &env.root, t);
     let snow_ok = sn.is_some();
     if !snow_ok {
-        jaenan_core::temps::push_note(
-            "신적설을 받지 못함 — 적설량 칸은 '미확인', 직접 확인해 주세요".into(),
-        );
+        c::note_snow_lost();
     }
     let sn = sn.unwrap_or_default();
     let snow: Vec<Option<f64>> = SIGUN.iter().map(|s| sn.get(*s).map(|x| x.0)).collect();
-    let kind = ctx.kind;
-    ctx.kind = jaenan_core::Kind::Daily; // 시군 강수량은 일일상황보고 길(기상상황보고 종류는 건너뛴다)
-    let mut v = jaenan_core::Values::new();
-    let start12 = start.format("%Y%m%d%H%M").to_string();
-    jaenan_core::rain::fill_with(ctx, &mut v, Some(&start12), a.rain.as_ref());
-    ctx.kind = kind;
-    let rain: Vec<Option<f64>> = (1..=18)
-        .map(|n| v.get(&format!("{n}강")).and_then(|x| x.parse::<f64>().ok()))
-        .collect();
+    let rain = c::sigun_rain(ctx, start, t, a.rain.as_ref()); // 일일상황보고와 같은 셈
+    rain.note();
+    let rain = rain.nums();
     let daw = if a.daw.is_empty() {
         crate::daily_daw_kma(ctx, &env.root, 1, 3)
     } else {
-        a.daw.clone()
+        Some(a.daw.clone())
     };
-    let pics = c::slots(ctx, t, &a.pics, ["alert", "radar", "sat"], &a.boxes);
+    let mut lost_pics = vec![];
+    let pics = c::slots(
+        ctx,
+        t,
+        &a.pics,
+        ["alert", "radar", "sat"],
+        &a.boxes,
+        &mut lost_pics,
+    );
     let basis = vec![c::temp_basis(&used), c::fc_basis(issue)];
     Data {
         t,
@@ -237,13 +246,16 @@ pub fn gather(ctx: &mut Ctx, env: &Env, a: &GatherArgs) -> Data {
         st,
         cur,
         red,
+        lost_pics,
         used,
         d1,
         mins,
+        mins_ok: issue.is_some(),
         snow,
         snow_ok,
         rain,
-        daw,
+        daw_lost: daw.is_none(),
+        daw: daw.unwrap_or_default(),
         pics,
         basis,
     }
@@ -307,7 +319,7 @@ pub fn fill(env: &Env, d: &Data, s: &Show, out: &Path) -> Result<(), String> {
     });
     let table_on = s.alert == AlertMode::Table && !mine.is_empty() && d.st.is_some();
     let line = if d.st.is_none() {
-        "조회 실패 — 기상청(날씨누리 특보)에서 직접 확인".to_string()
+        crate::WRN_FAIL.to_string()
     } else if all.is_empty() {
         "발효 중인 특보 없음".to_string()
     } else {
@@ -398,41 +410,43 @@ pub fn fill(env: &Env, d: &Data, s: &Show, out: &Path) -> Result<(), String> {
     let tr = range(&tv, 1);
     let mut parts = vec![];
     if s.rows[0] {
-        parts.push(format!(
-            "현재기온 {}",
-            tr.as_ref().map(|x| x.2.as_str()).unwrap_or("-")
-        ));
+        parts.push(match &tr {
+            Some(x) => format!("현재기온 {}", x.2),
+            None => "현재기온 받지 못함".into(),
+        });
     }
     if s.rows[3] {
         parts.push(if rv.is_empty() {
-            "평균강우 -".into()
+            "평균강우 받지 못함".into()
         } else {
-            format!("평균강우 {:.1}mm", rv.iter().sum::<f64>() / rv.len() as f64)
+            let part = if rv.len() < SIGUN.len() {
+                format!("({}곳 중 {}곳 기준)", SIGUN.len(), rv.len())
+            } else {
+                String::new()
+            };
+            format!(
+                "평균강우 {:.1}mm{part}",
+                rv.iter().sum::<f64>() / rv.len() as f64
+            )
         });
     }
-    g.insert("기온강수".into(), parts.join("  "));
-    g.insert(
-        "기온기준".into(),
+    let temp_at = |hh: &str| {
         format!(
-            "{}.{}.({}) {}시 기준{}",
+            "{}.{}.({}){hh}{}",
             t.month(),
             t.day(),
             c::wd(t.date()),
-            d.used
-                .as_deref()
-                .unwrap_or(&t.format("%Y%m%d%H%M").to_string())
-                .get(8..10)
-                .unwrap_or(""),
             if s.rows[0] || s.rows[1] { " / ℃" } else { "" }
-        ),
-    );
+        )
+    };
+    let hh = d.used.as_deref().and_then(|u| u.get(8..10));
     g.insert(
-        "결빙".into(),
-        match &tr {
-            None => "※ 현재기온을 받지 못했습니다".into(),
-            Some((lo, _, txt)) => {
-                format!("※ 현재기온 {txt}로 도로결빙 위험은 {}", c::icing_risk(*lo))
-            }
+        "기온기준".into(),
+        match (hh, tr.is_some()) {
+            (Some(h), true) => temp_at(&format!(" {h}시 기준")),
+            // 못 받은 기온에 보고 시각을 적으면 받은 값처럼 읽힌다(못 받았다는 말은 바로 앞에 있다). 기온 줄이 없는 표면 강수의 시각이다
+            (_, false) if s.rows[0] => temp_at(""),
+            _ => temp_at(&format!(" {:02}시 기준", chrono::Timelike::hour(&t))),
         },
     );
     // 다우 지역 — 상위 셋, 지점 이름은 윗첨자('산청^삼장^ 9.0mm')
@@ -450,21 +464,51 @@ pub fn fill(env: &Env, d: &Data, s: &Show, out: &Path) -> Result<(), String> {
             )
         })
         .collect();
-    if !d.snow_ok {
-        // 신적설을 못 받음 — 칸이 좁아 작은 글씨로(그대로 두면 두 줄로 꺾인다)
-        for i in (1..=d.snow.len()).filter(|i| d.snow[i - 1].is_none()) {
-            rich.push((
-                format!("적설{i}"),
-                vec![Run {
-                    text: "미확인".into(),
-                    color: Some("#ff0000".into()),
-                    pt: Some(6.5),
-                    ..Default::default()
-                }],
-            ));
+    rich.extend(d.lost_pics.iter().cloned());
+    if d.st.is_none() {
+        rich.push(("특보".into(), table::red(&g["특보"])));
+    }
+    rich.push((
+        "기온강수".into(),
+        parts
+            .iter()
+            .enumerate()
+            .map(|(i, x)| Run {
+                text: format!("{}{x}", if i > 0 { "  " } else { "" }),
+                color: x.contains("받지 못함").then(|| "#ff0000".into()),
+                ..Default::default()
+            })
+            .collect(),
+    ));
+    match &tr {
+        None => rich.push((
+            "결빙".into(),
+            table::red("※ 현재기온을 받지 못함 — 직접 확인"),
+        )),
+        Some((lo, _, txt)) => {
+            g.insert(
+                "결빙".into(),
+                format!("※ 현재기온 {txt}로 도로결빙 위험은 {}", c::icing_risk(*lo)),
+            );
         }
     }
-    if d.daw.is_empty() {
+    // 못 받은 칸 — '-'(눈 · 비 없음, 아직 발표 전)와 다르게 작은 빨간 '미확인'
+    if tr.is_none() {
+        c::unknown_cells("현재", &d.cur, &mut rich);
+    }
+    if !d.mins_ok {
+        c::unknown_cells("가", &d.mins, &mut rich);
+    }
+    if !d.snow_ok {
+        c::unknown_cells("적설", &d.snow, &mut rich);
+    }
+    c::unknown_cells("강수", &d.rain, &mut rich);
+    if d.daw.is_empty() && d.daw_lost {
+        rich.push((
+            "다우".into(),
+            table::red(format!("※ 다우 지역 : {}", c::LOST_RAIN)),
+        ));
+    } else if d.daw.is_empty() {
         g.insert("다우".into(), "※ 다우 지역 : -".into());
     } else {
         let mut runs = vec![Run {

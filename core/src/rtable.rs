@@ -739,7 +739,7 @@ pub fn build(
     };
     if let Some(m) = missing(&t) {
         crate::temps::push_note(format!(
-            "강수 자료 일부({m})를 받지 못함 — 표의 '결측' 칸을 직접 확인해 주세요"
+            "강수 자료 일부({m})를 받지 못함 — '결측' · '받은 것만' 으로 적은 곳을 직접 확인해 주세요"
         ));
     }
     Some(t)

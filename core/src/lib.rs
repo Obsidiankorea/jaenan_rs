@@ -118,6 +118,8 @@ pub struct Full {
     pub temp_subs: Vec<temps::Sub>,
     /// 현재기온에 실제로 쓴 정시(YYYYMMDDHHMM) — 기준 정시 자료가 없으면 앞 정시. 하나도 못 받았거나 그 칸이 없는 보고서면 None
     pub temp_tm: Option<String>,
+    /// 물었는데 못 받은 칸 — 짝(아침 · 낮) 가운데 한쪽만 비어도 '값이 없는 날' 과 가른다
+    pub lost: Vec<String>,
 }
 
 /// 'YYYYMMDDHH[MM]' → '12.13. 06시'(분이 있으면 '12.13. 06:30'). 모양이 다르면 그대로
@@ -175,15 +177,26 @@ pub fn full(ctx: &mut Ctx, o: &Opts) -> Full {
     steps::step("파고 · 관측 기온");
     wave::fill(ctx, &mut v);
     // 관측으로 덮기(파이썬 차례: 오전은 create_weather_summary 안, 오후 · +0cc 는 단기기온 뒤)
+    let mut lost: Vec<String> = vec![];
     if !ctx.kind.skip("오전오후최저최고") {
+        let morning = obs::min_max_at(ctx, "04");
+        let now = ctx.now.format("%Y%m%d%H%M").to_string();
+        let day = tm.get(..8).unwrap_or("");
+        if morning.is_none() && now >= format!("{day}0430") {
+            lost.push("+0오전최저최고".into());
+        }
         v.insert(
             "+0오전최저최고".into(),
-            obs::min_max_at(ctx, "04")
+            morning
                 .map(|(lo, hi)| format!("{lo}~{hi}℃"))
                 .unwrap_or_else(|| "none".into()),
         );
         if let Some(a) = obs::afternoon_obs(ctx) {
             v.insert("+0오후최저최고".into(), a);
+        }
+        // 오늘 낮은 단기예보(지난 발표까지)나 관측에 늘 있다 — 지난 날짜를 다시 만드는 것만 빼고
+        if now.starts_with(day) && v.get("+0오후최저최고").is_none_or(|x| x == "none") {
+            lost.push("+0오후최저최고".into());
         }
     }
     if !ctx.kind.skip("관측최저최고") {
@@ -235,15 +248,26 @@ pub fn full(ctx: &mut Ctx, o: &Opts) -> Full {
         basis.push(("현재기온".into(), at));
     }
     basis.push(("기상개황(통보문)".into(), issued(&notice.issue)));
-    if o.rain_rows.as_ref().is_none_or(|r| !r.is_empty()) {
+    // 강수량 줄도 묻는 보고서만. 한 곳도 못 받았으면 기간을 적지 않는다
+    if o.rain_rows.as_ref().is_none_or(|r| !r.is_empty()) && !ctx.kind.skip("시간대별강수") {
         let st = o
             .precip_start
             .as_deref()
             .map(tm_text)
             .unwrap_or_else(|| "전일 00시".into());
-        basis.push(("강수량".into(), format!("{st} ~ {}", tm_text(&tm))));
+        basis.push((
+            "강수량".into(),
+            if (1..=18).all(|n| v.get(&format!("{n}강")).is_none_or(|x| x == "none")) {
+                "못 받음".into()
+            } else {
+                format!("{st} ~ {}", tm_text(&tm))
+            },
+        ));
     }
-    basis.push(("단기예보".into(), issued(&sh.issue)));
+    basis.push((
+        "단기예보".into(),
+        issued(if sh.got { &sh.issue } else { "" }),
+    ));
     basis.push(("디지털중기예보".into(), issued(&md.issue))); // 2026-12 부터 매일 18시 한 번
     basis.push(("기상특보".into(), alert_at(ctx, &v, o.alerts.now)));
     Full {
@@ -255,6 +279,7 @@ pub fn full(ctx: &mut Ctx, o: &Opts) -> Full {
         weekday,
         temp_subs,
         temp_tm,
+        lost,
     }
 }
 
@@ -291,7 +316,7 @@ mod basis_tests {
     impl Fetch for F {
         fn get(&mut self, url: &str) -> Result<Vec<u8>, String> {
             if self.up && url.contains("wrn_now_data") {
-                Ok("# 발효 중인 특보 없음\n".into())
+                Ok("#START7777\n# 발효 중인 특보 없음\n#7777END\n".into())
             } else if self.up && url.contains("nph-aws2_min") {
                 Ok("202612270600 155 0 0 0 0 0 0 3.2 0\n".into())
             } else {
@@ -325,6 +350,7 @@ mod basis_tests {
         assert_eq!(b["기상특보"], "12.27. 06:43 기준");
         assert_eq!(b["현재기온"], "12.27. 06시 관측");
         assert_eq!(b["기상개황(통보문)"], "못 받음");
+        assert_eq!(b["강수량"], "못 받음", "기간만 적으면 받은 것처럼 읽힌다");
         // 기상상황보고는 보고 시각의 특보를 묻는다 — 지난 시각이면 그 시각, 아직 안 온 시각이면 지금 것
         let b = at(Kind::Weather, "202612270600", true);
         assert_eq!(b["기상특보"], "12.27. 06시 기준");

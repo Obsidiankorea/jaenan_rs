@@ -99,6 +99,8 @@ impl Sub {
 thread_local! {
     /// 이번 작업에서 사람이 꼭 봐야 할 것(대신 채운 현재기온 등) — 앱이 작업 끝에 `take_notes` 로 꺼내 팝업
     static NOTES: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// 알아 두면 되는 것(두어 시군만 못 받은 강수량 등) — 팝업 없이 로그 줄로만
+    static LOGS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 pub fn push_note(s: String) {
     NOTES.with(|n| {
@@ -108,7 +110,31 @@ pub fn push_note(s: String) {
         }
     });
 }
+/// 로그에만 남길 줄 — 거의 늘 있는 작은 빠짐까지 팝업을 띄우면 정작 볼 것을 안 보게 된다(사용자 2026-12-27)
+pub fn push_log(s: String) {
+    LOGS.with(|n| {
+        let mut n = n.borrow_mut();
+        if !n.contains(&s) {
+            n.push(s);
+        }
+    });
+}
+/// [`push_log`] 줄을 꺼낸다 — [`take_notes`] 보다 먼저(거기서 비운다)
+pub fn take_logs() -> Vec<String> {
+    LOGS.with(|n| std::mem::take(&mut *n.borrow_mut()))
+}
+/// 18개 시군 가운데 이만큼부터 빠져야 팝업 — 한두 곳의 관측 장비는 거의 늘 비어 있다
+pub const LOST_MANY: usize = 4;
+/// 시군 몇 곳이 빠졌다 — 많으면 팝업, 두어 곳이면 로그 줄로만
+pub fn push_lost(n: usize, s: String) {
+    if n >= LOST_MANY {
+        push_note(s);
+    } else if n > 0 {
+        push_log(s);
+    }
+}
 pub fn take_notes() -> Vec<String> {
+    take_logs();
     let mut v = merge_notes(NOTES.with(|n| std::mem::take(&mut *n.borrow_mut())));
     v.extend(crate::source::take_old()); // 기한 지난 자료로 만든 것 — 보고서 하나에 한 줄
     v
@@ -274,6 +300,22 @@ pub fn fill(ctx: &mut Ctx, v: &mut Values) -> (Vec<Sub>, Option<String>) {
 
 #[cfg(test)]
 mod merge_tests {
+    /// 두어 곳은 로그로만, 많으면 팝업으로 — 지난 작업의 로그는 다음 작업에 섞이지 않는다
+    #[test]
+    fn 두어_시군이_빠진_것은_팝업하지_않는다() {
+        use super::*;
+        take_notes();
+        push_lost(0, "없음".into());
+        push_lost(3, "세 곳".into());
+        push_lost(3, "세 곳".into());
+        push_lost(4, "네 곳".into());
+        assert_eq!(take_logs(), vec!["세 곳"]);
+        assert_eq!(take_notes(), vec!["네 곳"]);
+        push_log("남은 줄".into());
+        take_notes();
+        assert!(take_logs().is_empty());
+    }
+
     #[test]
     fn 같은_까닭의_현재기온_줄은_한_줄로() {
         let n = |c: &str, s: u32, h: &str| {

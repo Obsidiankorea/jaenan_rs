@@ -311,14 +311,18 @@ fn parse_row(l: &str) -> Option<Row> {
     })
 }
 
-/// (지난 분석, 이번 발표 [현재 + 예측…], 하루 앞 발표 같은 꼴) — t(KST) 이전 마지막 발표
-pub fn data(ctx: &mut Ctx, ty: &Typhoon, t: NaiveDateTime) -> (Vec<Row>, Vec<Row>, Vec<Row>) {
+/// (지난 분석, 이번 발표 [현재 + 예측…], 하루 앞 발표 같은 꼴 — 못 받으면 None)
+type Data = (Vec<Row>, Vec<Row>, Option<Vec<Row>>);
+const DATA_FAIL: &str = "태풍 발표 자료를 기상청에서 받지 못했습니다 — 잠시 뒤 다시 만들어 주세요";
+
+/// t(KST) 이전 마지막 발표. 못 받은 것(Err)과 발표가 없는 것(빈 목록)은 다르다
+pub fn data(ctx: &mut Ctx, ty: &Typhoon, t: NaiveDateTime) -> Result<Data, String> {
     let (yy, typ) = (ty.yy, ty.typ);
     let all: Vec<Row> = get_lines(
         ctx,
         &format!("typ_data.php?YY={yy}&typ={typ}&seq=&mode=0&disp=0&help=0"),
     )
-    .unwrap_or_default()
+    .ok_or(DATA_FAIL)?
     .iter()
     .filter_map(|l| parse_row(l))
     .collect();
@@ -327,14 +331,13 @@ pub fn data(ctx: &mut Ctx, ty: &Typhoon, t: NaiveDateTime) -> (Vec<Row>, Vec<Row
         an = all;
     }
     if an.is_empty() {
-        return (vec![], vec![], vec![]);
+        return Ok((vec![], vec![], Some(vec![])));
     }
-    let mut issue = |seq: i32| -> Vec<Row> {
+    let mut issue = |seq: i32| -> Option<Vec<Row>> {
         let rows: Vec<Row> = get_lines(
             ctx,
             &format!("typ_data.php?YY={yy}&typ={typ}&seq={seq}&mode=1&disp=0&help=0"),
-        )
-        .unwrap_or_default()
+        )?
         .iter()
         .filter_map(|l| parse_row(l))
         .collect();
@@ -350,13 +353,17 @@ pub fn data(ctx: &mut Ctx, ty: &Typhoon, t: NaiveDateTime) -> (Vec<Row>, Vec<Row
             .collect();
         fc.sort_by_key(|r| r.tm);
         out.extend(fc);
-        out
+        Some(out)
     };
     let last = an.last().unwrap().seq;
     let prev = 1.max(last - 4);
-    let now = issue(last);
-    let before = if prev < last { issue(prev) } else { vec![] };
-    (an, now, before)
+    let now = issue(last).ok_or(DATA_FAIL)?;
+    let before = if prev < last {
+        issue(prev)
+    } else {
+        Some(vec![])
+    };
+    Ok((an, now, before))
 }
 
 /// 2026 정량 강도 1~5(25 · 33 · 44 · 54 m/s), 17 m/s 미만은 TD
@@ -979,6 +986,8 @@ struct Common {
     fc: Vec<Row>,
     g: BTreeMap<String, String>,
     pics: Vec<Pic>,
+    /// 못 받은 것을 적을 칸 — 빨간 글
+    rich: Vec<(String, Vec<Run>)>,
 }
 
 /// 예상경로 · 회의 공통(_공통) — 머리 글 · 표 · 진로도(지금 · 하루 앞)
@@ -991,7 +1000,16 @@ fn common(
 ) -> Result<Common, String> {
     let t = climate::base_time(ctx);
     let ty = pick(ctx, t, a.typ, a.any_state)?;
-    let (an, fc, before) = data(ctx, &ty, t);
+    let (an, fc, before) = data(ctx, &ty, t)?;
+    let mut rich = vec![];
+    if before.is_none() {
+        jaenan_core::temps::push_note(
+            "예상진로 비교 — 하루 앞 발표를 받지 못함, 직접 확인해 주세요".into(),
+        );
+        let s = "하루 앞 발표 받지 못함"; // 머리 칸 한 줄에 드는 길이
+        rich.push(("비교시각1".into(), crate::table::red(s)));
+    }
+    let before = before.unwrap_or_default();
     if fc.is_empty() {
         return Err(format!("제{}호 태풍 발표 자료가 없다", ty.typ));
     }
@@ -1058,6 +1076,7 @@ fn common(
         fc,
         g,
         pics,
+        rich,
     })
 }
 
@@ -1080,7 +1099,7 @@ pub fn route(ctx: &mut Ctx, env: &Env, a: &TyphoonArgs, out: &Path) -> Result<()
         "template/서버/풍수해/04_태풍예상경로보고.template",
         c.g,
         c.pics,
-        vec![],
+        c.rich,
         out,
     )
 }
@@ -1095,6 +1114,7 @@ pub fn meeting(ctx: &mut Ctx, env: &Env, a: &TyphoonArgs, out: &Path) -> Result<
         fc,
         mut g,
         pics,
+        mut rich,
     } = c;
     let (n, nm) = (ty.typ, ty.name.clone());
     g.insert(
@@ -1104,7 +1124,7 @@ pub fn meeting(ctx: &mut Ctx, env: &Env, a: &TyphoonArgs, out: &Path) -> Result<
     let (sum, days, precip, _) = climate::outlook_parts(ctx, t.date());
     let lost = sum.is_empty() && days.is_empty(); // 통보문을 못 받음
     let head = regex::Regex::new(r"^(\S+), (\d+일)$").unwrap();
-    let (mut rich, mut drops) = (vec![], vec![]);
+    let mut drops = vec![];
     for i in 1..=3usize {
         if let Some((h, b)) = days.get(i - 1) {
             let h = head.replace(h, "$1($2)").to_string();

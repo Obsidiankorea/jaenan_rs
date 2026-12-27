@@ -2,7 +2,7 @@
 //! (기간정하기 · 자료모으기 · 글값들 · 특보이력_발표 · 이력묶기 · 현재특보글 · 기상청순간최대풍속 · 풍속칸값) · `server/river`(하천 수위).
 //!
 //! 차례(rhwp_pictures.mjs 와 같다): 그림 → 조각 글자 → 문단 목록 → 문단 지우기 → 표(누름틀 자리에 새로) → 글자 칸 → 예시 글 바꾸기.
-//! shortcut: 특보 이력은 기상청 '특보자료'(wrn_met_data) 길만 — 두 번 다 못 받으면 현황 훑기 대신 '받지 못했다'로 적는다.
+//! shortcut: 특보 이력은 기상청 '특보자료'(wrn_met_data) 길만 — 두 번 다 못 받으면 현황 훑기 대신 '받지 못함'으로 적는다.
 //! 강우 · 풍속은 기상청 AWS 가 기본. 상황판단회의는 이 PC(행망)에서 만들 때 스방 [강우/강풍] 기간누적 · 강풍 목록을 고를 수 있다(MeetingArgs.rain_bangjae · wind_bangjae, 서버판은 늘 기상청).
 //! shortcut: 옛 서식의 3시간 예상강우 16칸([예상강우N] · [예상범례])은 없다 — 지금 서식은 [분포도] 한 칸.
 
@@ -392,7 +392,7 @@ pub fn group_history(lines: &[Hist]) -> Vec<Group> {
 #[allow(clippy::type_complexity)]
 pub fn now_alert_text(now: &Option<Vec<Row>>, kinds: &[String], end: NaiveDateTime) -> String {
     let Some(rows) = now else {
-        return "조회 실패 — 기상청(날씨누리 특보)에서 직접 확인".into();
+        return crate::WRN_FAIL.into();
     };
     let mut g: Vec<((String, String, bool, Option<NaiveDateTime>), Vec<String>)> = vec![];
     for r in rows.iter().filter(|r| kinds.contains(&r.wrn)) {
@@ -442,9 +442,12 @@ pub fn now_alert_text(now: &Option<Vec<Row>>, kinds: &[String], end: NaiveDateTi
         .join(", ")
 }
 
+/// 특보 이력을 통째로 못 받은 칸
+const HIST_FAIL: &str = "특보 이력을 받지 못함 — 직접 확인";
+
 fn fail_text(h: &History) -> String {
     match h.fail {
-        -1 => " ※ 특보 이력을 받지 못했다 — 기상청에서 직접 확인".into(),
+        // 통째로 못 받았으면(-1) 이 줄은 '특보 조회 실패', 이력 칸에도 적혀 있다 — 같은 말을 거듭하지 않는다
         n if n > 0 => {
             format!(" ※ 특보 조회 {n}번 실패 — 빠진 발표·해제가 있을 수 있어 기상청에서 직접 확인")
         }
@@ -593,7 +596,7 @@ pub fn wind_fields(w: &Option<Vec<Option<f64>>>, g: &mut BTreeMap<String, String
     let Some(w) = w else {
         g.insert(
             "풍속순위".into(),
-            "※ 순간최대풍속을 받지 못했다(기상청 조회 실패) — 기상청에서 직접 확인".into(),
+            "※ 순간최대풍속을 받지 못함 — 기상청에서 직접 확인".into(),
         );
         return;
     };
@@ -651,7 +654,7 @@ fn plain(t: &str) -> Run {
     }
 }
 
-/// 3시간 강수량 분포도(사흘, 칸 폭 꽉) — 분포도그림. 앞으로의 칸을 하나도 못 받으면 None(칸에 받지 못했다고 적는다)
+/// 3시간 강수량 분포도(사흘, 칸 폭 꽉) — 분포도그림. 앞으로의 칸을 하나도 못 받으면 None(칸에 그렇게 적는다)
 fn dist_map(ctx: &mut Ctx, end: NaiveDateTime, days: i64) -> (Option<Vec<u8>>, NaiveDateTime) {
     climate::dist_map(ctx, end, "R06", "3", days)
 }
@@ -664,7 +667,7 @@ fn nature_basis(
     fail: i32,
     issue: Option<NaiveDateTime>,
     dist: Option<NaiveDateTime>,
-    rain: Option<&Option<rtable::Table>>,
+    rain: Option<(&climate::SigunRain, &Option<rtable::Table>)>,
 ) -> Vec<crate::Basis> {
     let m = |t: NaiveDateTime| t.format("%m.%d. %H:%M").to_string();
     let last = groups.iter().filter_map(|g| g.fc).max();
@@ -699,8 +702,12 @@ fn nature_basis(
             t.format("%m.%d. %H시 발표").to_string(),
         ));
     }
-    if let Some(tb) = rain {
-        let mut at = format!("{} ~ {}", m(start), m(end));
+    if let Some((r, tb)) = rain {
+        let mut at = if r.lost().len() == SIGUN.len() {
+            "못 받음".to_string()
+        } else {
+            format!("{} ~ {}", m(start), m(r.end))
+        };
         if let Some(t) = tb {
             at += " · 시·군별 표 기상청 AWS";
             if t.latest - end > Duration::minutes(15) {
@@ -839,7 +846,8 @@ pub fn nature(
     step("3시간 강수량 분포도");
     let (dist, dist_issue) = dist_map(ctx, end, a.dist_days.clamp(1, 3));
     step("시군 강우");
-    let (vals, avg) = climate::sigun_rain(ctx, start, end);
+    let rain = climate::sigun_rain(ctx, start, end, None);
+    rain.note();
     step("시군별 강수 표");
     let tb = climate::rain_table(ctx, &env.root, start, end);
     let basis = now_min(ctx, end);
@@ -875,11 +883,14 @@ pub fn nature(
     g.insert("기준시각".into(), basis_text(end));
     g.insert("연도".into(), end.year().to_string());
     g.insert("분포기준".into(), natural::short_time(basis));
-    g.insert(
-        "현재특보".into(),
-        now_alert_text(&hist.now, &a.wrn, end) + &fail_text(&hist),
-    );
-    g.insert("누적평균강우량".into(), climate::avg_text(avg, start, end));
+    let mut rich: Vec<(String, Vec<Run>)> = vec![];
+    let now_t = now_alert_text(&hist.now, &a.wrn, end) + &fail_text(&hist);
+    if hist.now.is_none() {
+        rich.push(("현재특보".into(), table::red(now_t)));
+    } else {
+        g.insert("현재특보".into(), now_t);
+    }
+    rain.put_avg("누적평균강우량", start, &mut g, &mut rich);
     g.insert(
         "기상전망1".into(),
         lines.first().cloned().unwrap_or_else(|| "-".into()),
@@ -889,26 +900,37 @@ pub fn nature(
         lines.get(1).cloned().unwrap_or_else(|| "-".into()),
     );
     g.insert("예상강수량".into(), precip);
-    for (i, v) in vals.iter().enumerate() {
-        g.insert(format!("{}강", i + 1), v.clone());
+    // 못 받은 시군 — 빈칸이면 비가 없던 것으로 읽힌다
+    for (i, (v, n)) in rain.vals.iter().zip(rain.nums()).enumerate() {
+        if n.is_some() {
+            g.insert(format!("{}강", i + 1), v.clone());
+        } else {
+            rich.push((format!("{}강", i + 1), climate::unknown_run()));
+        }
     }
     if wind_on {
         wind_fields(&wind, &mut g);
+        if wind.is_none() {
+            rich.push(("풍속순위".into(), table::red(&g["풍속순위"])));
+        }
     }
     let mut pics = vec![];
-    for (f, p) in [
-        ("특보", pic_alert),
-        ("누적강수", pic_acc),
-        ("레이더", pic_radar),
+    let mut lost = vec![];
+    for (f, name, p) in [
+        ("특보", "특보 지도", pic_alert),
+        ("누적강수", "누적강수 분포도", pic_acc),
+        ("레이더", "레이더 영상", pic_radar),
     ] {
-        if let Some(p) = p {
-            pics.push(Pic {
+        match p {
+            Some(p) => pics.push(Pic {
                 field: f.into(),
                 png: p,
                 fit: PicFit::Cover(None),
-            });
+            }),
+            None => lost.push((f.to_string(), name)),
         }
     }
+    climate::lost_pics(lost, &mut rich);
     step("한글 채우기");
     let mut doc = Doc::open_path(crate::tpl(
         &env.root,
@@ -922,7 +944,7 @@ pub fn nature(
         hist.fail,
         issue,
         dist.is_some().then_some(dist_issue),
-        Some(&tb),
+        Some((&rain, &tb)),
     );
     match dist {
         Some(p) => pics.push(Pic {
@@ -930,13 +952,7 @@ pub fn nature(
             png: p,
             fit: PicFit::Width(None),
         }),
-        None if names.contains("분포도") => {
-            g.insert(
-                "분포도".into(),
-                "3시간 강수량 분포도를 받지 못했다 — 방재기상플랫폼에서 직접 확인".into(),
-            );
-        }
-        None => {}
+        None => rich.push(("분포도".into(), climate::red_run(climate::DIST_FAIL))),
     }
     if names.contains("로고")
         && let Some(l) = &env.logo
@@ -947,10 +963,6 @@ pub fn nature(
             fit: PicFit::Width(Some(11.0)),
         });
     }
-    let mut rich: Vec<(String, Vec<Run>)> = vec![];
-    if let Some(t) = g.get("분포도") {
-        rich.push(("분포도".into(), climate::red_run(t.as_str()))); // 못 받았다는 글
-    }
     if lines.len() > 2 {
         rich.push(("기상전망2".into(), vec![plain(&lines[1..].join("\n"))]));
     }
@@ -958,11 +970,11 @@ pub fn nature(
         rich.push(("기상전망1".into(), table::red(jaenan_core::notice::LOST)));
         rich.push(("예상강수량".into(), table::red(&g["예상강수량"])));
     }
-    let picked = daw_pick(&a.daw_mode, &tb, &vals);
+    let picked = daw_pick(&a.daw_mode, &tb, &rain.vals);
     let dr = daw_runs(&picked);
     // 받지 못한 것 — 고르는 데 쓴 값이 하나도 없거나(시군), 표의 총계가 결측(지점)
     let daw_lost = if a.daw_mode == "sigun" {
-        vals.iter().all(|v| v.parse::<f64>().is_err())
+        rain.lost().len() == SIGUN.len()
     } else {
         tb.as_ref().is_none_or(|t| t.avg.total.is_nan())
     };
@@ -997,19 +1009,17 @@ pub fn nature(
     if !groups.is_empty() {
         table::make(&mut doc, "특보이력", &history_grid(&groups, &a.stage))?;
         g.insert("특보이력".into(), String::new());
+    } else if hist.fail == -1 {
+        doc.rich("특보이력", &table::red(HIST_FAIL))?;
     } else {
         g.insert(
             "특보이력".into(),
-            if hist.fail == -1 {
-                "특보 이력을 받지 못했다(기상청 조회 실패) — 기상청에서 직접 확인".into()
-            } else {
-                format!("기간 중 발표된 {} 특보 없음", a.wrn.join("·"))
-                    + &if hist.fail > 0 {
-                        format!(" — 다만 기상청 조회 {}번 실패, 직접 확인", hist.fail)
-                    } else {
-                        String::new()
-                    }
-            },
+            format!("기간 중 발표된 {} 특보 없음", a.wrn.join("·"))
+                + &if hist.fail > 0 {
+                    format!(" — 다만 기상청 조회 {}번 실패, 직접 확인", hist.fail)
+                } else {
+                    String::new()
+                },
         );
     }
     match &tb {
@@ -1712,7 +1722,8 @@ pub fn meeting(
     });
     // 기본(기상청 AWS)은 원래 글 그대로 — 스방일 때만 꼬리 줄에 (스방)
     let rain_by = if given.is_some() { "(스방)" } else { "" };
-    let (vals, avg) = climate::sigun_rain_with(ctx, start, end, given.as_ref());
+    let rain = climate::sigun_rain(ctx, start, end, given.as_ref());
+    rain.note();
     step("통보문");
     let (lines, precip, issue) = outlook_lines(ctx, end);
     step("산사태 · 조위");
@@ -1815,10 +1826,7 @@ pub fn meeting(
                 g.insert(k.into(), "-".into());
             }
             if hist.fail != 0 {
-                rich.push((
-                    "특보지역".into(),
-                    table::red("특보 이력을 받지 못함 — 직접 확인"),
-                ));
+                rich.push(("특보지역".into(), table::red(HIST_FAIL)));
             }
             g.insert(
                 "특보지역".into(),
@@ -1897,13 +1905,7 @@ pub fn meeting(
             png: p,
             fit: PicFit::Width(None),
         }),
-        None if names.contains("분포도") => {
-            g.insert(
-                "분포도".into(),
-                "3시간 강수량 분포도를 받지 못했다 — 방재기상플랫폼에서 직접 확인".into(),
-            );
-        }
-        None => {}
+        None => rich.push(("분포도".into(), climate::red_run(climate::DIST_FAIL))),
     }
     let mut paras: Vec<(String, Vec<Vec<ParaRun>>)> =
         [("중점유의사항", &a.focus), ("조치계획", &a.actions)]
@@ -1920,7 +1922,7 @@ pub fn meeting(
         if groups.is_empty() && hist.fail != 0 {
             // 사유에 특보 줄이 없는 까닭 — '특보 없음' 으로 읽히지 않게
             let mut l = open[0][0].clone();
-            l.text = "    * 특보 이력을 받지 못함 — 직접 확인".into();
+            l.text = format!("    * {HIST_FAIL}");
             l.pt = Some(12.0);
             l.color = Some("#ff0000".into());
             open.insert(1, vec![l]);
@@ -1964,9 +1966,6 @@ pub fn meeting(
             ));
         }
     }
-    if let Some(t) = g.get("분포도") {
-        rich.push(("분포도".into(), climate::red_run(t.as_str()))); // 못 받았다는 글
-    }
     if g["기상전망3"].contains('\n') {
         rich.push(("기상전망3".into(), vec![plain(&g["기상전망3"])]));
     }
@@ -2002,16 +2001,16 @@ pub fn meeting(
     let mut wf = BTreeMap::new();
     wind_fields(&wind, &mut wf);
     let winds: Vec<String> = (1..=18).map(|i| wf[&format!("{i}풍")].clone()).collect();
-    let avg_t = climate::avg_text(avg, start, end);
+    // 하나도 못 받았으면 '-' 가 아니라 그렇게 — 표가 빨갛게 찍는다([`table::make`])
+    let avg_t = rain
+        .avg_text(start)
+        .unwrap_or_else(|| climate::LOST_RAIN.into());
     for (f, head, v, last) in [
         (
             "표_강우",
             "강우(㎜)",
-            vals.clone(),
-            format!(
-                "※ 누적 평균강우량{rain_by} : {}",
-                if avg_t.is_empty() { "-" } else { &avg_t }
-            ),
+            rain.vals.clone(),
+            format!("※ 누적 평균강우량{rain_by} : {avg_t}"),
         ),
         (
             "표_풍속",

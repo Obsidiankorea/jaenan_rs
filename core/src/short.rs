@@ -223,6 +223,8 @@ pub struct Short {
     pub plus4: [Option<String>; 6],
     /// 쓴 발표 시각('YYYYMMDDHHMM' — 못 물으면 빈 글)
     pub issue: String,
+    /// 그 발표의 줄을 정말 받았나 — 발표 시각만 알고 전국 파일을 못 받는 때가 있다
+    pub got: bool,
 }
 
 fn none() -> String {
@@ -237,6 +239,7 @@ pub fn run(ctx: &mut Ctx) -> Short {
         wg: std::array::from_fn(|_| std::array::from_fn(|_| none())),
         plus4: Default::default(),
         issue: String::new(),
+        got: false,
     };
     let (issue, url) = match latest_issue(ctx) {
         Some(i) => {
@@ -294,6 +297,7 @@ pub fn run(ctx: &mut Ctx) -> Short {
 
     // ── 날씨 · 강수확률(+1~+3) — 같은 발표를 다시 받는다(파이썬도 따로 부른다) ──
     let fc = rows(ctx, &url);
+    s.got = !all.is_empty() || !fc.is_empty();
     let wf_summary = |rs: &[&Row]| -> Option<String> {
         let mut order: Vec<(String, usize)> = vec![];
         for r in rs {
@@ -471,7 +475,7 @@ mod tests {
             vec![],
         );
         let (s, notes) = run_at(&mut f, (17, 45));
-        assert_eq!(s.issue, "202612261700");
+        assert_eq!((s.issue.as_str(), s.got), ("202612261700", true));
         assert_eq!(s.c[1][0], "3", "17시 발표의 내일 아침");
         assert_eq!(s.c[0][2], "9", "오늘 낮은 바로 앞 11시 발표에서");
         assert!(notes.is_empty(), "{notes:?}");

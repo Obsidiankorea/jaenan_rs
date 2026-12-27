@@ -242,11 +242,7 @@ fn render_in(kind: Kind, tm: &str, over: &Value, fresh: bool) -> Result<Value, S
     if regather {
         log.extend(cache.g.tail.iter().cloned());
     }
-    log.extend(
-        jaenan_core::temps::take_notes()
-            .into_iter()
-            .map(|n| format!("📢 {n}")),
-    );
+    local::notes(&mut log);
     Ok(json!({
         "pages": pages,
         "log": log,

@@ -235,6 +235,8 @@ pub struct WeatherOpts {
     /// 일일상황보고 [다우지점] — [(mm, 시군, 지점)] 넣을 차례대로. 비면 칸을 건드리지 않는다
     /// (서버판 `_일일다우조각` 이 [] 일 때 — 비 온 곳이 없거나, '강우/강풍 보고서 기준'인데 스방을 못 받았다)
     pub daw: Vec<(f64, String, String)>,
+    /// [다우지점] 을 뽑을 기상청 강수 표를 못 받았다 — 빈칸(비 온 곳 없음) 대신 그렇게 적는다
+    pub daw_lost: bool,
     /// 일일상황보고 [다우지점] 줄을 뺀다(고르기 창의 다우지점 체크를 끔) — 그 문단을 지운다
     pub daw_off: bool,
     /// 특보 줄 끝 ' 해제 …' — 지금처럼(Plain) · 해제 일시 전체 위첨자(Sup) · 덧말(Ruby, 아래면 true)
@@ -728,13 +730,13 @@ pub fn daw_runs(picks: &[(f64, String, String)]) -> Vec<Run> {
 }
 
 /// 일일상황보고 [다우지점] 기상청 AWS 길 — 이틀 누계 상위, 시군당 per · 모두 total(서버판 `_다우지점조각`: build_rain_table(days=2) → 다우지점고르기).
-/// 강수 표를 못 만들면 [](칸을 비운다)
+/// 강수 표를 못 만들었거나 하나도 못 받았으면 None — 빈 목록(비 온 곳 없음)과 다르다
 pub fn daily_daw_kma(
     ctx: &mut Ctx,
     root: &Path,
     per: usize,
     total: usize,
-) -> Vec<(f64, String, String)> {
+) -> Option<Vec<(f64, String, String)>> {
     use jaenan_core::rtable;
     let base = chrono::NaiveDateTime::parse_from_str(
         &format!(
@@ -749,9 +751,9 @@ pub fn daily_daw_kma(
     )
     .ok();
     let st = rtable::load_stations(root);
-    rtable::build(ctx, &st, base, 2, None, true)
-        .map(|t| rtable::top_stations(&t, per, total))
-        .unwrap_or_default()
+    let t = rtable::build(ctx, &st, base, 2, None, true)?;
+    let top = rtable::top_stations(&t, per, total);
+    (!top.is_empty() || !t.avg.total.is_nan()).then_some(top)
 }
 
 /// 무엇을 넣었나(로그 · 시험)
@@ -845,16 +847,34 @@ fn missing_cells(
         group("내일 파고", vec!["+1파고".into()], UNKNOWN);
     }
     // 날마다 날씨 표 — 단기예보(+1~+3일) · 중기예보(+5일부터). 사이의 4일째는 둘 다 받은 날에도 비는 때가 있어, 한쪽이라도 못 받은 날에만
+    // 날씨와 기온은 따로 받는다(중기는 주소도 다르다) — 둘 다 없으면 한 이름으로, 한쪽만 없으면 그쪽만
     let day = |d: i32| -> Vec<String> {
-        ["w1", "w2", "w", "g1", "g2", "g", "c"]
+        ["w1", "w2", "w", "g1", "g2", "g"]
             .iter()
             .map(|x| format!("+{d}{x}"))
             .collect()
     };
-    let short = group("단기예보 날씨", (1..=3).flat_map(day).collect(), UNKNOWN);
-    let mid = group("중기예보 날씨", (5..=10).flat_map(day).collect(), UNKNOWN);
-    if short || mid {
-        group("4일째 날씨", day(4), UNKNOWN);
+    let mut pair = |days: std::ops::RangeInclusive<i32>, wx: &'static str, ta: &'static str| {
+        let w: Vec<String> = days.clone().flat_map(day).collect();
+        let c: Vec<String> = days.map(|d| format!("+{d}c")).collect();
+        if group(wx, [w.clone(), c.clone()].concat(), UNKNOWN) {
+            return (true, true);
+        }
+        (group(wx, w, UNKNOWN), group(ta, c, UNKNOWN))
+    };
+    let short = pair(1..=3, "단기예보 날씨", "단기예보 기온");
+    let mid = pair(5..=10, "중기예보 날씨", "중기예보 기온");
+    match (short.0 || mid.0, short.1 || mid.1) {
+        (true, true) => {
+            pair(4..=4, "4일째 날씨", "4일째 기온");
+        }
+        (true, false) => {
+            group("4일째 날씨", day(4), UNKNOWN);
+        }
+        (false, true) => {
+            group("4일째 기온", vec!["+4c".into()], UNKNOWN);
+        }
+        _ => {}
     }
     // 기상상황보고의 아침(최저) · 낮(최고) 기온 — 단기예보와 오늘 관측에서. 하루치가 둘 다 없을 때만
     for (i, name) in [
@@ -866,7 +886,15 @@ fn missing_cells(
     .enumerate()
     {
         let keys = ["오전최저최고", "오후최저최고"].map(|k| format!("+{i}{k}"));
-        group(name, keys.to_vec(), UNKNOWN);
+        if group(name, keys.to_vec(), UNKNOWN) || i > 0 {
+            continue;
+        }
+        // 오늘 것은 아침 · 낮을 따로 묻는다 — 물었는데 못 받은 쪽만
+        for (k, name) in keys.into_iter().zip(["오늘 아침 기온", "오늘 낮 기온"]) {
+            if full.lost.contains(&k) {
+                group(name, vec![k], UNKNOWN);
+            }
+        }
     }
     (cells, what)
 }
@@ -1165,7 +1193,10 @@ pub fn situation(
         }
         placed.insert("다우지점".to_string());
     }
-    let daw = if names.contains("다우지점") && !o.daw_off {
+    let daw_lost = o.daw_lost && o.daw.is_empty() && names.contains("다우지점") && !o.daw_off;
+    let daw = if daw_lost {
+        vec![run(DAW_HEAD), red(climate::LOST_RAIN)]
+    } else if names.contains("다우지점") && !o.daw_off {
         daw_runs(&o.daw)
     } else {
         vec![]
@@ -1177,6 +1208,9 @@ pub fn situation(
     }
     // 받지 못한 핵심 칸 — 빈칸으로 두지 않고 빨간 글로
     let (miss, mut miss_what) = missing_cells(ctx.kind, full, &names);
+    if daw_lost {
+        miss_what.push("다우지점");
+    }
     for (cell, text) in miss.into_iter().filter(|c| !placed.contains(&c.0)) {
         let r = if jaenan_core::SIGUN.contains(&cell.as_str()) {
             unknown_small()

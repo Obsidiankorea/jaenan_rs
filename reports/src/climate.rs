@@ -86,11 +86,18 @@ pub fn forecast_temps(ctx: &mut Ctx) -> (Forecast, Option<NaiveDateTime>) {
     };
     let mut best: HashMap<(NaiveDate, &'static str, &'static str), (String, f64)> = HashMap::new();
     let mut out: Forecast = HashMap::new();
+    MID_ISSUE.with(|m| m.set(None)); // 지난 작업 것
+    let lost = || {
+        jaenan_core::temps::push_note(
+            "단기예보 기온을 받지 못함 — 보고서에 그렇게 적음, 직접 확인해 주세요".into(),
+        );
+    };
     let url = format!(
         "{}/typ01/url/fct_afs_dl.php?reg=&tmfc1=&tmfc2=&disp=0&help=0&authKey=",
         natural::API
     );
     let Some(t) = kma::get_text(ctx.fetch, &url) else {
+        lost();
         return (out, None);
     };
     for line in t.lines() {
@@ -122,6 +129,9 @@ pub fn forecast_temps(ctx: &mut Ctx) -> (Forecast, Option<NaiveDateTime>) {
         .map(|v| v.0.clone())
         .max()
         .and_then(|s| NaiveDateTime::parse_from_str(&s, "%Y%m%d%H%M").ok());
+    if issue.is_none() {
+        lost();
+    }
     // ⚠️ tmfc1 · tmfc2 없이 부르면 머리줄만 온다(2026-11-27) — 발표 여럿은 아래에서 늦은 것만 쓴다
     // 18시 전에는 '오늘 18시까지' 범위에 기상청이 표 없이 한 줄만 준다 — mid_text 가 지금 정시로 다시 묻는다
     let pre = format!(
@@ -158,10 +168,13 @@ pub fn forecast_temps(ctx: &mut Ctx) -> (Forecast, Option<NaiveDateTime>) {
     (out, issue)
 }
 
-/// 경남 발효 특보 {(특보, 수준): (가장 이른 발효, 이름들)} — 조회 실패면 None
+/// 경남 발효 특보 {(특보, 수준): (가장 이른 발효, 이름들)} — 조회 실패면 None(알림 한 줄)
 pub type Status = Vec<((String, String), (Option<NaiveDateTime>, Vec<String>))>;
 pub fn alert_status(ctx: &mut Ctx, t: NaiveDateTime) -> Option<Status> {
-    let rows = natural::status(ctx, &t.format("%Y%m%d%H%M").to_string())?;
+    let Some(rows) = natural::status(ctx, &t.format("%Y%m%d%H%M").to_string()) else {
+        jaenan_core::temps::push_note(crate::WRN_FAIL.into());
+        return None;
+    };
     let mut out: Status = vec![];
     for r in rows {
         let key = (r.wrn.clone(), r.lvl.clone());
@@ -399,8 +412,10 @@ pub(crate) fn slots(
     pick: &[String],
     dflt: [&str; 3],
     boxes: &Boxes,
+    rich: &mut Vec<(String, Vec<Run>)>,
 ) -> Vec<Pic> {
-    (0..3)
+    let mut lost = vec![];
+    let pics = (0..3)
         .flat_map(|i| {
             let k = pick
                 .get(i)
@@ -408,8 +423,10 @@ pub(crate) fn slots(
                 .filter(|k| SLOT_KINDS.contains(k))
                 .unwrap_or(dflt[i]);
             let png = slot_png(ctx, t, k);
-            if let Some(p) = &png {
-                keep_raw(k, p);
+            match &png {
+                Some(p) => keep_raw(k, p),
+                None if k != "none" => lost.push((format!("그림{}", i + 1), slot_name(k))),
+                None => {} // 고른 '넣지 않음'
             }
             let png = png.map(|p| match boxes.get(k).copied().or_else(|| box_of(k)) {
                 Some(b) => crop_frac(p, b),
@@ -417,7 +434,45 @@ pub(crate) fn slots(
             });
             cover(&format!("그림{}", i + 1), png)
         })
-        .collect()
+        .collect();
+    lost_pics(lost, rich);
+    pics
+}
+
+fn slot_name(kind: &str) -> &'static str {
+    match kind {
+        "alert" => "특보 지도",
+        "ta" => "기온 분포도",
+        "sd" => "신적설 분포도",
+        "sat" => "위성영상",
+        "radar" => "레이더 영상",
+        _ => "강수 예측 그림",
+    }
+}
+
+/// 못 받은 그림 칸(칸 이름, 그림 이름) — 그 칸에 빨간 글, 알림은 이름을 모아 한 줄
+pub(crate) fn lost_pics(lost: Vec<(String, &'static str)>, rich: &mut Vec<(String, Vec<Run>)>) {
+    if lost.is_empty() {
+        return;
+    }
+    let mut names: Vec<&str> = lost.iter().map(|x| x.1).collect();
+    names.dedup();
+    jaenan_core::temps::push_note(format!(
+        "그림을 받지 못함({}) — 그 칸에 적음, 직접 확인해 주세요",
+        names.join(" · ")
+    ));
+    for (field, name) in lost {
+        // 받침에 맞춰 — '영상을' · '지도를'
+        let tail = name.chars().last().map_or(0, |c| c as u32);
+        let josa = if tail >= 0xAC00 && !(tail - 0xAC00).is_multiple_of(28) {
+            "을"
+        } else {
+            "를"
+        };
+        let mut run = red_run(format!("{name}{josa} 받지 못함 — 직접 확인"));
+        run[0].pt = Some(10.0);
+        rich.push((field, run));
+    }
 }
 
 fn cover(field: &str, png: Option<Vec<u8>>) -> Vec<Pic> {
@@ -602,10 +657,9 @@ pub fn cold(
     out: &Path,
 ) -> Result<Vec<crate::Basis>, String> {
     let t = base_time(ctx);
-    let tm = t.format("%Y%m%d%H%M").to_string();
     let st = alert_status(ctx, t);
     let (fc, issue) = forecast_temps(ctx);
-    let (now_t, used) = current_temps(ctx);
+    let mut rich = vec![];
     let cold: Vec<_> = st
         .as_ref()
         .map(|s| s.iter().filter(|x| x.0.0 == "한파").cloned().collect())
@@ -617,8 +671,8 @@ pub fn cold(
     );
     g.insert("기준".into(), basis_text(t));
     if st.is_none() {
-        g.insert("특보1".into(), "조회 실패".into());
-        g.insert("특보4".into(), "기상청(날씨누리 특보)에서 직접 확인".into());
+        rich.push(("특보1".into(), red_run("조회 실패")));
+        rich.push(("특보4".into(), red_run(crate::WRN_FAIL)));
     } else if cold.is_empty() {
         for (k, v) in [
             ("특보1", "한파"),
@@ -670,22 +724,9 @@ pub fn cold(
         g.insert("특보5".into(), s.clone());
     }
     let (d1, d2) = (t.date() + Duration::days(1), t.date() + Duration::days(2));
-    g.insert("기상상황".into(), temp_range_text(&fc, &[t.date(), d1], t));
-    g.insert(
-        "기온기준".into(),
-        format!(
-            "{}.{}.({}) {}시 기준",
-            t.month(),
-            t.day(),
-            wd(t.date()),
-            used.as_deref().unwrap_or(&tm).get(8..10).unwrap_or("")
-        ),
-    );
-    let cur: Vec<Option<f64>> = SIGUN
-        .iter()
-        .map(|s| now_t.iter().find(|x| x.0 == *s).map(|x| x.1))
-        .collect();
-    row("현재", &cur, 1, &mut g);
+    let text = temp_range_text(&fc, &[t.date(), d1], t);
+    put_text(&mut g, &mut rich, "기상상황", text);
+    let (_, used) = now_temps(ctx, t, &mut g, &mut rich);
     for (k, d) in [("날1", d1), ("날2", d2)] {
         g.insert(k.into(), format!("{}일({})", d.day(), wd(d)));
     }
@@ -695,15 +736,20 @@ pub fn cold(
             .map(|s| fc.get(&(d, "min")).and_then(|m| m.get(s).copied()))
             .collect()
     };
-    row("가", &mins(d1), 0, &mut g);
-    row("나", &mins(d2), 0, &mut g);
-    let pics = slots(ctx, t, &a.pics, ["alert", "ta", "sat"], &a.boxes);
+    for (n, d) in [("가", d1), ("나", d2)] {
+        let v = mins(d);
+        row(n, &v, 0, &mut g);
+        if issue.is_none() {
+            unknown_cells(n, &v, &mut rich);
+        }
+    }
+    let pics = slots(ctx, t, &a.pics, ["alert", "ta", "sat"], &a.boxes, &mut rich);
     fill(
         env,
         "template/서버/기후재난/03_한파대처상황보고.template",
         g,
         pics,
-        vec![],
+        rich,
         out,
     )?;
     Ok(vec![temp_basis(&used), fc_basis(issue), mid_basis()])
@@ -852,7 +898,7 @@ pub fn temp_range_text(fc: &Forecast, days: &[NaiveDate], end: NaiveDateTime) ->
         }
     }
     if parts.is_empty() {
-        "단기예보 기온을 받지 못했다 — 직접 확인".into()
+        "단기예보 기온을 받지 못함 — 직접 확인".into()
     } else {
         format!("{}의 범위를 보이겠음", parts.join(", "))
     }
@@ -863,7 +909,7 @@ pub fn temp_range_text(fc: &Forecast, days: &[NaiveDate], end: NaiveDateTime) ->
 /// '(특보현황)' 한 줄 — '해당없음' · '한파주의보(밀양, 양산), 대설주의보 11.27. 03:00 발효 예정(산청)' · 조회 실패(climate.특보한줄)
 pub fn alert_line(st: &Option<Status>, end: NaiveDateTime) -> String {
     let Some(st) = st else {
-        return "조회 실패 — 기상청(날씨누리 특보)에서 직접 확인".into();
+        return crate::WRN_FAIL.into();
     };
     if st.is_empty() {
         return "해당없음".into();
@@ -951,7 +997,36 @@ pub(crate) fn red_run(t: impl Into<String>) -> Vec<Run> {
         ..Default::default()
     }]
 }
-const DIST_FAIL: &str = "분포도를 받지 못했다 — 방재기상플랫폼에서 직접 확인";
+/// 시군 칸(좁다)의 빨간 '미확인' — 서식 글씨 크기로는 두 줄로 꺾인다
+pub(crate) fn unknown_run() -> Vec<Run> {
+    let mut r = red_run(crate::UNKNOWN);
+    r[0].pt = Some(6.5);
+    r
+}
+/// 자료를 못 받아 빈 칸 — '-'(없음) 대신 빨간 '미확인'
+pub(crate) fn unknown_cells(
+    prefix: &str,
+    vals: &[Option<f64>],
+    rich: &mut Vec<(String, Vec<Run>)>,
+) {
+    for (i, _) in vals.iter().enumerate().filter(|(_, v)| v.is_none()) {
+        rich.push((format!("{prefix}{}", i + 1), unknown_run()));
+    }
+}
+/// 글 칸 — 못 받았다는 글이면 빨갛게
+fn put_text(
+    g: &mut BTreeMap<String, String>,
+    rich: &mut Vec<(String, Vec<Run>)>,
+    key: &str,
+    text: String,
+) {
+    if text.contains("받지 못") || text.contains("조회 실패") {
+        rich.push((key.into(), red_run(text)));
+    } else {
+        g.insert(key.into(), text);
+    }
+}
+pub(crate) const DIST_FAIL: &str = "분포도를 받지 못함 — 방재기상플랫폼에서 직접 확인";
 
 /// 단기예보 3시간 분포도 한 장 · 발표 시각 — 앞으로의 칸을 하나도 못 받았으면 그림 없이 None(부르는 쪽이 칸에 `DIST_FAIL` 을 적는다),
 /// 일부면 그 칸에 '받지 못함' 을 찍는다. 알림도 여기서 한 줄. data1 = R06(강수량) · PTY(강수형태)
@@ -1207,15 +1282,41 @@ impl PipeResize for image::RgbImage {
     }
 }
 
-/// 현재기온 18칸 + '기온기준'(공용)
+/// 현재기온을 하나도 못 받았을 때의 알림
+pub(crate) fn note_temps_lost() {
+    jaenan_core::temps::push_note(
+        "현재기온을 받지 못함 — 칸은 '미확인', 직접 확인해 주세요".into(),
+    );
+}
+
+/// 신적설을 못 받았을 때의 알림
+pub(crate) fn note_snow_lost() {
+    jaenan_core::temps::push_note(
+        "신적설을 받지 못함 — 적설량 칸은 '미확인', 직접 확인해 주세요".into(),
+    );
+}
+
+/// 현재기온 18칸 + '기온기준'(공용) — 하나도 못 받았으면 칸은 '미확인', 기준 시각도 적지 않는다
 /// → (값 있는 시군 기온, 쓴 정시 'YYYYMMDDHHMM')
 fn now_temps(
     ctx: &mut Ctx,
     t: NaiveDateTime,
     g: &mut BTreeMap<String, String>,
+    rich: &mut Vec<(String, Vec<Run>)>,
 ) -> (Vec<f64>, Option<String>) {
     let tm = t.format("%Y%m%d%H%M").to_string();
     let (now_t, used) = current_temps(ctx);
+    let cur: Vec<Option<f64>> = SIGUN
+        .iter()
+        .map(|s| now_t.iter().find(|x| x.0 == *s).map(|x| x.1))
+        .collect();
+    row("현재", &cur, 1, g);
+    if now_t.is_empty() {
+        note_temps_lost();
+        unknown_cells("현재", &cur, rich);
+        g.insert("기온기준".into(), "현재기온 받지 못함".into());
+        return (vec![], None);
+    }
     g.insert(
         "기온기준".into(),
         format!(
@@ -1226,11 +1327,6 @@ fn now_temps(
             used.as_deref().unwrap_or(&tm).get(8..10).unwrap_or("")
         ),
     );
-    let cur: Vec<Option<f64>> = SIGUN
-        .iter()
-        .map(|s| now_t.iter().find(|x| x.0 == *s).map(|x| x.1))
-        .collect();
-    row("현재", &cur, 1, g);
     (cur.into_iter().flatten().collect(), used)
 }
 
@@ -1256,16 +1352,18 @@ pub fn snow(
     let st = alert_status(ctx, t);
     let (fc, _) = forecast_temps(ctx);
     let mut g: BTreeMap<String, String> = BTreeMap::new();
-    let (_, used) = now_temps(ctx, t, &mut g);
+    let mut rich = vec![];
+    let (_, used) = now_temps(ctx, t, &mut g, &mut rich);
     let snow = new_snow(ctx, &env.root, t);
+    if snow.is_none() {
+        note_snow_lost();
+    }
     let title = a.title.clone().unwrap_or_else(|| title_snow(&st, t));
     g.insert("제목".into(), title);
     g.insert("기준".into(), basis_text(t));
-    g.insert("특보현황".into(), alert_line(&st, t));
-    g.insert(
-        "기상상황".into(),
-        temp_range_text(&fc, &[t.date(), t.date() + Duration::days(1)], t),
-    );
+    put_text(&mut g, &mut rich, "특보현황", alert_line(&st, t));
+    let text = temp_range_text(&fc, &[t.date(), t.date() + Duration::days(1)], t);
+    put_text(&mut g, &mut rich, "기상상황", text);
     let when = format!(
         "{}.{}({}) {}",
         t.month(),
@@ -1273,10 +1371,12 @@ pub fn snow(
         wd(t.date()),
         t.format("%H:%M")
     );
-    g.insert(
-        "강설지역".into(),
+    put_text(
+        &mut g,
+        &mut rich,
+        "강설지역",
         match &snow {
-            None => "신적설 조회 실패 — 직접 확인".into(),
+            None => "신적설을 받지 못함 — 직접 확인".into(),
             Some(m) if m.is_empty() => format!("{when} 현재 강설 지역 없음"),
             Some(m) => format!(
                 "{when} 현재 강설 지역 {}개 시군({})",
@@ -1298,9 +1398,11 @@ pub fn snow(
             .unwrap_or_else(|| "-".into());
         g.insert(format!("적설{}", i + 1), v);
     }
+    if snow.is_none() {
+        unknown_cells("적설", &[None; 18], &mut rich);
+    }
     let (dist, issue) = dist_map(ctx, t, "PTY", "", 2);
-    let mut pics = slots(ctx, t, &a.pics, ["alert", "sd", "sat"], &a.boxes);
-    let mut rich = vec![];
+    let mut pics = slots(ctx, t, &a.pics, ["alert", "sd", "sat"], &a.boxes, &mut rich);
     let mut dist_at = issue.format("%m.%d. %H시 발표").to_string();
     if dist.is_none() {
         rich.push(("분포도".into(), red_run(DIST_FAIL)));
@@ -1380,12 +1482,20 @@ fn outlook_text(sum: &str, days: &[(String, String)]) -> String {
     } else {
         days.first()
             .map(|x| x.1.clone())
-            .unwrap_or_else(|| "통보문을 받지 못했다 — 직접 확인".into())
+            .unwrap_or_else(|| jaenan_core::notice::LOST.into())
     }
 }
 
-/// 날마다 최저 · 최고 18칸 — '가저1' · '가고1' …, 머리 '날1' = '3일\r\n(토)'(climate._날표)
-fn day_table(g: &mut BTreeMap<String, String>, fc: &Forecast, days: &[NaiveDate], names: &[&str]) {
+/// 날마다 최저 · 최고 18칸 — '가저1' · '가고1' …, 머리 '날1' = '3일\r\n(토)'(climate._날표).
+/// lost = 예보를 못 받았다 — 빈 칸이 '-'(발표에 아직 없는 날) 가 아니라 '미확인'
+fn day_table(
+    g: &mut BTreeMap<String, String>,
+    rich: &mut Vec<(String, Vec<Run>)>,
+    fc: &Forecast,
+    days: &[NaiveDate],
+    names: &[&str],
+    lost: bool,
+) {
     for (k, (d, n)) in days.iter().zip(names).enumerate() {
         g.insert(
             format!("날{}", k + 1),
@@ -1397,6 +1507,9 @@ fn day_table(g: &mut BTreeMap<String, String>, fc: &Forecast, days: &[NaiveDate]
                 .map(|sg| fc.get(&(*d, mm)).and_then(|m| m.get(sg).copied()))
                 .collect();
             row(&format!("{n}{s}"), &v, 0, g);
+            if lost {
+                unknown_cells(&format!("{n}{s}"), &v, rich);
+            }
         }
     }
 }
@@ -1421,7 +1534,8 @@ pub fn winter(
     let st = alert_status(ctx, t);
     let (fc, fc_issue) = forecast_temps(ctx);
     let mut g: BTreeMap<String, String> = BTreeMap::new();
-    let (cur, used) = now_temps(ctx, t, &mut g);
+    let mut rich = vec![];
+    let (cur, used) = now_temps(ctx, t, &mut g, &mut rich);
     g.remove("기온기준");
     let (sum, days, _, notice_at) = outlook_parts(ctx, t.date());
     let (d1, d2) = (t.date() + Duration::days(1), t.date() + Duration::days(2));
@@ -1430,8 +1544,8 @@ pub fn winter(
         a.title.clone().unwrap_or_else(|| title_winter(t)),
     );
     g.insert("기준".into(), basis_text(t));
-    g.insert("기상전망".into(), outlook_text(&sum, &days));
-    g.insert("특보현황".into(), alert_line(&st, t));
+    put_text(&mut g, &mut rich, "기상전망", outlook_text(&sum, &days));
+    put_text(&mut g, &mut rich, "특보현황", alert_line(&st, t));
     let mut parts = vec![];
     if let Some(r) = range(&cur) {
         parts.push(format!("현재 {r}℃"));
@@ -1441,23 +1555,26 @@ pub fn winter(
             parts.push(format!("{}일 {r}℃", d.day()));
         }
     }
-    g.insert(
-        "기온현황".into(),
+    put_text(
+        &mut g,
+        &mut rich,
+        "기온현황",
         if parts.is_empty() {
-            "기온 자료를 받지 못했다".into()
+            "기온 자료를 받지 못함 — 직접 확인".into()
         } else {
             parts.join(", ")
         },
     );
     g.insert("날0".into(), format!("{}일\r\n({})", t.day(), wd(t.date())));
-    day_table(&mut g, &fc, &[d1, d2], &["가", "나"]);
-    let pics = slots(ctx, t, &a.pics, ["alert", "ta", "sat"], &a.boxes);
+    let lost = fc_issue.is_none();
+    day_table(&mut g, &mut rich, &fc, &[d1, d2], &["가", "나"], lost);
+    let pics = slots(ctx, t, &a.pics, ["alert", "ta", "sat"], &a.boxes, &mut rich);
     fill(
         env,
         "template/서버/기후재난/01_기후기상전망보고.template",
         g,
         pics,
-        vec![],
+        rich,
         out,
     )?;
     Ok(vec![
@@ -1714,7 +1831,8 @@ pub fn temp6_image(cells: &[(String, Option<Vec<u8>>)], head: &str) -> Result<Ve
 pub fn winter5(ctx: &mut Ctx, env: &Env, a: &TitleArgs, out: &Path) -> Result<(), String> {
     let t = base_time(ctx);
     let st = alert_status(ctx, t);
-    let (fc, _) = forecast_temps(ctx);
+    let (fc, issue) = forecast_temps(ctx);
+    let mid_lost = issue.is_some() && MID_ISSUE.with(|m| m.get()).is_none();
     let (sum, days, _, _) = outlook_parts(ctx, t.date());
     let dates: Vec<NaiveDate> = (1..=5).map(|i| t.date() + Duration::days(i)).collect();
     let have: Vec<NaiveDate> = dates
@@ -1730,9 +1848,10 @@ pub fn winter5(ctx: &mut Ctx, env: &Env, a: &TitleArgs, out: &Path) -> Result<()
         "제목".into(),
         a.title.clone().unwrap_or_else(|| title_winter5(&fc, t)),
     );
+    let mut rich = vec![];
     g.insert("기준".into(), basis_text(t));
-    g.insert("기상전망".into(), outlook_text(&sum, &days));
-    g.insert("특보현황".into(), alert_line(&st, t));
+    put_text(&mut g, &mut rich, "기상전망", outlook_text(&sum, &days));
+    put_text(&mut g, &mut rich, "특보현황", alert_line(&st, t));
     g.insert(
         "분포기준".into(),
         format!("{} {} 기준", day_text(t.date()), t.format("%H:%M")),
@@ -1741,15 +1860,35 @@ pub fn winter5(ctx: &mut Ctx, env: &Env, a: &TitleArgs, out: &Path) -> Result<()
         .iter()
         .filter_map(|d| day_range(&fc, *d, "min").map(|r| format!("{}일 {r}℃", d.day())))
         .collect();
-    g.insert(
-        "기온전망".into(),
-        if tr.is_empty() {
-            "단기예보 기온을 받지 못했다".into()
-        } else {
-            tr.join(", ")
-        },
+    let gone: Vec<String> = dates
+        .iter()
+        .filter(|d| !have.contains(d))
+        .map(|d| format!("{}일", d.day()))
+        .collect();
+    if tr.is_empty() {
+        let t = "단기예보 기온을 받지 못함 — 직접 확인";
+        rich.push(("기온전망".into(), red_run(t)));
+    } else if mid_lost && !gone.is_empty() {
+        // 단기예보 뒤의 날은 중기예보 몫 — 받은 날만 적고 끝내면 '닷새 예보' 로 읽힌다
+        let t = format!("{} 중기예보 기온을 받지 못함", gone.join(" · "));
+        jaenan_core::temps::push_note(format!("{t} — 보고서에 그렇게 적음, 직접 확인해 주세요"));
+        let mut runs = vec![Run {
+            text: format!("{}, ", tr.join(", ")),
+            ..Default::default()
+        }];
+        runs.extend(red_run(format!("{t} — 직접 확인")));
+        rich.push(("기온전망".into(), runs));
+    } else {
+        g.insert("기온전망".into(), tr.join(", "));
+    }
+    day_table(
+        &mut g,
+        &mut rich,
+        &fc,
+        &dates,
+        &["가", "나", "다", "라", "마"],
+        issue.is_none() || mid_lost,
     );
-    day_table(&mut g, &fc, &dates, &["가", "나", "다", "라", "마"]);
     // 기온 분포도 — 자동: 날씨해설 그림(예전 글까지) → 6칸 합성 → 현재기온 분포도. 옵션으로 하나만 고를 수 있다(사용자 2026-12-14)
     let mode = a.dist.as_str();
     let mut got = None;
@@ -1759,7 +1898,6 @@ pub fn winter5(ctx: &mut Ctx, env: &Env, a: &TitleArgs, out: &Path) -> Result<()
     if got.is_none() && mode != "cmt" {
         got = temp6(ctx, t);
     }
-    let mut rich = vec![];
     let png = match got {
         Some((b, at)) => {
             g.insert(
@@ -1990,44 +2128,111 @@ pub fn rain_table(
     Some(t)
 }
 
-/// 시군 18곳 기간 누적(기상청 AWS 대표지점 — 일일상황보고 1강~18강과 같은 셈) → (값 글, 도 평균)
+/// 시군 18곳의 기간 누적강수
+pub struct SigunRain {
+    /// 값 글('0.0') — 못 받은 곳은 'none'
+    pub vals: Vec<String>,
+    /// 실제로 쓴 끝 시각 — 마지막 정시 자료가 아직이면 앞 시각
+    pub end: NaiveDateTime,
+}
+impl SigunRain {
+    pub fn nums(&self) -> Vec<Option<f64>> {
+        self.vals.iter().map(|x| x.parse().ok()).collect()
+    }
+    /// 못 받은 시군
+    pub fn lost(&self) -> Vec<&'static str> {
+        let n = self.nums();
+        SIGUN
+            .iter()
+            .zip(n)
+            .filter(|(_, v)| v.is_none())
+            .map(|(s, _)| *s)
+            .collect()
+    }
+    /// 도 평균 글 — '28.4㎜ (… 기준)', 일부만 받았으면 뒤에 '(18곳 중 16곳 기준)', 하나도 없으면 None(부르는 쪽이 받지 못했다고 적는다)
+    pub fn avg_text(&self, start: NaiveDateTime) -> Option<String> {
+        let v: Vec<f64> = self.nums().into_iter().flatten().collect();
+        if v.is_empty() {
+            return None;
+        }
+        let avg = v.iter().sum::<f64>() / v.len() as f64;
+        Some(if v.len() == SIGUN.len() {
+            avg_text(Some(jaenan_core::rtable::round1(avg)), start, self.end)
+        } else {
+            format!(
+                "{} ({}곳 중 {}곳 기준)",
+                avg_text(Some(avg), start, self.end),
+                SIGUN.len(),
+                v.len()
+            )
+        })
+    }
+    /// '누적 평균강우량' 칸 — 하나도 못 받았으면 '-' 가 아니라 빨간 글
+    pub(crate) fn put_avg(
+        &self,
+        key: &str,
+        start: NaiveDateTime,
+        g: &mut BTreeMap<String, String>,
+        rich: &mut Vec<(String, Vec<Run>)>,
+    ) {
+        match self.avg_text(start) {
+            Some(t) => {
+                g.insert(key.into(), t);
+            }
+            None => rich.push((key.into(), red_run(LOST_RAIN))),
+        }
+    }
+    /// 빠진 시군 알림 — 많으면 팝업, 두어 곳이면 로그로만(문서에는 적혀 있다)
+    pub fn note(&self) {
+        let lost = self.lost();
+        jaenan_core::temps::push_lost(
+            lost.len(),
+            if lost.len() == SIGUN.len() {
+                "시군별 강우량을 하나도 받지 못함 — 강우 현황을 직접 확인해 주세요".into()
+            } else {
+                format!(
+                    "시군별 강우량 {}곳을 받지 못함({}) — 평균 · 순위는 받은 곳만, 직접 확인해 주세요",
+                    lost.len(),
+                    lost.join(" · ")
+                )
+            },
+        );
+    }
+}
+
+/// 시군 18곳 기간 누적 — 기상청 AWS 대표지점(일일상황보고 1강~18강과 같은 셈). 받아 둔 것(스방 기간누적)이 있으면 그것으로(`given`)
 pub fn sigun_rain(
     ctx: &mut Ctx,
     start: NaiveDateTime,
     end: NaiveDateTime,
-) -> (Vec<String>, Option<f64>) {
-    sigun_rain_with(ctx, start, end, None)
-}
-
-/// [`sigun_rain`] — 시군 값을 받아 둔 것(스방 기간누적)이 있으면 그것으로(`given`, 기상청 AWS 대신)
-pub fn sigun_rain_with(
-    ctx: &mut Ctx,
-    start: NaiveDateTime,
-    end: NaiveDateTime,
     given: Option<&jaenan_core::rain::Given>,
-) -> (Vec<String>, Option<f64>) {
-    let (tm, kind) = (ctx.tm.clone(), ctx.kind);
-    ctx.tm = end.format("%Y%m%d%H00").to_string();
-    ctx.kind = jaenan_core::Kind::Daily;
-    let mut v = jaenan_core::Values::new();
-    jaenan_core::rain::fill_with(
-        ctx,
-        &mut v,
-        Some(&start.format("%Y%m%d%H00").to_string()),
-        given,
+) -> SigunRain {
+    use jaenan_core::rain;
+    let none = || vec!["none".to_string(); SIGUN.len()];
+    match given {
+        Some(rain::Given::Blank) => return SigunRain { vals: none(), end },
+        Some(rain::Given::Avg(m)) if !m.is_empty() => {
+            let v = |s: &&str| rain::find(m, s).map_or("none".into(), |x| format!("{x:.1}"));
+            return SigunRain {
+                vals: SIGUN.iter().map(v).collect(),
+                end,
+            };
+        }
+        _ => {}
+    }
+    let (tm, st) = (
+        end.format("%Y%m%d%H00").to_string(),
+        start.format("%Y%m%d%H00").to_string(),
     );
-    (ctx.tm, ctx.kind) = (tm, kind);
-    let vals: Vec<String> = (1..=18)
-        .map(|n| {
-            v.get(&format!("{n}강"))
-                .cloned()
-                .unwrap_or_else(|| "none".into())
-        })
-        .collect();
-    let nums: Vec<f64> = vals.iter().filter_map(|x| x.parse().ok()).collect();
-    let avg =
-        (nums.len() == 18).then(|| jaenan_core::rtable::round1(nums.iter().sum::<f64>() / 18.0));
-    (vals, avg)
+    let Some((st, en)) = rain::period(&tm, Some(&st)).map(|p| rain::clamp_now(p, ctx.now)) else {
+        return SigunRain { vals: none(), end };
+    };
+    let (got, used) = rain::sums_upto(ctx, st, en, &jaenan_core::REP_STN);
+    let v = |s: &u32| got.get(s).map_or("none".into(), |x| format!("{x:.1}"));
+    SigunRain {
+        vals: jaenan_core::REP_STN.iter().map(v).collect(),
+        end: used,
+    }
 }
 
 /// '28.4㎜ (10.18. 00:00 ~ 10.19. 02:00 기준)'
@@ -2064,7 +2269,7 @@ pub fn rainfc(ctx: &mut Ctx, env: &Env, a: &RainFcArgs, out: &Path) -> Result<()
     let start = a
         .start
         .unwrap_or_else(|| end.date().and_hms_opt(0, 0, 0).unwrap());
-    let (vals, mut avg) = sigun_rain(ctx, start, end);
+    let rain = sigun_rain(ctx, start, end, None);
     let tb = rain_table(ctx, &env.root, start, end);
     let basis = now_min(ctx, end);
     let pic_alert = boxed("n_alert", alert_map_at(ctx, basis, "128.25", "35.4", 95, 1));
@@ -2087,16 +2292,15 @@ pub fn rainfc(ctx: &mut Ctx, env: &Env, a: &RainFcArgs, out: &Path) -> Result<()
         a.title.clone().unwrap_or_else(|| title_rainfc(end)),
     );
     g.insert("기준".into(), basis_text(end));
-    g.insert("특보현황".into(), alert_line(&st, end));
-    g.insert("누적평균강우량".into(), avg_text(avg, start, end));
-    g.insert("분포기준".into(), natural::short_time(basis));
     let (mut rich, mut drops) = (vec![], vec![]);
+    put_text(&mut g, &mut rich, "특보현황", alert_line(&st, end));
+    rain.put_avg("누적평균강우량", start, &mut g, &mut rich);
+    g.insert("분포기준".into(), natural::short_time(basis));
     day_lines(&days, &mut rich, &mut drops);
     outlook_summary(sum, &days, &precip, &mut g, &mut rich);
     let mut nums: Vec<(f64, String)> = vec![];
-    let mut lost: Vec<&str> = vec![]; // 값이 없는 시군
     for (i, s) in SIGUN.iter().enumerate() {
-        let v = &vals[i];
+        let v = &rain.vals[i];
         let v = if ["", "none", "None"].contains(&v.as_str()) {
             "-".to_string()
         } else {
@@ -2108,33 +2312,9 @@ pub fn rainfc(ctx: &mut Ctx, env: &Env, a: &RainFcArgs, out: &Path) -> Result<()
         );
         if let Ok(x) = v.parse::<f64>() {
             nums.push((x, sigun_full(s)));
-        } else {
-            lost.push(s);
         }
     }
-    if avg.is_none() && !nums.is_empty() {
-        avg = Some(nums.iter().map(|x| x.0).sum::<f64>() / nums.len() as f64);
-        g.insert(
-            "누적평균강우량".into(),
-            format!(
-                "{} ({}곳 중 {}곳 기준)",
-                avg_text(avg, start, end),
-                SIGUN.len(),
-                nums.len()
-            ),
-        );
-    }
-    if !lost.is_empty() {
-        jaenan_core::temps::push_note(if nums.is_empty() {
-            "시군별 강우량을 하나도 받지 못함 — 강우 현황을 직접 확인해 주세요".into()
-        } else {
-            format!(
-                "시군별 강우량 {}곳을 받지 못함({}) — 평균 · 순위는 받은 곳만, 직접 확인해 주세요",
-                lost.len(),
-                lost.join(" · ")
-            )
-        });
-    }
+    rain.note();
     let mut sorted = nums.clone();
     sorted.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
     let top: Vec<String> = sorted
@@ -2193,13 +2373,18 @@ pub fn rainfc(ctx: &mut Ctx, env: &Env, a: &RainFcArgs, out: &Path) -> Result<()
         );
     }
     let mut pics = vec![];
-    for (f, p) in [
-        ("특보", pic_alert),
-        ("누적강수", pic_acc),
-        ("레이더", pic_radar),
+    let mut lost = vec![];
+    for (f, name, p) in [
+        ("특보", "특보 지도", pic_alert),
+        ("누적강수", "누적강수 분포도", pic_acc),
+        ("레이더", "레이더 영상", pic_radar),
     ] {
+        if p.is_none() {
+            lost.push((f.to_string(), name));
+        }
         pics.extend(pic(f, p, PicFit::Cover(None)));
     }
+    lost_pics(lost, &mut rich);
     if dist.is_some() {
         let h = dist
             .as_ref()

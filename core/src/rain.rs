@@ -174,6 +174,32 @@ pub fn station_sums(
         })
         .collect()
 }
+
+/// [`station_sums`] + 실제로 쓴 끝 시각 — 마지막 정시 자료가 아직 하나도 안 올라왔으면 한 시간 앞까지로 셈한다
+/// (정시 직후 몇 분은 비어 있다. 쓴 자료의 시각을 그대로 적는다, 사용자 2026-12-27). 그것도 없으면 빈 것과 원래 끝
+pub fn sums_upto(
+    ctx: &mut Ctx,
+    st: NaiveDateTime,
+    en: NaiveDateTime,
+    stns: &[u32],
+) -> (HashMap<u32, f64>, NaiveDateTime) {
+    let got = station_sums(ctx, st, en, stns);
+    let prev = en - Duration::hours(1);
+    if !got.is_empty() || stns.is_empty() || prev <= st || ctx.now - en > Duration::hours(2) {
+        return (got, en);
+    }
+    let again = station_sums(ctx, st, prev, stns);
+    if again.is_empty() {
+        return (got, en);
+    }
+    crate::temps::push_log(format!(
+        "[강수량] {:02}시 자료가 아직 없어 {:02}시까지로 셈했습니다",
+        en.hour(),
+        prev.hour()
+    ));
+    (again, prev)
+}
+
 /// 일일상황보고 강수량 줄(사용자 2026-12-13) — rain1 · rain2 = 'N'(N일간) · '0'(없음). 둘 다 안 주면 None(옛 한 줄 그대로)
 pub fn rows_opt(r1: Option<&str>, r2: Option<&str>) -> Option<Vec<u32>> {
     if r1.is_none() && r2.is_none() {
@@ -375,6 +401,50 @@ mod tests {
         fn get(&mut self, url: &str) -> Result<Vec<u8>, String> {
             panic!("스방 값을 주면 기상청을 부르지 않는다: {url}")
         }
+    }
+
+    /// 창원(155) RN_DAY 만 주는 가짜 받기 — (시각, 값)
+    struct Rn(Vec<(&'static str, f64)>);
+    impl crate::Fetch for Rn {
+        fn get(&mut self, url: &str) -> Result<Vec<u8>, String> {
+            self.0
+                .iter()
+                .find(|(t, _)| url.contains(&format!("tm={t}&")))
+                .map(|(t, v)| format!("{t} 155 5.0 0 0 {v} 0\n").into_bytes())
+                .ok_or("HTTP 504".into())
+        }
+    }
+
+    /// 정시 직후 — 마지막 정시가 아직 비면 한 시간 앞까지로 셈하고 그 시각을 돌려준다. 옛 보고서(두 시간 넘게 지난 기준)는 그대로 빈다
+    #[test]
+    fn 정시_직후에는_한_시간_앞까지() {
+        let (st, en) = period("202612271700", None).unwrap();
+        let sum = |h: Vec<(&'static str, f64)>, now: &str| {
+            let mut f = Rn(h);
+            let mut ctx = Ctx {
+                tm: "202612271700".into(),
+                now: NaiveDateTime::parse_from_str(now, "%Y%m%d%H%M").unwrap(),
+                kind: crate::Kind::Weather,
+                fetch: &mut f,
+            };
+            crate::temps::take_notes();
+            let (g, end) = sums_upto(&mut ctx, st, en, &[155]);
+            let said = !crate::temps::take_logs().is_empty();
+            assert!(
+                crate::temps::take_notes().is_empty(),
+                "팝업은 띄우지 않는다"
+            );
+            (g.get(&155).copied(), end.hour(), said)
+        };
+        let day = ("202612270000", 2.0);
+        let (at16, at17) = (("202612271600", 1.0), ("202612271700", 1.5));
+        assert_eq!(sum(vec![day, at16], "202612271704"), (Some(3.0), 16, true));
+        assert_eq!(
+            sum(vec![day, at16, at17], "202612271704"),
+            (Some(3.5), 17, false)
+        );
+        assert_eq!(sum(vec![day], "202612271704"), (None, 17, false));
+        assert_eq!(sum(vec![day, at16], "202612280900"), (None, 17, false));
     }
 
     /// 둘째 줄(5일간)도 스방 — 받은 값 그대로, 못 받았으면(Blank) none 그대로 · 기상청은 부르지 않는다(사용자 2026-12-14)

@@ -263,7 +263,7 @@ fn 종합이_없으면_날씨를_지어_쓰지_않는다() {
         }
     });
     assert!(
-        t.contains(" - 종합: (작성) 통보문에 도내 종합 글이 없음 — 직접 확인"),
+        t.contains(" - 종합: 통보문에 도내 종합 글이 없음 — 직접 확인"),
         "{t}"
     );
     assert!(!t.contains("대체로 맑음, 오늘 아침"), "{t}");
@@ -280,15 +280,12 @@ fn 누적강수는_조각이_다_있을_때만() {
             .unwrap()
             .to_string()
     };
-    // 녹화 그대로 — 전날 총량이 없는 진주만 '-', 알림에 그 이름
+    // 녹화 그대로 — 전날 총량이 없는 진주만 '-'. 두어 곳은 거의 늘 비어 팝업으로는 띄우지 않는다(로그 줄로만)
     let (t, n) = kakao_with(|_| {});
     let line = row(&t);
     assert!(line.contains("창원 0.0, 진주 -, 통영 0.0"), "{line}");
     assert!(!line.contains("받지 못함"), "{line}");
-    assert!(
-        n.contains("누적강수량: 진주 기상청 강수 자료를 받지 못함"),
-        "{n}"
-    );
+    assert!(!n.contains("누적강수량"), "{n}");
 
     let (t, n) = kakao_with(|h| h.retain(|k, _| !k.contains("awsh.php?tm=202611260000&")));
     let line = row(&t);
@@ -298,4 +295,38 @@ fn 누적강수는_조각이_다_있을_때만() {
         "{line}"
     );
     assert!(n.contains("모든 시군 기상청 강수 자료를 받지 못함"), "{n}");
+
+    // 17시 자료만 아직 없는 때(정시 직후) — 16시까지로 셈하고 그 시각을 적는다. 팝업은 없다
+    let (t, n) = kakao_with(|h| {
+        let now = h.keys().find(|k| k.contains("awsh.php?tm=202611261700&"));
+        let now = now.unwrap().clone();
+        let v = h.remove(&now).unwrap();
+        h.insert(now.replace("202611261700", "202611261600"), v);
+    });
+    let line = row(&t);
+    assert!(line.contains("~ 26. 16시 :"), "{line}");
+    assert!(
+        line.contains("창원 0.0, 진주 -, 통영 0.0") && !line.contains("받지 못함"),
+        "{line}"
+    );
+    assert!(!n.contains("누적강수량"), "{n}");
+}
+
+/// 아침기온 · 특보를 못 받음 — 숫자 자리 · '없음' 이 아니라 못 받았다고. 기준 줄도 '못 받음'
+#[test]
+fn 카톡도_못_받은_것을_적는다() {
+    let (t, n) = kakao_with(|h| {
+        h.retain(|k, _| {
+            !["wrn_now_data", "awsh.php", "nph-aws2_min"]
+                .iter()
+                .any(|x| k.contains(x))
+        })
+    });
+    assert!(t.contains("특보 조회 실패 — 날씨누리에서 확인"), "{t}");
+    assert!(!t.contains("발효중인 특보 없음"), "{t}");
+    let line = t.lines().find(|l| l.contains("아침기온")).unwrap();
+    assert!(line.contains("받지 못함"), "{line}");
+    for w in ["특보 조회 실패", "아침기온"] {
+        assert!(n.contains(w), "{w}: {n}");
+    }
 }

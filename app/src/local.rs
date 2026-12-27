@@ -107,7 +107,9 @@ fn logo(p: &serde_json::Map<String, serde_json::Value>) -> Option<PathBuf> {
 
 /// 기상상황보고 · 일일상황보고를 이 PC 에서 — 막히는 일(기상청 · 그림)이라 spawn_blocking 안에서 부른다. → (파일, 로그 줄)
 /// 사람이 꼭 봐야 할 메모(대신 채운 현재기온 등, `temps::take_notes`) → '📢 ' 줄(앱이 팝업으로)
-fn notes(log: &mut Vec<String>) {
+/// 알아 두면 되는 것(`take_logs`)은 📢 없이 — 로그에만 남는다
+pub(crate) fn notes(log: &mut Vec<String>) {
+    log.extend(jaenan_core::temps::take_logs());
     log.extend(
         jaenan_core::temps::take_notes()
             .into_iter()
@@ -445,6 +447,8 @@ pub struct Gathered {
     pub tm12: String,
     pub full: jaenan_core::Full,
     pub daw: Vec<(f64, String, String)>,
+    /// 다우지점을 뽑을 기상청 강수 표를 못 받았다
+    pub daw_lost: bool,
     pub maps: Vec<Option<Vec<u8>>>,
     /// 채운 뒤에 붙일 로그(기상청 몇 초 · 못 받은 것 · 스방 조회)
     pub tail: Vec<String>,
@@ -602,7 +606,7 @@ pub fn gather(
                 ..
             },
             _,
-        )) => v.clone(),
+        )) => Some(v.clone()),
         Some((
             o,
             crate::daily::Plan {
@@ -611,8 +615,10 @@ pub fn gather(
             },
             _,
         )) => jaenan_reports::daily_daw_kma(&mut ctx, &root, o.per, o.total),
-        _ => vec![],
+        _ => Some(vec![]),
     };
+    let daw_lost = daw.is_none(); // 기상청 강수 표를 못 받음 — 비 온 곳이 없는 것과 다르다
+    let daw = daw.unwrap_or_default();
     let t_daw = secs(td);
     let tc = std::time::Instant::now();
     // 기상청 지점 대조 — [다우지점] 에 넣은 스방 지점 중 기상청 지점을 같은 기간 기상청 AWS 값과(다른 곳은 '📢 ' 알림)
@@ -652,7 +658,8 @@ pub fn gather(
     }
     let mut src = vec![];
     if let Some((o, plan, off)) = daily {
-        src = src_rows(&o, &plan, off, &daw, tm12);
+        let rain_lost = (1..=18).all(|n| full.v.get(&format!("{n}강")).is_none_or(|x| x == "none"));
+        src = src_rows(&o, &plan, off, (!daw_lost).then_some(&daw), rain_lost, tm12);
         tail.extend(plan.log); // 스방 조회 · 못 받아 비운 칸 · 기상청으로 대신한 것('📢 ' 은 팝업)
     }
     if let Some((lines, row)) = checked {
@@ -664,6 +671,7 @@ pub fn gather(
         tm12: tm12.to_string(),
         full,
         daw,
+        daw_lost,
         maps,
         tail,
         src,
@@ -689,6 +697,7 @@ pub fn fill(
         logo: logo(p),
         maps: g.maps.clone(),
         daw: g.daw.clone(),
+        daw_lost: g.daw_lost,
         alert_end: jaenan_reports::AlertEnd::from_opt(
             p.get("alert_end").and_then(|v| v.as_str()),
             p.get("alert_end_below")
@@ -1151,11 +1160,7 @@ pub fn respond_live(
                 .iter()
                 .map(|x| format!("{}{x}", crate::kma::LOST)),
         );
-        pre.extend(
-            jaenan_core::temps::take_notes()
-                .into_iter()
-                .map(|n| format!("📢 {n}")),
-        );
+        notes(&mut pre);
         *g = Some((key, d, pre));
     }
     let (_, d, log) = g.as_ref().expect("바로 위에서 채움");
@@ -1257,11 +1262,13 @@ pub enum BangOff {
 }
 
 /// [기상 자료] 강수량 쪽 줄 — 스방 강우/강풍 · 평균강수량 · 다우지점이 어디서 왔나(사용자 2026-12-13 "실제로는 스방 강우/강풍 자료로 만든다")
+/// daw = None · rain_lost — 기상청 강수 자료를 못 받았다('0곳' · 출처만 적으면 비가 없던 것으로 읽힌다)
 pub fn src_rows(
     o: &crate::daily::Opts,
     plan: &crate::daily::Plan,
     off: BangOff,
-    daw: &[(f64, String, String)],
+    daw: Option<&Vec<(f64, String, String)>>,
+    rain_lost: bool,
     tm12: &str,
 ) -> Vec<(String, String)> {
     use crate::daily::Daw;
@@ -1291,10 +1298,13 @@ pub fn src_rows(
         Some(Given::Avg(m)) if o.basis => format!("스방 강우/강풍 보고서 — 시군 {}곳", m.len()),
         Some(Given::Avg(m)) => format!("스방 평균강수량 — 시군 {}곳", m.len()),
         Some(Given::Blank) => "비움 — 스방 못 받음(기상청으로 대신하지 않음)".to_string(),
+        None if rain_lost => "기상청 AWS 대표지점 — 못 받음".to_string(),
         None => "기상청 AWS 대표지점".to_string(),
     };
+    let (daw, daw_ok) = (daw.map_or(&[][..], |d| d.as_slice()), daw.is_some());
     let daw_s = match &plan.daw {
         Daw::Picks(_) => format!("스방 순위 — {}곳", daw.len()),
+        Daw::Kma if !daw_ok => "기상청 AWS — 못 받음".to_string(),
         Daw::Kma => format!(
             "기상청 AWS — {}곳(시군당 {} · 모두 {})",
             daw.len(),
@@ -1865,6 +1875,17 @@ pub fn pics(
     tm: &str,
     args: &serde_json::Value,
 ) -> Option<Result<(Vec<PathBuf>, Vec<String>), String>> {
+    let mut f = crate::kma::JobFetch::default();
+    let r = pics_in(job, tm, args, &mut f)?;
+    Some(r.map_err(|e| with_lost(e, &f.summary()))) // 왜 못 받았는지도(한글 보고서와 같게)
+}
+#[allow(clippy::type_complexity)]
+fn pics_in(
+    job: &str,
+    tm: &str,
+    args: &serde_json::Value,
+    f: &mut crate::kma::JobFetch,
+) -> Option<Result<(Vec<PathBuf>, Vec<String>), String>> {
     if !matches!(
         job,
         "kakao" | "alert" | "typhoon_brief" | "forecast" | "rain" | "combo" | "gif"
@@ -1885,12 +1906,11 @@ pub fn pics(
                 .unwrap_or(d)
         };
         let tm12: String = tm.chars().take(12).collect();
-        let mut f = crate::kma::JobFetch::default();
         let mut ctx = Ctx {
             tm: tm12.clone(),
             now: crate::sample::now(),
             kind: Kind::Weather,
-            fetch: &mut f,
+            fetch: &mut *f,
         };
         let out_dir = home::out_dir();
         std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
@@ -2252,6 +2272,30 @@ mod same_day_tests {
         assert!(!s("맑음", "흐림"));
         assert!(!s("none", "none"));
         assert!(!s("", ""));
+    }
+
+    /// [자료 기준] — 기상청 강수를 못 받았으면 '0곳' · 출처만 적지 않는다. 비가 없던 날은 0곳 그대로
+    #[test]
+    fn 못_받은_강수는_자료_기준에도_못_받음() {
+        let o = crate::daily::Opts::from_prefs(&Default::default());
+        let plan = crate::daily::Plan {
+            rain: None,
+            daw: crate::daily::Daw::Kma,
+            log: vec![],
+            check: None,
+        };
+        let rows = |daw: Option<&Vec<(f64, String, String)>>, lost: bool| {
+            let r = super::src_rows(&o, &plan, super::BangOff::No, daw, lost, "202612270600");
+            (r[1].1.clone(), r[2].1.clone())
+        };
+        let (avg, daw) = rows(None, true);
+        assert!(
+            avg.ends_with("못 받음") && daw.ends_with("못 받음"),
+            "{avg} · {daw}"
+        );
+        let (avg, daw) = rows(Some(&vec![]), false);
+        assert_eq!(avg, "기상청 AWS 대표지점");
+        assert!(daw.contains("0곳"), "{daw}");
     }
 
     /// 만들지 못하면 못 받은 자료를 까닭 뒤에 — 다 받았는데 실패한 것은 그 글 그대로

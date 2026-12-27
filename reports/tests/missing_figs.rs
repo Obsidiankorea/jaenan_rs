@@ -183,6 +183,105 @@ fn 종합_매분자료를_못_받으면_0_이_아니다() {
     assert!(differs(&ok, &rgb(&half[0].1), TILE_1H), "못 받은 지점 수");
 }
 
+/// 매분자료에서 이 지점들의 줄을 빼는 받기
+struct Few<'a>(&'a mut dyn Fetch, &'a [&'a str]);
+impl Fetch for Few<'_> {
+    fn get(&mut self, url: &str) -> Result<Vec<u8>, String> {
+        let b = self.0.get(url)?;
+        if !url.contains("nph-aws2_min") {
+            return Ok(b);
+        }
+        let l: Vec<&[u8]> = b
+            .split(|c| *c == b'\n')
+            .filter(|l| {
+                let s = String::from_utf8_lossy(l);
+                let stn = s.split([',', ' ']).filter(|x| !x.is_empty()).nth(1);
+                stn.is_none_or(|n| !self.1.contains(&n))
+            })
+            .collect();
+        Ok(l.join(&b'\n'))
+    }
+}
+
+/// 두어 곳이 쉬는 것은 거의 늘 있는 일 — 그림에는 적지 않고 로그 줄로만
+#[test]
+fn 종합_매분자료_두어_곳은_그림에_적지_않는다() {
+    let (ok, _) = combo("ok5", |_| false);
+    // 비가 없던 대표지점 둘(양산 257 · 의령 263)
+    let ((few, logs), notes) = run(
+        "combo",
+        |_| false,
+        |c| {
+            let mut f = Few(&mut *c.fetch, &["257", "263"]);
+            let mut c = Ctx {
+                tm: c.tm.clone(),
+                now: c.now,
+                kind: c.kind,
+                fetch: &mut f,
+            };
+            let r = quick::combo(&mut c, &root(), &quick::ComboArgs::default()).unwrap();
+            (r, temps::take_logs())
+        },
+    );
+    assert!(!differs(&ok, &rgb(&few[0].1), TILE_1H), "{logs:?}");
+    assert!(
+        has(&logs, "2곳은 못 받음") && notes.is_empty(),
+        "{logs:?} {notes:?}"
+    );
+}
+
+/// 강수 조각 하나를 못 받음 — 합은 하한이다. 그림만 받은 사람도 알게 빨간 글 · '이상'
+#[test]
+fn 종합_강수_조각을_못_받으면_그림에_적는다() {
+    const TILE_NOW: [u32; 4] = [40, 256, 355, 436];
+    const HEAD: [u32; 4] = [400, 440, 1040, 520];
+    let (ok, _) = combo("ok6", |_| false);
+    assert_eq!(reds(&ok, HEAD), 0);
+    let (im, notes) = combo("rain_part", |u| {
+        u.contains("awsh.php?var=RN&tm=202611261300")
+    });
+    assert!(has(&notes, "강수 자료 일부"), "{notes:?}");
+    assert!(reds(&im, HEAD) > 200, "기간 자리에 빨간 글");
+    assert!(differs(&ok, &im, TILE_NOW), "'이상' · '일부 받지 못함'");
+    // 통째로 못 받음 — 자료가 '없다'가 아니다
+    let (r, _) = run(
+        "combo",
+        |u| u.contains("awsh.php") || u.contains("nph-aws2_min"),
+        |c| quick::combo(c, &root(), &quick::ComboArgs::default()),
+    );
+    assert_eq!(r.err().as_deref(), Some("강수 자료를 받지 못했습니다"));
+}
+
+/// 움짤 지도 한 장을 못 받음 — 장을 건너뛰지 않고 그 시각에 못 받았다고 적은 장을 넣는다
+#[test]
+fn 움짤_지도를_못_받으면_그_장에_적는다() {
+    use image::AnimationDecoder;
+    let frames = |drop: &dyn Fn(&str) -> bool| {
+        let (r, notes) = run("gif", drop, |c| quick::gif(c, &root()));
+        let f: Vec<image::RgbImage> =
+            image::codecs::gif::GifDecoder::new(std::io::Cursor::new(r.unwrap().1))
+                .unwrap()
+                .into_frames()
+                .map(|f| image::DynamicImage::ImageRgba8(f.unwrap().into_buffer()).to_rgb8())
+                .collect();
+        (f, notes)
+    };
+    let (ok, notes) = frames(&|_| false);
+    assert!(notes.is_empty(), "{notes:?}");
+    let (f, notes) =
+        frames(&|u| u.contains("nph-dfs_vsrt_ana2") && u.contains("tm_ef=202611262000"));
+    assert_eq!((ok.len(), f.len()), (6, 6));
+    assert!(
+        has(&notes, "움짤 지도 6장 중 1장(20:00)을 받지 못함"),
+        "{notes:?}"
+    );
+    let (w, h) = f[2].dimensions();
+    assert!(reds(&f[2], [0, h / 4, w, h / 2]) > 100);
+    let mut png = std::io::Cursor::new(vec![]);
+    f[2].write_to(&mut png, image::ImageFormat::Png).unwrap();
+    save("gif_map.png", &png.into_inner());
+}
+
 #[test]
 fn 종합_예측을_일부만_또는_통째로_못_받으면() {
     let (ok, _) = combo("ok3", |_| false);
@@ -429,7 +528,7 @@ fn 분포도를_하나도_못_받으면_글로() {
         let out = out_of(name);
         let (_, notes) = run(name, shrt, |c| make(c, &out));
         let (_, text) = read(&out);
-        assert!(text.contains("분포도를 받지 못했다"), "{name}: {text}");
+        assert!(text.contains("분포도를 받지 못함"), "{name}: {text}");
         assert!(has(&notes, "한 칸도 받지 못함"), "{name}: {notes:?}");
         assert_eq!(
             notes.iter().filter(|n| n.contains("분포도")).count(),

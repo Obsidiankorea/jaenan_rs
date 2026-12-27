@@ -284,8 +284,7 @@ pub fn rain_with(
     a: &RainArgs,
 ) -> Result<Vec<(String, Vec<u8>)>, String> {
     let st = rtable::load_stations(root);
-    let t =
-        rtable::build(ctx, &st, None, a.days, a.hours, true).ok_or("강수량 데이터가 없습니다")?;
+    let t = rtable::build(ctx, &st, None, a.days, a.hours, true).ok_or(emergency::RAIN_NONE)?;
     rain_pngs(&t, a)
 }
 
@@ -697,7 +696,7 @@ pub fn forecast_with(
     };
     let max_rows = pf(p, "fc_max", 50.0).clamp(1.0, 200.0) as usize;
     let f = emergency::forecast_table(ctx, root, interval, hours as f64, ctx.now)
-        .ok_or("초단기예측 데이터가 없습니다")?;
+        .ok_or(emergency::FC_NONE)?;
     f.note_missed();
     let png = forecast_png(&f, max_rows)?;
     Ok((
@@ -1129,23 +1128,58 @@ pub fn gif(ctx: &mut Ctx, root: &Path) -> Result<(String, Vec<u8>), String> {
     gif_with(ctx, root, &Prefs::new())
 }
 
+/// 못 받은 시각의 지도 자리 — 흰 바탕에 빨간 글
+fn lost_map(t: NaiveDateTime, w: u32, h: u32) -> image::RgbImage {
+    let mut c = Canvas::new(w, h);
+    let (fw, fh) = (w as f32, h as f32);
+    c.fill(0.0, 0.0, fw, fh, WHITE, 1.0);
+    c.text(
+        &format!("{} 지도를 받지 못함", hm(t)),
+        fw / 2.0,
+        fh / 2.0,
+        fw / 24.0,
+        true,
+        pal(false).red,
+        H::Center,
+        V::Center,
+    );
+    c.img
+}
+
 /// 움짤 — 지도 여러 장 + 예측 표, 긴급보고서 설정 [움짤] 탭(gif_*)대로. (파일 이름, GIF)
 pub fn gif_with(ctx: &mut Ctx, root: &Path, p: &Prefs) -> Result<(String, Vec<u8>), String> {
     let a = GifArgs::from_prefs(p);
     let hours = a.hours;
     let f = emergency::forecast_table(ctx, root, 60, hours as f64, ctx.now)
-        .ok_or("초단기예측 자료가 없습니다")?;
+        .ok_or(emergency::FC_NONE)?;
     f.note_missed();
     let tmfc = f.tmfc;
-    let mut frames = vec![];
-    for (t, ef) in a.frame_times(tmfc) {
-        if let Some(im) = src_map(ctx, &a, tmfc, t, ef) {
-            frames.push((t, im));
-        }
-    }
-    if frames.is_empty() {
+    let maps: Vec<(NaiveDateTime, Option<image::RgbImage>)> = a
+        .frame_times(tmfc)
+        .into_iter()
+        .map(|(t, ef)| (t, src_map(ctx, &a, tmfc, t, ef)))
+        .collect();
+    let Some((w, h)) = maps
+        .iter()
+        .find_map(|x| x.1.as_ref())
+        .map(|im| im.dimensions())
+    else {
         return Err("지도를 한 장도 받지 못했습니다".into());
+    };
+    let lost: Vec<NaiveDateTime> = maps.iter().filter(|x| x.1.is_none()).map(|x| x.0).collect();
+    if !lost.is_empty() {
+        jaenan_core::temps::push_note(format!(
+            "움짤 지도 {}장 중 {}장({})을 받지 못함 — 그 장에는 지도 대신 그렇게 적었다. 직접 확인해 주세요",
+            maps.len(),
+            lost.len(),
+            lost.iter().map(|t| hm(*t)).collect::<Vec<_>>().join(" · ")
+        ));
     }
+    // 못 받은 시각을 건너뛰면 그때 비가 없던 것처럼 이어진다 — 지도 자리에 글만 적은 장을 넣는다
+    let frames: Vec<(NaiveDateTime, image::RgbImage)> = maps
+        .into_iter()
+        .map(|(t, im)| (t, im.unwrap_or_else(|| lost_map(t, w, h))))
+        .collect();
     // 표 줄 — 같은 (시군, 읍면동) 은 시간마다 큰 값, 누적 많은 순
     let mut rows = gif_rows(emd_leads(&f), a.sigun);
     rows.truncate(a.rows);
@@ -2319,9 +2353,7 @@ pub fn combo(ctx: &mut Ctx, root: &Path, a: &ComboArgs) -> Result<Vec<(String, V
         }
     };
     let alerts = emergency::weather_alerts(ctx, "");
-    let no_alerts = alerts
-        .is_none()
-        .then_some("특보 조회 실패 — 날씨누리에서 확인");
+    let no_alerts = alerts.is_none().then_some(crate::WRN_FAIL);
     if let Some(t) = no_alerts {
         jaenan_core::temps::push_note(t.into());
     }
@@ -2349,7 +2381,9 @@ pub fn combo(ctx: &mut Ctx, root: &Path, a: &ComboArgs) -> Result<Vec<(String, V
         },
         _ => (a.days.max(1), None),
     };
-    let table = rtable::build(ctx, &st, None, days, hours, false).ok_or("강수 자료가 없습니다")?;
+    let table = rtable::build(ctx, &st, None, days, hours, false).ok_or(emergency::RAIN_NONE)?;
+    // 못 받은 조각이 있으면 합은 하한이다 — 그림만 받은 사람도 알게 '이상' 과 빨간 글
+    let rain_lost = rtable::missing(&table).map(|m| format!("{m} 자료 받지 못함 — 받은 것만"));
     let latest = table.latest;
     let hour_mode = table.hours.is_some();
     // 최근 15분 · 60분 — 기준 분과 그 앞 3분, 지점마다 값 있는 가장 최근 분
@@ -2450,7 +2484,10 @@ pub fn combo(ctx: &mut Ctx, root: &Path, a: &ComboArgs) -> Result<Vec<(String, V
         jaenan_core::temps::push_note(
             "최근 1시간 강수(매분자료)를 받지 못함 — 강수현황 종합의 1시간 칸은 '–'. 기상청에서 직접 확인".into(),
         );
+    } else if (1..H1_MANY).contains(&h1_lost) {
+        jaenan_core::temps::push_log(format!("최근 1시간 강수(매분자료) — {h1_lost}곳은 못 받음"));
     }
+    let h1_lost = if h1_lost < H1_MANY { 0 } else { h1_lost };
     // 앞으로 — (시군, 읍면동) 선행 시간별 최댓값
     let lead: Vec<Lead> = ft.as_ref().map(emd_leads).unwrap_or_default();
     let fc_emd: Vec<((String, String), f64)> =
@@ -2694,7 +2731,7 @@ pub fn combo(ctx: &mut Ctx, root: &Path, a: &ComboArgs) -> Result<Vec<(String, V
     };
 
     // ── 쪽 하나 그리기: tag(1/2 …) · first(특보 · 타일) · '지금까지' 줄 · 꼬리(그 밖 글 | 이어서) · '앞으로' 줄 수
-    let title = |c: &mut Canvas, y: f32, b: &str, span: &str| {
+    let title_in = |c: &mut Canvas, y: f32, b: &str, span: &str, col: Rgb| {
         c.text(b, 60.0, y + 41.0, 32.0, true, p.fg, H::Left, V::Center);
         c.text(
             span,
@@ -2702,10 +2739,19 @@ pub fn combo(ctx: &mut Ctx, root: &Path, a: &ComboArgs) -> Result<Vec<(String, V
             y + 44.0,
             21.0,
             false,
-            p.dim,
+            col,
             H::Right,
             V::Center,
         );
+    };
+    let title = |c: &mut Canvas, y: f32, b: &str, span: &str| title_in(c, y, b, span, p.dim);
+    // '지금까지' 구획의 제목 — 못 받은 조각이 있으면 기간 자리에 빨갛게
+    let now_title = |c: &mut Canvas, y: f32, b: &str, span: &str| match &rain_lost {
+        Some(t) => {
+            let t = clip(c, t, 21.0, false, 620.0);
+            title_in(c, y, b, &t, p.red)
+        }
+        None => title(c, y, b, span),
     };
     // 막대 — 지금까지(최근 1시간 빼고) · 최근 1시간 · 앞으로(빗금)
     let bar = |c: &mut Canvas, r: &CRow, bx0: f32, bw: f32, by: f32| {
@@ -2919,7 +2965,18 @@ pub fn combo(ctx: &mut Ctx, root: &Path, a: &ComboArgs) -> Result<Vec<(String, V
                 );
             }
             draw_tiles(
-                &mut c, &p, t_top, t_bot, &period, latest, &sts, h1_lost, &lead, fc_tmfc, fh,
+                &mut c,
+                &p,
+                t_top,
+                t_bot,
+                &period,
+                latest,
+                &sts,
+                rain_lost.is_some(),
+                h1_lost,
+                &lead,
+                fc_tmfc,
+                fh,
                 fc_lost,
             );
             y = s1;
@@ -2928,10 +2985,14 @@ pub fn combo(ctx: &mut Ctx, root: &Path, a: &ComboArgs) -> Result<Vec<(String, V
         if let Some((head, vis, rest, cont)) = now {
             if rows.is_empty() {
                 rrect(&mut c, 32.0, y, 1048.0, y + 150.0, 40.0, p.card, 1.0);
-                title(&mut c, y, "지금까지 온 비", &period);
+                now_title(&mut c, y, "지금까지 온 비", &period);
                 c.fill(60.0, y + 76.0, 1020.0, y + 78.0, p.line, 1.0);
                 c.text(
-                    "비 온 곳 없음",
+                    if rain_lost.is_some() {
+                        "받은 시간에는 비 온 곳 없음 — 직접 확인"
+                    } else {
+                        "비 온 곳 없음"
+                    },
                     60.0,
                     y + 110.0,
                     23.0,
@@ -2945,7 +3006,7 @@ pub fn combo(ctx: &mut Ctx, root: &Path, a: &ComboArgs) -> Result<Vec<(String, V
                 let tail = rest.is_some() || cont;
                 let bot = y + now_h(vis.iter().map(|i| rh[*i]).sum(), tail) - 17.0;
                 rrect(&mut c, 32.0, y, 1048.0, bot, 40.0, p.card, 1.0);
-                title(&mut c, y, head, &format!("{period} · {what}"));
+                now_title(&mut c, y, head, &format!("{period} · {what}"));
                 let hy = y + 83.0;
                 match unit {
                     "sigun_daw" => {
@@ -3384,8 +3445,11 @@ fn clip(c: &Canvas, s: &str, sz: f32, bold: bool, w: f32) -> String {
     t
 }
 
+/// 매분자료가 이만큼 빠져야 그림에 적는다 — 한두 곳은 거의 늘 비어 있다(30일 기록: 1곳 이상 51%, 평균 3곳)
+const H1_MANY: usize = 5;
+
 /// 핵심 숫자 셋(combo_render.타일) — 지금까지 최다 · 최근 1시간 최다 · 앞으로 최다.
-/// h1_lost = 매분자료를 못 받은 지점 수 · fc_lost = 예측을 못 받은 시간 수(발표가 없고 fh > 0 이면 통째로 못 받음)
+/// rain_lost = 강수 조각을 못 받아 누적이 하한 · h1_lost = 매분자료를 못 받은 지점 수([`H1_MANY`] 아래는 0) · fc_lost = 예측을 못 받은 시간 수(발표가 없고 fh > 0 이면 통째로 못 받음)
 #[allow(clippy::too_many_arguments)]
 fn draw_tiles(
     c: &mut Canvas,
@@ -3395,6 +3459,7 @@ fn draw_tiles(
     period: &str,
     latest: NaiveDateTime,
     sts: &[Stn],
+    rain_lost: bool,
     h1_lost: usize,
     lead: &[Lead],
     fc_tmfc: Option<NaiveDateTime>,
@@ -3462,8 +3527,9 @@ fn draw_tiles(
             &cmm(Some(s.total), 1),
             p.fg,
             &format!("{} {}", s.sigun, s.name),
-            "mm",
+            if rain_lost { "mm 이상" } else { "mm" },
         ),
+        _ if rain_lost => big(c, 54.0, vy, 56.0, "–", p.dim, "일부 받지 못함", "직접 확인"),
         _ => big(c, 54.0, vy, 56.0, "0", p.dim, "비 온 곳 없음", "mm"),
     }
     kv(

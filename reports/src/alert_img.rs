@@ -846,7 +846,7 @@ pub fn make(
         }
     }
     if tiles.is_empty() {
-        return Err("특보 이미지 생성 실패.".into());
+        return Err("특보 지도를 한 장도 받지 못했습니다".into());
     }
     let tw = tiles.iter().map(|t| t.1.width()).max().unwrap();
     let th = tiles.iter().map(|t| t.1.height()).max().unwrap();

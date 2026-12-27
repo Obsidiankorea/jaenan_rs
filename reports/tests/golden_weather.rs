@@ -65,6 +65,7 @@ fn check(kind: Kind, golden: &str, template: &str) {
         logo: Some(root().join("template/logos/도민과 함께 경남 대도약.png")),
         maps: vec![],
         daw: vec![],
+        daw_lost: false,
         daw_off: false,
         alert_end: Default::default(),
         page2: None,
@@ -343,6 +344,7 @@ fn daily_daw_field_text() {
             (5.5, "함양군".into(), "평정".into()),
             (4.5, "산청군".into(), "지리산".into()),
         ],
+        daw_lost: false,
         daw_off: false,
         alert_end: Default::default(),
         page2: Some(jaenan_reports::mois::Page2 {
@@ -498,6 +500,7 @@ fn daily_alert_end_ruby() {
             logo: None,
             maps: vec![],
             daw: vec![],
+            daw_lost: false,
             daw_off: false,
             alert_end: how,
             page2: None,
@@ -611,6 +614,7 @@ fn daily_alert_two_rows() {
         logo: None,
         maps: vec![],
         daw: vec![],
+        daw_lost: false,
         daw_off: false,
         alert_end: AlertEnd::Ruby { below: false },
         page2: None,
@@ -729,6 +733,7 @@ fn daily_opts() -> WeatherOpts {
         logo: None,
         maps: vec![],
         daw: vec![],
+        daw_lost: false,
         daw_off: false,
         alert_end: Default::default(),
         page2: None,
@@ -942,6 +947,106 @@ fn 기상상황보고의_아침_낮_기온도_미확인() {
     ] {
         assert_eq!(val(k), ["미확인"], "{k}");
     }
+}
+
+/// 녹화(2026-11-17)에서 `drop` 이 참인 주소를 빼고 만든다 → (누름틀 {이름: 값}, 글 전부, 알림)
+fn part(
+    kind: Kind,
+    template: &str,
+    wo: &WeatherOpts,
+    drop: impl Fn(&str) -> bool,
+) -> (HashMap<String, String>, String, Vec<String>) {
+    let mut s = String::new();
+    flate2::read::GzDecoder::new(
+        std::fs::File::open(root().join("fixtures/kma_rec_20261117.json.gz")).unwrap(),
+    )
+    .read_to_string(&mut s)
+    .unwrap();
+    let rec: Value = serde_json::from_str(&s).unwrap();
+    let mut f = Replay(
+        rec["http"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .filter(|(k, _)| !drop(k))
+            .map(|(k, v)| (k.clone(), v.as_array().unwrap().clone()))
+            .collect(),
+    );
+    let mut ctx = Ctx {
+        tm: rec["tm"].as_str().unwrap().into(),
+        now: chrono_now(rec["now"].as_str().unwrap()),
+        kind,
+        fetch: &mut f,
+    };
+    jaenan_core::temps::take_notes();
+    let fl = full(&mut ctx, &Opts::default());
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../target/part_{n}.rs.hwp"));
+    situation(&ctx, &fl, &root().join(template), &out, wo).unwrap();
+    let d = Doc::open_path(&out).unwrap();
+    let fields = d.snapshot()["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| {
+            let s = |i: usize| x[i].as_str().unwrap_or("").to_string();
+            (s(0), s(1))
+        })
+        .collect();
+    (
+        fields,
+        d.all_lines().join("\n"),
+        jaenan_core::temps::take_notes(),
+    )
+}
+
+/// 묶음 가운데 일부만 못 받은 날 — 그 칸만 '미확인', 알림에 이름. 받은 칸은 그대로
+#[test]
+fn 일부만_못_받아도_그_칸은_미확인() {
+    let wtpl = "template/서버/재난상황과/01_기상상황보고.template";
+    let miss = |n: &[String]| {
+        n.iter()
+            .find(|x| x.starts_with("받지 못한 자료"))
+            .cloned()
+            .unwrap_or_default()
+    };
+    // 다 받은 날 — 알림도 '미확인' 도 없다
+    let (ok, _, n) = part(Kind::Weather, wtpl, &daily_opts(), |_| false);
+    assert_eq!(miss(&n), "", "{n:?}");
+    assert!(ok.values().all(|v| v != "미확인"), "{ok:?}");
+    // 중기 기온만
+    let (g, _, n) = part(Kind::Weather, wtpl, &daily_opts(), |u| {
+        u.contains("fct_afs_wc")
+    });
+    assert_eq!(
+        (g["+6c"].as_str(), g["+10c"].as_str()),
+        ("미확인", "미확인")
+    );
+    assert_eq!((&g["+6w1"], &g["+2c"]), (&ok["+6w1"], &ok["+2c"]));
+    assert!(miss(&n).contains("중기예보 기온"), "{n:?}");
+    assert!(!miss(&n).contains("중기예보 날씨"), "{n:?}");
+    // 오늘 아침 기온만
+    let (g, _, n) = part(Kind::Weather, wtpl, &daily_opts(), |u| {
+        u.contains("awsh") && u.contains("tm=202611170400")
+    });
+    assert_eq!(g["+0오전최저최고"], "미확인");
+    assert_eq!(g["+0오후최저최고"], ok["+0오후최저최고"]);
+    assert!(miss(&n).contains("오늘 아침 기온"), "{n:?}");
+    // 강수 표를 못 받아 다우지점을 뽑지 못함 — 빈칸은 비 온 곳이 없던 것으로 읽힌다
+    let (_, all, _) = part(Kind::Daily, DAILY_TPL, &daily_opts(), |_| false);
+    assert!(!all.contains(jaenan_reports::climate::LOST_RAIN), "{all}");
+    let wo = WeatherOpts {
+        daw_lost: true,
+        ..daily_opts()
+    };
+    let (g, _, n) = part(Kind::Daily, DAILY_TPL, &wo, |_| false);
+    assert!(
+        g["다우지점"].ends_with(jaenan_reports::climate::LOST_RAIN),
+        "{}",
+        g["다우지점"]
+    );
+    assert!(miss(&n).contains("다우지점"), "{n:?}");
 }
 
 /// 여름 보고인데 훈련 종류가 '한파' 로 남아 있으면 그 칸만 빨갛게 — 겨울은 그대로 검게. 문서 글은 같다

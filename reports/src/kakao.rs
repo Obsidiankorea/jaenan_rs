@@ -12,7 +12,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 const API: &str = "https://apihub-pub.kma.go.kr/api";
 const WD: [&str; 7] = ["월", "화", "수", "목", "금", "토", "일"];
 const SEA: [&str; 5] = ["바다", "해상", "연안", "근해", "먼바다"];
-const ALERT_FAIL: &str = "특보 조회 실패 — 날씨누리에서 확인 필요";
+const ALERT_FAIL: &str = crate::WRN_FAIL;
+/// 못 받은 자리에 적는 글 — '없음' 과 다르게
+const LOST: &str = "받지 못함 — 직접 확인";
 const WRN_ORDER: [&str; 12] = [
     "강풍",
     "호우",
@@ -515,29 +517,42 @@ pub fn precip_line_with(
     both: bool,
 ) -> String {
     let Some((st, en)) = rain::period(tm, start) else {
-        return "▶ 시군별 누적강수량(mm) — 기상청 AWS 대표지점 : 데이터 없음".into();
+        return format!("▶ 시군별 누적강수량(mm) — 기상청 AWS 대표지점 : {LOST}");
     };
     // 일일상황보고와 같은 셈 — 조각(전날 총량 · 오늘 누계)이 하나라도 빠진 시군은 값을 내지 않는다('-').
     // 스방 값만 적을 때는 기상청을 부르지 않는다
     let need = avg.is_none() || both;
-    let got = rain::station_sums(ctx, st, en, if need { &REP_STN } else { &[] });
+    // 17시 정각 · 아직 안 온 시각에 만들어도 받을 수 있는 끝까지로 — 머리에는 실제로 쓴 시각을 적는다
+    let last = if need {
+        rain::clamp_now((st, en), ctx.now).1
+    } else {
+        en
+    };
+    let (got, used) = rain::sums_upto(ctx, st, last, if need { &REP_STN } else { &[] });
     let lost: Vec<&str> = SIGUN
         .iter()
         .zip(REP_STN)
         .filter(|(_, s)| need && !got.contains_key(s))
         .map(|(c, _)| *c)
         .collect();
-    if !lost.is_empty() {
-        let all = lost.len() == SIGUN.len();
-        jaenan_core::temps::push_note(format!(
+    jaenan_core::temps::push_lost(
+        lost.len(),
+        format!(
             "누적강수량: {} 기상청 강수 자료를 받지 못함 — '-' 로 둠, 직접 확인해 주세요",
-            if all {
+            if lost.len() == SIGUN.len() {
                 "모든 시군".into()
             } else {
                 lost.join(" · ")
             }
-        ));
-    }
+        ),
+    );
+    // 스방 값은 고른 기간 그대로 — 병기한 기상청 값만 앞 시각이면 그쪽에 적는다
+    let en = if avg.is_none() { used } else { en };
+    let aws_at = if used < en {
+        format!(" {:02}시까지", chrono::Timelike::hour(&used))
+    } else {
+        String::new()
+    };
     let back = if en.month() != st.month() {
         format!("{}.{}.", en.month(), en.day())
     } else {
@@ -573,9 +588,9 @@ pub fn precip_line_with(
         })
         .collect();
     let what = match (avg.is_some(), both) {
-        (false, _) => "기상청 AWS 대표지점",
-        (true, false) => "스방 평균강수량",
-        (true, true) => "스방 평균강수량(기상청 AWS)",
+        (false, _) => "기상청 AWS 대표지점".to_string(),
+        (true, false) => "스방 평균강수량".to_string(),
+        (true, true) => format!("스방 평균강수량(기상청 AWS{aws_at})"),
     };
     format!(
         "▶ 시군별 누적강수량(mm) — {what}{tail} : {}",
@@ -596,6 +611,10 @@ pub fn city_forecast(ctx: &mut Ctx) -> [HashMap<&'static str, f64>; 3] {
         .and_then(|i| kma::get_text(ctx.fetch, &jaenan_core::short::url_for(&i)))
         .filter(|t| t.lines().any(|l| l.starts_with("11H20301")));
     let Some(t) = issue.or_else(|| jaenan_core::short::guess(ctx).map(|g| g.2)) else {
+        jaenan_core::temps::push_note(
+            "단기예보를 받지 못함 — 카톡 그림의 예상 최고기온 · 강수확률이 비어 있음, 직접 확인해 주세요"
+                .into(),
+        );
         return out;
     };
     let lines: Vec<&str> = t.trim().split('\n').collect();
@@ -698,6 +717,14 @@ pub fn make_ex(ctx: &mut Ctx, _root: &std::path::Path, a: &KakaoArgs) -> Result<
     let temps = current_temps(ctx, &tm);
     let sit = situation(ctx);
     let al = fetch_alerts(ctx);
+    if al.is_none() {
+        jaenan_core::temps::push_note(ALERT_FAIL.into());
+    }
+    if temps.is_empty() {
+        jaenan_core::temps::push_note(
+            "아침기온을 받지 못함 — 카톡 글과 그림에 그렇게 적음, 직접 확인해 주세요".into(),
+        );
+    }
     let wd = WD[t.weekday().num_days_from_monday() as usize];
     let mut lines = vec![
         format!(
@@ -762,7 +789,7 @@ pub fn make_ex(ctx: &mut Ctx, _root: &std::path::Path, a: &KakaoArgs) -> Result<
             jaenan_core::temps::push_note(
                 "카톡보고 종합: 통보문에 도내 종합 글이 없음 — 직접 적어 주세요".into(),
             );
-            "(작성) 통보문에 도내 종합 글이 없음 — 직접 확인"
+            "통보문에 도내 종합 글이 없음 — 직접 확인"
         };
         let v: Vec<f64> = temps.values().copied().collect();
         let r = if v.is_empty() {
@@ -776,8 +803,10 @@ pub fn make_ex(ctx: &mut Ctx, _root: &std::path::Path, a: &KakaoArgs) -> Result<
         };
         lines.push(format!(" - 종합: {why}{r}"));
     }
-    lines.push(if fc.is_empty() {
-        " - 전망: 데이터 없음".into()
+    lines.push(if fc.is_empty() && sum0.is_empty() {
+        format!(" - 전망: {}", jaenan_core::notice::LOST)
+    } else if fc.is_empty() {
+        " - 전망: 통보문에 전망 글이 없음 — 직접 확인".into()
     } else {
         format!(" - 전망: {fc}")
     });
@@ -786,7 +815,7 @@ pub fn make_ex(ctx: &mut Ctx, _root: &std::path::Path, a: &KakaoArgs) -> Result<
     }
     lines.push(String::new());
     let tt = if temps.is_empty() {
-        "데이터 없음".to_string()
+        LOST.to_string()
     } else {
         SIGUN
             .iter()
@@ -821,6 +850,8 @@ pub fn make_ex(ctx: &mut Ctx, _root: &std::path::Path, a: &KakaoArgs) -> Result<
     let mut basis = vec![];
     if let Some(a) = at_text(&tmfc) {
         basis.push(("기상개황 통보문".to_string(), a));
+    } else if sum0.is_empty() && fc0.is_empty() {
+        basis.push(("기상개황 통보문".to_string(), "못 받음".into()));
     }
     // 특보 — 지금 발효 중인 것 가운데 가장 늦은 발표
     if let Some(a) = al
@@ -831,6 +862,8 @@ pub fn make_ex(ctx: &mut Ctx, _root: &std::path::Path, a: &KakaoArgs) -> Result<
         .and_then(at_text)
     {
         basis.push(("기상특보".to_string(), a));
+    } else if al.is_none() {
+        basis.push(("기상특보".to_string(), "못 받음".into()));
     }
     Ok(Made {
         text: report,
@@ -844,7 +877,7 @@ pub fn make_ex(ctx: &mut Ctx, _root: &std::path::Path, a: &KakaoArgs) -> Result<
 }
 
 /// 통보문 글 다듬기 — 상황판단회의 [`crate::nature::wx_polish`] 와 같은 길(종합 → now · 전망 → d1 · 예상 강수 → prc).
-/// 빈 글은 그대로 둔다(종합이 비면 '받지 못함' 줄 · '데이터 없음')
+/// 빈 글은 그대로 둔다(종합 · 전망이 비면 '받지 못함' 줄)
 pub fn wx_tidy(
     sum: &mut String,
     fc: &mut String,
@@ -1233,7 +1266,9 @@ fn figure(f: &Fig) -> Result<Vec<u8>, String> {
         if hi > 0.0 { hi + 0.05 * r } else { 1.0 },
     );
     let yp = |y: f64| (t0 + h0 - (y - ylo) / (yhi - ylo) * h0) as f32;
-    for tk in ticks(ylo, yhi) {
+    // 하나도 못 받았으면 눈금(0~1)도 막대도 뜻이 없다
+    let none = f.temps.is_empty();
+    for tk in ticks(ylo, yhi).into_iter().filter(|_| !none) {
         let y = yp(tk);
         if tk != ylo && tk != yhi {
             cv.hdash(ax_l as f32, ax_r as f32, y, [176, 176, 176], 0.3, 7.7, 3.3);
@@ -1266,23 +1301,25 @@ fn figure(f: &Fig) -> Result<Vec<u8>, String> {
             _ => "#FF4500",
         };
         let x = i as f64;
-        let (ya, yb) = (yp(0.0), yp(v.unwrap_or(0.0)));
-        cv.fill(
-            xp(x - 0.425),
-            ya.min(yb),
-            xp(x + 0.425),
-            ya.max(yb),
-            hex(col),
-            1.0,
-        );
-        cv.frame(
-            xp(x - 0.425),
-            ya.min(yb),
-            xp(x + 0.425),
-            ya.max(yb),
-            black,
-            1.0,
-        );
+        if !none {
+            let (ya, yb) = (yp(0.0), yp(v.unwrap_or(0.0)));
+            cv.fill(
+                xp(x - 0.425),
+                ya.min(yb),
+                xp(x + 0.425),
+                ya.max(yb),
+                hex(col),
+                1.0,
+            );
+            cv.frame(
+                xp(x - 0.425),
+                ya.min(yb),
+                xp(x + 0.425),
+                ya.max(yb),
+                black,
+                1.0,
+            );
+        }
         if let Some(t) = v {
             let (y, va) = if *t >= 0.0 {
                 (yp(t + 0.2), V::Bottom)
@@ -1328,6 +1365,18 @@ fn figure(f: &Fig) -> Result<Vec<u8>, String> {
         black,
         1.67,
     );
+    if none {
+        cv.text(
+            "기온 자료를 받지 못함 — 직접 확인",
+            ((ax_l + ax_r) / 2.0) as f32,
+            (t0 + h0 / 2.0) as f32,
+            pt(13.0),
+            true,
+            hex("#CC0000"),
+            H::Center,
+            V::Center,
+        );
+    }
     // '°C' 세로 이름표
     {
         let s = "°C";

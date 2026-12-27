@@ -315,7 +315,7 @@ pub fn page(root: &Path, data_text: &str) -> Result<String, String> {
 pub fn make(ctx: &mut Ctx, root: &Path, a: &TyphoonArgs) -> Result<String, String> {
     let t = climate::base_time(ctx);
     let ty = typhoon::pick(ctx, t, a.typ, a.any_state)?;
-    let (an, fc, _) = typhoon::data(ctx, &ty, t);
+    let (an, fc, _) = typhoon::data(ctx, &ty, t)?;
     if fc.is_empty() {
         return Err(format!("제{}호 태풍 발표 자료가 없다", ty.typ));
     }

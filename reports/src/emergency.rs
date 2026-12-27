@@ -331,6 +331,9 @@ pub struct Forecast {
 
 /// 못 받은 예측 칸에 적는 글 — '-'(비 없음)와 다르게
 pub(crate) const MISS: &str = "받지 못함";
+/// 만들지 못한 까닭 — 자료가 '없는' 것이 아니라 못 받은 것
+pub(crate) const RAIN_NONE: &str = "강수 자료를 받지 못했습니다";
+pub(crate) const FC_NONE: &str = "초단기예측을 받지 못했습니다";
 /// 초단기예측을 통째로 못 받았을 때의 알림 한 줄
 pub(crate) const FC_FAIL: &str =
     "초단기예측을 받지 못함 — 예측 자리에 '받지 못함'으로 적음. 기상청에서 직접 확인";
@@ -1122,14 +1125,14 @@ pub fn report(ctx: &mut Ctx, env: &Env, a: &ReportArgs, out: &Path) -> Result<()
         a.rain_hours.filter(|h| *h >= 1),
         true,
     )
-    .ok_or("강수 자료를 받지 못했다")?;
+    .ok_or(RAIN_NONE)?;
     let tm = base.format("%Y%m%d%H%M").to_string();
     // 못 받은 것을 적을 칸 — 빨간 글씨
     let mut rich: Vec<(&str, Vec<Run>)> = vec![];
     let (alert, note) = match weather_alerts(ctx, &tm) {
         Some(al) => (alert_struct(&a.codes, &al), alert_note(&a.codes, &al)),
         None => {
-            let t = "특보 조회 실패 — 날씨누리에서 확인";
+            let t = crate::WRN_FAIL;
             jaenan_core::temps::push_note(t.into());
             rich.push(("표_특보", vec![red(format!("※ {t}"))]));
             (None, String::new())
