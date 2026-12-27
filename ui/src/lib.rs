@@ -51,6 +51,10 @@ where
     use jaenan_core::alerts::{data_lines, items, pending, restore};
     let tm: String = tm.chars().filter(|c| c.is_ascii_digit()).take(12).collect();
     let text = match fetch(alerts_url(&tm)).await {
+        // 표가 아닌 답(점검 안내)은 못 받은 것 — '발효 중인 특보 없음' 으로 보이지 않게
+        Ok(t) if !jaenan_core::kma::is_sheet(&t) => {
+            return json!({"ok": false, "items": [], "err": "기상청 특보 답이 표가 아닙니다"});
+        }
         Ok(t) => t,
         Err(e) => {
             return json!({"ok": false, "items": [], "err": e.chars().take(120).collect::<String>()});
@@ -219,6 +223,25 @@ mod tests {
             "[단계] 특보 이력 12.3초 · 강수 표 40.1초"
         );
         assert!(step_line(&[], t).is_none());
+    }
+
+    /// 점검 안내 같은 답을 '특보 없음' 으로 보이지 않는다 — 특보 없는 날의 표(머리만)는 그대로 빈 목록
+    #[test]
+    fn 표가_아닌_특보_답은_못_받은_것() {
+        let ask = |body: &'static str| {
+            let mut f = std::pin::pin!(alerts("", |_| std::future::ready(Ok(body.to_string()))));
+            let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+            match f.as_mut().poll(&mut cx) {
+                std::task::Poll::Ready(v) => v,
+                std::task::Poll::Pending => panic!("기다릴 것이 없다"),
+            }
+        };
+        let bad = ask("<html>서비스 점검 중입니다</html>");
+        assert_eq!((&bad["ok"], &bad["items"]), (&json!(false), &json!([])));
+        assert_eq!(
+            ask("#START7777\n# REG_UP, REG_UP_KO\n#7777END\n"),
+            json!({"ok": true, "items": []})
+        );
     }
 
     #[test]

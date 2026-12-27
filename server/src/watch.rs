@@ -424,7 +424,12 @@ fn direct_warnings(app: &Arc<App>, max_age: f64, now: f64) -> Result<Value, Stri
     let b = f
         .get(&url(""))
         .map_err(|_| "기상청 특보 직접 조회 실패".to_string())?;
-    let mut lines = jaenan_core::alerts::data_lines(&jaenan_core::kma::text(&b));
+    let text = jaenan_core::kma::text(&b);
+    if !jaenan_core::kma::is_sheet(&text) {
+        // 점검 안내 같은 글을 '특보 없음' 으로 읽지 않는다 — 감시가 '해제' 로 알리게 된다
+        return Err("기상청 특보 직접 조회 실패(표가 아닌 답)".into());
+    }
+    let mut lines = jaenan_core::alerts::data_lines(&text);
     let base = kst_fmt(now, "%Y%m%d%H%M");
     for (before, keys) in jaenan_core::alerts::pending(&lines, &base) {
         if let Ok(b) = f.get(&url(&before)) {
