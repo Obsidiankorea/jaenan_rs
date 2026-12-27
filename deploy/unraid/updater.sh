@@ -7,6 +7,7 @@
 #
 # 받는 곳은 $D/repo 의 origin(deploy.sh 가 REPO 로 받은 것) — 주소는 여기 따로 적지 않는다.
 # 같은 판은 한 번만 해 본다(빌드가 깨진 판을 1분마다 다시 만들지 않게) — 다시 하려면 deploy.sh 를 손으로.
+# 되돌린 판(스스로 · 손으로 deploy.sh --to)은 코드가 바뀐 다음 push 까지 덮지 않는다 — 되돌린 까닭이 된 판이 updater.tried 에 있다.
 # 나란히(:8766) · 갈아탄 뒤(:8765, 표지 $D/cutover.on)는 deploy.sh 가 고른다 — 표지는 이 스크립트가 건드리지 않는다.
 set -uo pipefail
 
@@ -39,17 +40,20 @@ main() {
   flock -n 9 || return 0                          # 앞 배포가 아직 돈다
 
   "${G[@]}" fetch -q origin main || { echo "$(date '+%F %T') GitHub 를 못 읽었다" >> "$D/updater.log"; return 1; }
-  local new running tried
+  local new running tried seen
   new=$("${G[@]}" rev-parse --short origin/main) || return 1
   running=$(docker inspect --format '{{.Config.Image}}' "$NAME" 2>/dev/null); running=${running#*:}
   tried=$(cat "$D/updater.tried" 2>/dev/null)
   [ "$new" != "$tried" ] && [ "$new" != "$running" ] || return 0
-  # 글(docs · README · CLAUDE.md · .claude · .github)과 윈도 설치 묶음만 바뀌었으면 갈아 끼우지 않는다
-  if [ -n "$running" ] && "${G[@]}" diff --quiet "$running" origin/main -- . \
-       ':(exclude)docs' ':(exclude).claude' ':(exclude).github' ':(exclude)README.md' ':(exclude)CLAUDE.md' \
-       ':(exclude)deploy/windows' ':(exclude)deploy/installer' 2>/dev/null; then
-    return 0
-  fi
+  # 글(docs · README · CLAUDE.md · .claude · .github)과 윈도 설치 묶음만 바뀌었으면 갈아 끼우지 않는다 —
+  # 떠 있는 판과도, 이미 해 본 판과도 견준다(되돌려 둔 동안 글만 올려도 그 이상한 판이 다시 뜨지 않게)
+  for seen in "$running" "$tried"; do
+    if [ -n "$seen" ] && "${G[@]}" diff --quiet "$seen" origin/main -- . \
+         ':(exclude)docs' ':(exclude).claude' ':(exclude).github' ':(exclude)README.md' ':(exclude)CLAUDE.md' \
+         ':(exclude)deploy/windows' ':(exclude)deploy/installer' 2>/dev/null; then
+      return 0
+    fi
+  done
 
   echo "$new" > "$D/updater.tried"
   echo "$(date '+%F %T') 배포 시작 $running → $new" >> "$D/updater.log"
