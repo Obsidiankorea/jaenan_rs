@@ -898,7 +898,10 @@ fn 못_받은_칸은_빈칸이_아니라_빨간_글로() {
     ] {
         assert!(n[0].contains(w), "{w}: {n:?}");
     }
-    assert!(notes.iter().any(|n| n.contains("요일 차례")), "{notes:?}");
+    assert!(
+        !notes.iter().any(|n| n.contains("요일 차례")),
+        "날마다 나오는 훈련 짐작은 팝업이 아니라 기록 줄에만(mois::guess_note): {notes:?}"
+    );
     assert!(
         !notes.iter().any(|n| n.contains("모든 시군")),
         "아침 자동을 미루게 하는 말: {notes:?}"

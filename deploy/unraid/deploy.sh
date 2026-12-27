@@ -42,6 +42,7 @@ case "${1:-}" in
   --to)
     TO=${2:-}; TO=${TO#"$NAME:"}
     [ -n "$TO" ] || { echo "[deploy] 켤 수 있는 판(새것부터) — bash $0 --to <해시>"; left; exit 2; }
+    [ "$TO" != latest ] || die "latest 가 아니라 해시로 고른다(latest 는 다음 빌드가 옮겨 간다) — 최신 판으로 가려면 인자 없이"
     docker image inspect "$NAME:$TO" >/dev/null 2>&1 || { left >&2; die "이미지 $NAME:$TO 가 없다 — 위에 남은 것 가운데서 고른다"; } ;;
   *) die "모르는 인자: $1 (없음 = 최신 판 올리기, --to <해시> = 앞 판으로)" ;;
 esac
@@ -88,7 +89,8 @@ if [ ! -s "$CONF/server_token.txt" ]; then
 fi
 [ -f "$CONF/emergency_prefs.json" ] || echo '{}' > "$CONF/emergency_prefs.json"
 
-[ -n "$TO" ] || docker build -q -t "$NAME:$V" -t "$NAME:latest" --build-arg APP_VERSION="$V" "$D/repo" >/dev/null
+[ -n "$TO" ] || docker build -q -t "$NAME:$V" -t "$NAME:latest" --build-arg APP_VERSION="$V" "$D/repo" >/dev/null ||
+  { echo "$V" > "$D/build.failed"; die "이미지 만들기 실패($V) — 돌던 판은 그대로다"; }
 
 # 안 뜨면 되돌릴 앞 판 — 지금 **돌고 있는** 것, 아니면(켜지다 만 것 · 꺼 둔 것) 마지막으로 잘 뜬 판($D/deploy.good). 이제 켤 판은 뺀다
 prev() {
@@ -102,19 +104,22 @@ prev() {
 good() { echo "${1#*:}" > "$D/deploy.good"; }
 
 busy() { curl -fsS --max-time 5 "http://127.0.0.1:$1/health" 2>/dev/null | grep -o '"busy": *[0-9]*' | grep -o '[0-9]*$' || echo 0; }
-# 만들거나 차례를 기다리는 보고서가 있으면 끝날 때까지(최대 20분) — 갈아 끼우면 만들던 보고서가 끊긴다
+# 만들거나 차례를 기다리는 보고서가 있으면 끝날 때까지(최대 20분) — 갈아 끼우면 만들던 보고서가 끊긴다.
+# 손으로 되돌릴 때(--to)는 1분만 — 새 판이 보고서를 만들다 매달려 되돌리는 것일 수 있다
 wait_idle() {
-  local n i
-  for i in $(seq 1 240); do
+  local n i max=240
+  [ -z "$TO" ] || max=12
+  for i in $(seq 1 "$max"); do
     n=$(busy "$1")
     [ "${n:-0}" -gt 0 ] || return 0
-    [ "$i" = 1 ] && echo "[deploy] :$1 에서 보고서 $n개를 만드는 중 — 끝나면 갈아 끼운다"
+    [ "$i" = 1 ] && echo "[deploy] :$1 에서 보고서 $n개를 만드는 중 — 끝나면 갈아 끼운다(길어도 $((max * 5 / 60))분)"
     sleep 5
   done
-  echo "[deploy] ⚠ 20분을 기다려도 바쁘다 — 그래도 갈아 끼운다"
+  echo "[deploy] ⚠ $((max * 5 / 60))분을 기다려도 바쁘다 — 그래도 갈아 끼운다"
 }
 wait_idle "$PORT"
 PREV=$(prev)
+[ -z "$PREV" ] || [ -s "$D/deploy.good" ] || good "$PREV"   # 처음 한 번 — 앞 판의 이름을 남겨 둔다(새 판 · 앞 판이 다 안 켜져도 찾아가게)
 if [ "$MODE" = 갈아탄뒤 ] && [ "$(docker inspect --format '{{.State.Running}}' "$PYNAME" 2>/dev/null)" = true ]; then
   # 파이썬 판이 :8765 를 잡고 있으면 멈춘다(지우지 않는다 — 되돌릴 자리). 언레이드가 다시 켜지 않게 restart 도 끈다
   echo "[deploy] 파이썬 판($PYNAME)을 멈춘다 — 되돌리기는 docs/DEPLOY.md"
@@ -177,6 +182,8 @@ else
   echo "[deploy] ⚠ /health 가 30초 안에 답하지 않았다 — 로그:" >&2
   docker logs --tail 30 "$NAME" >&2 || true
 fi
+# 같은 판을 다시 올리다 켜기만 실패한 것이면(되돌릴 앞 판이 없다) 잘 떴던 그 판을 다시 켜 본다
+[ -n "$PREV" ] || [ "$(cat "$D/deploy.good" 2>/dev/null)" != "$V" ] || PREV=$NAME:$V
 if [ -n "$PREV" ]; then
   echo "[deploy] 되돌린다 → $PREV" >&2
   if back "$PREV"; then good "$PREV"; echo "[deploy] 앞 판으로 되돌렸다($PREV)" >&2

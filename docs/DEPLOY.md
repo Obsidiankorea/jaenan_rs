@@ -35,7 +35,7 @@ export PY=/mnt/user/appdata/jaenan-weather       # 파이썬 판 폴더(키 · �
 `deploy.sh` 가 하는 일: 받기(ff-only) → 이미지 빌드(`jaenan-weather-rs:<해시>`, 빌드 문맥 = 저장소 뿌리) → 만들던 보고서가 끝나길(`/health` 의 `busy`, 최대 20분) 기다림 →
 컨테이너 갈아 끼움(`--restart always` · `--memory 6g` (환경변수 MEMORY 로 바꿈)) → 30초 안에 `/health` 가 `"engine":"rust"` 로 답하는지 → **켜지지 않거나 답이 없으면 앞 이미지로 스스로 되돌린다**
 (되돌린 판도 답하는지 보고, 안 되면 세 번까지 켜 본다). 되돌릴 판은 그때 돌고 있던 것, 돌고 있지 않았으면 마지막으로 잘 뜬 판(`$D/deploy.good`)이다.
-`updater.sh` 는 1분마다 GitHub `main` 을 보고 바뀌었으면 `deploy.sh`(글 · `.github` · 윈도 묶음만 바뀌면 건너뛴다, 같은 판은 한 번만 해 본다).
+`updater.sh` 는 1분마다 GitHub `main` 을 보고 바뀌었으면 `deploy.sh`(글 · `.github` · 윈도 묶음만 바뀌면 건너뛴다, 같은 판은 한 번만 해 본다. 빌드부터 실패한 판은 글만 바뀐 push 로도 다시 해 본다).
 이미지는 지금 판 · 바로 앞 판에 더해 셋을 남긴다. 두 스크립트의 시험은 `bash deploy/unraid/test.sh`(가짜 docker — `cargo test` 도 부른다).
 
 ## 0. 먼저(개발 PC — claude-dev)
@@ -112,7 +112,7 @@ docker ps -a --filter name=jaenan-weather              # jaenan-weather-rs Up(:8
 
 ### 되돌리기 — 바로 앞 판으로
 
-새 판이 떴는데 보고서가 이상할 때. 나스에 남아 있는 이미지를 켜므로 받기 · 빌드가 없고 몇 초면 된다(만들던 보고서가 있으면 끝나길 기다린다).
+새 판이 떴는데 보고서가 이상할 때. 나스에 남아 있는 이미지를 켜므로 받기 · 빌드가 없고 몇 초면 된다(만들던 보고서가 있으면 1분까지만 기다리고 바꾼다).
 
 ```sh
 bash /mnt/user/appdata/jaenan-weather-rs/repo/deploy/unraid/deploy.sh --to           # 남아 있는 판(새것부터) — 보기만

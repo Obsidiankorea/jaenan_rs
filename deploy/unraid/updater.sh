@@ -40,14 +40,15 @@ main() {
   flock -n 9 || return 0                          # 앞 배포가 아직 돈다
 
   "${G[@]}" fetch -q origin main || { echo "$(date '+%F %T') GitHub 를 못 읽었다" >> "$D/updater.log"; return 1; }
-  local new running tried seen
+  local new running tried built seen
   new=$("${G[@]}" rev-parse --short origin/main) || return 1
   running=$(docker inspect --format '{{.Config.Image}}' "$NAME" 2>/dev/null); running=${running#*:}
   tried=$(cat "$D/updater.tried" 2>/dev/null)
+  built=$tried; [ "$tried" != "$(cat "$D/build.failed" 2>/dev/null)" ] || built=   # 빌드부터 실패한 판은 켜 본 적이 없다 — 글만 바뀐 push 로도 다시 해 본다
   [ "$new" != "$tried" ] && [ "$new" != "$running" ] || return 0
   # 글(docs · README · CLAUDE.md · .claude · .github)과 윈도 설치 묶음만 바뀌었으면 갈아 끼우지 않는다 —
-  # 떠 있는 판과도, 이미 해 본 판과도 견준다(되돌려 둔 동안 글만 올려도 그 이상한 판이 다시 뜨지 않게)
-  for seen in "$running" "$tried"; do
+  # 떠 있는 판과도, 이미 켜 본 판과도 견준다(되돌려 둔 동안 글만 올려도 그 이상한 판이 다시 뜨지 않게)
+  for seen in "$running" "$built"; do
     if [ -n "$seen" ] && "${G[@]}" diff --quiet "$seen" origin/main -- . \
          ':(exclude)docs' ':(exclude).claude' ':(exclude).github' ':(exclude)README.md' ':(exclude)CLAUDE.md' \
          ':(exclude)deploy/windows' ':(exclude)deploy/installer' 2>/dev/null; then
