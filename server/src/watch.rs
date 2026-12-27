@@ -477,9 +477,10 @@ fn direct_rain(app: &Arc<App>, hours: usize, max_age: f64, now: f64) -> Result<V
         if vals.is_empty() || vals.len() != t.times.len() {
             return Err("초단기예측 시간자료가 불완전합니다".into());
         }
-        if !vals.iter().all(|v| v.is_finite() && *v >= 0.0) {
+        // 못 받은 값은 None 으로 온다(`Forecast::points`)
+        let Some(vals) = vals.iter().copied().collect::<Option<Vec<f64>>>() else {
             return Err("초단기예측 값이 결측입니다".into());
-        }
+        };
         let peak = vals.iter().cloned().fold(f64::MIN, f64::max);
         let i = vals.iter().position(|x| *x == peak).unwrap_or(0);
         if best
