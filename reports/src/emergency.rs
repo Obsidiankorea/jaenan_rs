@@ -12,12 +12,14 @@ use crate::table::{Rgb, hex, hr_rgb, is_dark, mm, ramp};
 use chrono::{Datelike, Duration, NaiveDateTime, Timelike};
 use jaenan_core::rtable::{self, Col, Table};
 use jaenan_core::{Ctx, SIGUN, alerts, kma, natural};
-use jaenan_hwp::{Doc, TableAt};
+use jaenan_hwp::{Doc, Run, TableAt};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 const TEMPLATE: &str = "template/서버/재난상황과/03_긴급상황보고.template";
+/// 서식 제목 글 — 뒤에 보고 시각을 붙인다
+const TITLE: &str = "긴급 기상특보에 따른 상황보고";
 /// 서식 표의 시간 칸 수 · 예측 시각 칸 수(emergency/rhwp_template)
 const HOUR_COLS: usize = 10;
 const FC_COLS: usize = 18;
@@ -312,9 +314,9 @@ pub struct Forecast {
     pub tmfc: NaiveDateTime,
     pub times: Vec<NaiveDateTime>,
     pub interval: u32,
-    /// (시군, 읍면동, 시각마다 값, 가장 큰 값)
-    pub points: Vec<(String, String, Vec<f64>, f64)>,
-    /// 점마다 예상 누적 — 선행 1시간 구간마다 한 번씩만 더한다(칸을 더하면 같은 값이 겹친다)
+    /// (시군, 읍면동, 시각마다 값(못 받은 시각은 None), 받은 것 가운데 가장 큰 값)
+    pub points: Vec<(String, String, Vec<Option<f64>>, f64)>,
+    /// 점마다 예상 누적 — 선행 1시간 구간마다 한 번씩만 더한다(칸을 더하면 같은 값이 겹친다). 못 받은 시간은 빠진 합(`missed`)
     pub totals: Vec<f64>,
     /// 점마다 격자 (x, y)
     pub xy: Vec<(i64, i64)>,
@@ -323,6 +325,40 @@ pub struct Forecast {
     /// 선행 시간별 전체 격자(못 받으면 None) · 격자 폭
     pub grids: BTreeMap<i64, Option<Vec<f64>>>,
     pub gw: i64,
+    /// 못 받은 선행 시간 — 비면 다 받았다(통째로 못 받은 것은 `forecast_table` 이 None)
+    pub missed: Vec<i64>,
+}
+
+/// 못 받은 예측 칸에 적는 글 — '-'(비 없음)와 다르게
+pub(crate) const MISS: &str = "받지 못함";
+/// 초단기예측을 통째로 못 받았을 때의 알림 한 줄
+pub(crate) const FC_FAIL: &str =
+    "초단기예측을 받지 못함 — 예측 자리에 '받지 못함'으로 적음. 기상청에서 직접 확인";
+
+impl Forecast {
+    /// '6시간 중 2시간 받지 못함' — 다 받았으면 None
+    pub fn missed_text(&self) -> Option<String> {
+        (!self.missed.is_empty()).then(|| {
+            format!(
+                "{}시간 중 {}시간 {MISS}",
+                self.leads.len(),
+                self.missed.len()
+            )
+        })
+    }
+    /// 일부 시간만 받았으면 알림 한 줄(보고서 · 그림마다)
+    pub fn note_missed(&self) {
+        let Some(t) = self.missed_text() else { return };
+        let at: Vec<String> = self
+            .missed
+            .iter()
+            .map(|l| format!("{}시", (self.tmfc + Duration::hours(*l)).hour()))
+            .collect();
+        jaenan_core::temps::push_note(format!(
+            "초단기예측 {t}({}) — 누적은 받은 시간만 더한 값. 기상청에서 직접 확인",
+            at.join(" · ")
+        ));
+    }
 }
 
 /// RN1 격자(37697개) — 실패면 None(fetch_vsrt_grid, 두 번)
@@ -388,6 +424,7 @@ pub fn forecast_table(
         return None;
     }
     let (mut points, mut totals, mut xy) = (vec![], vec![], vec![]);
+    let mut got: BTreeSet<i64> = BTreeSet::new(); // 값이 하나라도 있는 선행 시간
     for sg in SIGUN {
         for cell in j["sigun_grids"][sg].as_array().into_iter().flatten() {
             let (x, y) = (
@@ -395,16 +432,17 @@ pub fn forecast_table(
                 cell["xy"][1].as_i64().unwrap_or(0),
             );
             let i = (y - 1) * gw + (x - 1);
+            // 못 받은 격자 · 결측(-99)은 None — 0(비 없음)으로 채우지 않는다
             let at = |g: &Option<Vec<f64>>| {
                 g.as_ref()
                     .and_then(|g| (i >= 0).then(|| g.get(i as usize)).flatten())
                     .copied()
-                    .filter(|v| *v > 0.0)
-                    .unwrap_or(0.0)
+                    .filter(|v| *v >= 0.0)
             };
-            let vals: Vec<f64> = lead_of.iter().map(|lh| at(&by_lead[lh])).collect();
-            let peak = vals.iter().cloned().fold(0.0, f64::max);
-            totals.push(by_lead.values().map(&at).sum());
+            let vals: Vec<Option<f64>> = lead_of.iter().map(|lh| at(&by_lead[lh])).collect();
+            let peak = vals.iter().flatten().cloned().fold(0.0, f64::max);
+            totals.push(by_lead.values().filter_map(&at).sum());
+            got.extend(by_lead.iter().filter(|x| at(x.1).is_some()).map(|x| *x.0));
             xy.push((x, y));
             points.push((
                 sg.to_string(),
@@ -414,7 +452,11 @@ pub fn forecast_table(
             ));
         }
     }
-    let leads = by_lead.keys().copied().collect();
+    let leads: Vec<i64> = by_lead.keys().copied().collect();
+    let missed: Vec<i64> = leads.iter().copied().filter(|l| !got.contains(l)).collect();
+    if missed.len() == leads.len() {
+        return None;
+    }
     Some(Forecast {
         tmfc,
         times,
@@ -425,6 +467,7 @@ pub fn forecast_table(
         leads,
         grids: by_lead,
         gw,
+        missed,
     })
 }
 
@@ -459,7 +502,7 @@ fn cell_num(s: &str) -> Option<f64> {
 /// 예측 표 줄 — 비 오는 읍면동만, 시군 강수 순위, 시군당 per · 모두 max(forecast_to_df · _group_forecast)
 #[allow(clippy::type_complexity)]
 fn forecast_rows(f: &Forecast, per: usize, max: usize) -> Vec<Vec<String>> {
-    let mut by: Vec<(String, Vec<&(String, String, Vec<f64>, f64)>)> = vec![];
+    let mut by: Vec<(String, Vec<&(String, String, Vec<Option<f64>>, f64)>)> = vec![];
     for p in f.points.iter().filter(|p| p.3 > 0.0) {
         match by.iter_mut().find(|x| x.0 == p.0) {
             Some(x) => x.1.push(p),
@@ -482,13 +525,24 @@ fn forecast_rows(f: &Forecast, per: usize, max: usize) -> Vec<Vec<String>> {
                 break 'o;
             }
             let mut r = vec![if k == 0 { sg.clone() } else { String::new() }, p.1.clone()];
-            r.extend(p.2.iter().map(|v| mm_int(*v)));
+            r.extend(p.2.iter().map(|v| v.map_or(MISS.into(), mm_int)));
             out.push(r);
         }
     }
     if out.is_empty() {
-        let mut r = vec!["-".to_string(), "예측 강수 없음".into()];
-        r.extend(std::iter::repeat_n(String::new(), f.times.len()));
+        let dry = if f.missed.is_empty() {
+            "예측 강수 없음"
+        } else {
+            "받은 시간은 강수 없음"
+        };
+        let mut r = vec!["-".to_string(), dry.into()];
+        r.extend((0..f.times.len()).map(|i| {
+            if f.points.iter().all(|p| p.2[i].is_none()) {
+                MISS.into()
+            } else {
+                String::new()
+            }
+        }));
         out.push(r);
     }
     out
@@ -1000,17 +1054,63 @@ fn write_forecast(doc: &mut Doc, f: &Forecast, rows: &[Vec<String>]) -> Result<(
     }
     for (ri, row) in rows.iter().enumerate() {
         let r = (1 + ri) as u16;
+        let mut miss: Vec<(usize, usize)> = vec![]; // 못 받은 시각이 이어진 칸들(첫 칸, 끝 칸)
         for (c, txt) in row.iter().enumerate() {
+            if txt == MISS {
+                match miss.last_mut() {
+                    Some(m) if m.1 + 1 == c => {
+                        m.1 = c;
+                        doc.set_cell_text(&t, r, c as u16, "")?;
+                        continue;
+                    }
+                    _ => miss.push((c, c)),
+                }
+            }
             doc.set_cell_text(&t, r, c as u16, txt)?;
             if let Some(rgb) = level_fill(cell_num(txt)) {
                 paint(doc, &t, r, c as u16, rgb, txt);
+            }
+        }
+        for (a, b) in miss {
+            let _ = doc.cell_char(&t, r, a as u16, json!({"textColor": RED}), None);
+            if b > a {
+                let _ = doc.merge(&t, r, a as u16, r, b as u16); // 10 · 20분 칸 하나에는 글이 안 들어간다
+                let _ = doc.cell_para(&t, r, a as u16, json!({"alignment": "center"}));
             }
         }
     }
     Ok(())
 }
 
-/// 긴급상황보고 — 강수 표(시군 · 다우지점) · 특보 표 · 초단기예측 표. 특보 · 예측은 못 받아도 강수 보고서는 나간다(그 표만 지운다)
+/// 보고 시각 — 서식 머리에는 일시 칸이 없어 제목 뒤에 붙인다. 제목 크기(18pt)로는 글상자를 넘어 아랫줄이 잘리므로 시각만 12pt
+fn title_time(doc: &mut Doc, at: &str) {
+    let _ = doc.replace_all(TITLE, &format!("{TITLE}{at}"));
+    let Some(t) = doc.tables().into_iter().next() else {
+        return;
+    };
+    // 머리 표 둘째 칸의 글상자 첫 문단
+    let path = [(t.control, 1, 0), (0, 0, 0)];
+    let a = TITLE.chars().count();
+    let _ = doc.core.apply_char_format_in_cell_by_path(
+        t.section,
+        t.para,
+        &path,
+        a,
+        a + at.chars().count(),
+        &json!({"fontSize": 1200}).to_string(),
+    );
+}
+
+const RED: &str = "#ff0000";
+fn red(t: impl Into<String>) -> Run {
+    Run {
+        text: t.into(),
+        color: Some(RED.into()),
+        ..Default::default()
+    }
+}
+
+/// 긴급상황보고 — 강수 표(시군 · 다우지점) · 특보 표 · 초단기예측 표. 특보 · 예측은 못 받아도 강수 보고서는 나간다(그 표만 지우고 받지 못했다고 적는다)
 pub fn report(ctx: &mut Ctx, env: &Env, a: &ReportArgs, out: &Path) -> Result<(), String> {
     let base = climate::base_time(ctx);
     let st = rtable::load_stations(&env.root);
@@ -1024,12 +1124,16 @@ pub fn report(ctx: &mut Ctx, env: &Env, a: &ReportArgs, out: &Path) -> Result<()
     )
     .ok_or("강수 자료를 받지 못했다")?;
     let tm = base.format("%Y%m%d%H%M").to_string();
+    // 못 받은 것을 적을 칸 — 빨간 글씨
+    let mut rich: Vec<(&str, Vec<Run>)> = vec![];
     let (alert, note) = match weather_alerts(ctx, &tm) {
         Some(al) => (alert_struct(&a.codes, &al), alert_note(&a.codes, &al)),
-        None => (
-            None,
-            "⚠ 기상특보를 조회하지 못했습니다(기상청 응답 없음)".to_string(),
-        ),
+        None => {
+            let t = "특보 조회 실패 — 날씨누리에서 확인";
+            jaenan_core::temps::push_note(t.into());
+            rich.push(("표_특보", vec![red(format!("※ {t}"))]));
+            (None, String::new())
+        }
     };
     let ft = if a.forecast {
         forecast_table(ctx, &env.root, a.interval, a.fc_hours, base)
@@ -1050,6 +1154,13 @@ pub fn report(ctx: &mut Ctx, env: &Env, a: &ReportArgs, out: &Path) -> Result<()
     {
         doc.delete_table(&t)?;
     }
+    let at = format!(
+        "({}.{}. {} 기준)",
+        base.month(),
+        base.day(),
+        base.format("%H:%M")
+    );
+    title_time(&mut doc, &at);
     let t_daw = fit_struct(&mut doc, "다우지점", &daw)?;
     let t_rain = fit_struct(&mut doc, "구분", &rain)?;
     if let Some(al) = &alert {
@@ -1084,15 +1195,39 @@ pub fn report(ctx: &mut Ctx, env: &Env, a: &ReportArgs, out: &Path) -> Result<()
         ("표_특보", note),
         ("그림_QPF", " ".into()), // 서버판은 초단기예측 그림을 넣지 않는다 — 칸 이름이 제목 줄에 남지 않게
     ];
-    if let Some(f) = &ft {
-        fields.push((
-            "표_예측_text",
-            format!(
+    match &ft {
+        Some(f) => {
+            let t = format!(
                 "{} 발표 기준, {}분 간격",
                 f.tmfc.format("%Y.%m.%d %H:%M"),
                 f.interval
-            ),
-        ));
+            );
+            f.note_missed();
+            if f.missed.is_empty() {
+                fields.push(("표_예측_text", t));
+            } else {
+                // 짧게 — 제목 줄이 넘치지 않게
+                let head = Run {
+                    text: format!(
+                        "{} 발표, {}분 간격, ",
+                        f.tmfc.format("%m.%d %H:%M"),
+                        f.interval
+                    ),
+                    ..Default::default()
+                };
+                let miss = red(format!("{}시간 {MISS}", f.missed.len()));
+                rich.push(("표_예측_text", vec![head, miss]));
+            }
+        }
+        None if a.forecast => {
+            jaenan_core::temps::push_note(FC_FAIL.into());
+            rich.push(("표_예측_text", vec![red(format!("{MISS} — 직접 확인"))]));
+        }
+        None => fields.push(("표_예측_text", "넣지 않음".into())),
+    }
+    for (k, runs) in rich {
+        doc.rich(k, &runs)?;
+        fields.retain(|x| x.0 != k);
     }
     for (k, v) in fields {
         doc.fill(k, &v)?;

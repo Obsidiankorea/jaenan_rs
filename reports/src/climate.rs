@@ -225,6 +225,10 @@ pub fn alert_map_at(
 
 /// AWS 객관분석 분포도(nph-sfc_obs_img) — obs=ta 기온 · sd_day 신적설. 정시로 내려 세 번까지 당겨 묻는다
 pub fn obs_map(ctx: &mut Ctx, t: NaiveDateTime, obs: &str) -> Option<Vec<u8>> {
+    obs_map_at(ctx, t, obs).map(|x| x.0)
+}
+/// [`obs_map`] + 받은 그림의 정시
+fn obs_map_at(ctx: &mut Ctx, t: NaiveDateTime, obs: &str) -> Option<(Vec<u8>, NaiveDateTime)> {
     let mut s = now_min(ctx, t).with_minute(0)?.with_second(0)?;
     for _ in 0..3 {
         let url = format!(
@@ -233,7 +237,7 @@ pub fn obs_map(ctx: &mut Ctx, t: NaiveDateTime, obs: &str) -> Option<Vec<u8>> {
             s.format("%Y%m%d%H%M")
         );
         if let Some(b) = natural::fetch_image(ctx, &url, 3000) {
-            return Some(b);
+            return Some((b, s));
         }
         s -= Duration::hours(1);
     }
@@ -939,7 +943,49 @@ pub fn new_snow(
     Some(out)
 }
 
-/// 단기예보 분포도 3시간 칸 — 오늘 00~03시부터 days×8칸 [(제목, 그림|None)] · 발표 시각. 지난 칸 · 못 받은 칸은 None(회색)
+/// 칸을 비우고 적는 빨간 글(서식 글자 크기 그대로)
+pub(crate) fn red_run(t: impl Into<String>) -> Vec<Run> {
+    vec![Run {
+        text: t.into(),
+        color: Some("#ff0000".into()),
+        ..Default::default()
+    }]
+}
+const DIST_FAIL: &str = "분포도를 받지 못했다 — 방재기상플랫폼에서 직접 확인";
+
+/// 단기예보 3시간 분포도 한 장 · 발표 시각 — 앞으로의 칸을 하나도 못 받았으면 그림 없이 None(부르는 쪽이 칸에 `DIST_FAIL` 을 적는다),
+/// 일부면 그 칸에 '받지 못함' 을 찍는다. 알림도 여기서 한 줄. data1 = R06(강수량) · PTY(강수형태)
+pub fn dist_map(
+    ctx: &mut Ctx,
+    t: NaiveDateTime,
+    data1: &str,
+    acc: &str,
+    days: i64,
+) -> (Option<Vec<u8>>, NaiveDateTime) {
+    let (cells, past, issue) = dist_cells(ctx, t, data1, acc, days);
+    let ahead = cells.len() - past;
+    let lost = cells[past..].iter().filter(|c| c.1.is_none()).count();
+    let what = if data1 == "PTY" {
+        "강수형태"
+    } else {
+        "강수량"
+    };
+    if lost > 0 {
+        jaenan_core::temps::push_note(if lost == ahead {
+            format!("3시간 {what} 분포도를 한 칸도 받지 못함 — 방재기상플랫폼에서 직접 확인")
+        } else {
+            format!(
+                "3시간 {what} 분포도 {ahead}칸 중 {lost}칸을 받지 못함 — 그 칸에 적음. 방재기상플랫폼에서 직접 확인"
+            )
+        });
+        if lost == ahead {
+            return (None, issue);
+        }
+    }
+    (grid_image(&cells, past, 8, 150, None).ok(), issue)
+}
+
+/// 단기예보 분포도 3시간 칸 — 오늘 00~03시부터 days×8칸 [(제목, 그림|None)] · 앞에서부터 지난 칸 수(그림 없음) · 발표 시각
 #[allow(clippy::type_complexity)]
 pub fn dist_cells(
     ctx: &mut Ctx,
@@ -947,7 +993,7 @@ pub fn dist_cells(
     data1: &str,
     acc: &str,
     days: i64,
-) -> (Vec<(String, Option<Vec<u8>>)>, NaiveDateTime) {
+) -> (Vec<(String, Option<Vec<u8>>)>, usize, NaiveDateTime) {
     let now = now_min(ctx, t);
     let issue = natural::latest_short_issue(now);
     let fc = (issue - Duration::hours(9))
@@ -956,9 +1002,11 @@ pub fn dist_cells(
     let first = now.date().and_hms_opt(3, 0, 0).unwrap();
     let hour = now.with_minute(0).unwrap().with_second(0).unwrap();
     let mut cells = vec![];
+    let mut past = 0;
     for i in 0..days * 8 {
         let end = first + Duration::hours(3 * i);
         let png = if end <= hour {
+            past += 1;
             None
         } else {
             let url = format!(
@@ -975,7 +1023,7 @@ pub fn dist_cells(
         };
         cells.push((natural::three_hour_title(end), png));
     }
-    (cells, issue)
+    (cells, past, issue)
 }
 
 /// 한글 글꼴(fonts.경로) — 윈도 맑은 고딕 · 맥 Apple SD 고딕 · 리눅스 나눔고딕
@@ -1056,9 +1104,11 @@ fn rect(
     }
 }
 
-/// [(제목, 그림|None)] → 한 장(cols 개씩 줄, 칸 위에 노란 제목). 빈 칸은 회색. 분포도(600×1034)는 경남 둘레만 잘라(climate.격자그림)
+/// [(제목, 그림|None)] → 한 장(cols 개씩 줄, 칸 위에 노란 제목). 빈 칸은 회색 — 앞에서부터 past 칸(지난 칸)은 회색만, 그 뒤는 못 받은 칸이라
+/// '받지 못함' 을 찍는다. 분포도(600×1034)는 경남 둘레만 잘라(climate.격자그림)
 pub fn grid_image(
     cells: &[(String, Option<Vec<u8>>)],
+    past: usize,
     cols: usize,
     w: u32,
     legend: Option<&[u8]>,
@@ -1129,7 +1179,16 @@ pub fn grid_image(
                 let im = image::imageops::resize(&im, w, h, FilterType::CatmullRom);
                 image::imageops::replace(&mut img, &im, x as i64, (y + head) as i64);
             }
-            None => rect(&mut img, x, y + head, x + w, y + head + h, Some(gray), None),
+            None => {
+                rect(&mut img, x, y + head, x + w, y + head + h, Some(gray), None);
+                if let Some(f) = font.as_ref().filter(|_| i >= past) {
+                    let (cx, cy) = (
+                        x as f32 + w as f32 / 2.0,
+                        (y + head) as f32 + h as f32 / 2.0,
+                    );
+                    draw_text(&mut img, f, 15.0, cx, cy, "받지 못함", [0xD6, 0x28, 0x28]);
+                }
+            }
         }
         rect(&mut img, x, y + head, x + w, y + head + h, None, Some(line));
     }
@@ -1239,27 +1298,26 @@ pub fn snow(
             .unwrap_or_else(|| "-".into());
         g.insert(format!("적설{}", i + 1), v);
     }
-    let (cells, issue) = dist_cells(ctx, t, "PTY", "", 2);
+    let (dist, issue) = dist_map(ctx, t, "PTY", "", 2);
     let mut pics = slots(ctx, t, &a.pics, ["alert", "sd", "sat"], &a.boxes);
-    pics.extend(pic(
-        "분포도",
-        grid_image(&cells, 8, 150, None).ok(),
-        PicFit::Height(57.0),
-    ));
+    let mut rich = vec![];
+    let mut dist_at = issue.format("%m.%d. %H시 발표").to_string();
+    if dist.is_none() {
+        rich.push(("분포도".into(), red_run(DIST_FAIL)));
+        dist_at = "받지 못함".into();
+    }
+    pics.extend(pic("분포도", dist, PicFit::Height(57.0)));
     fill(
         env,
         "template/서버/기후재난/04_대설대처상황보고.template",
         g,
         pics,
-        vec![],
+        rich,
         out,
     )?;
     Ok(vec![
         temp_basis(&used),
-        crate::Basis::new(
-            "단기예보 강수형태 분포도",
-            issue.format("%m.%d. %H시 발표").to_string(),
-        ),
+        crate::Basis::new("단기예보 강수형태 분포도", dist_at),
     ])
 }
 
@@ -1570,13 +1628,23 @@ pub fn temp6(ctx: &mut Ctx, t: NaiveDateTime) -> Option<(Vec<u8>, NaiveDateTime)
                 break;
             }
         }
-        if got.is_none() {
-            eprintln!("상세기상전망 6칸: {title} 분포도를 못 받음");
-        }
         cells.push((title, got));
     }
-    if cells.iter().all(|c| c.1.is_none()) {
+    let lost: Vec<&str> = cells
+        .iter()
+        .filter(|c| c.1.is_none())
+        .map(|c| c.0.as_str())
+        .collect();
+    if lost.len() == cells.len() {
         return None;
+    }
+    if !lost.is_empty() {
+        jaenan_core::temps::push_note(format!(
+            "예상 기온 분포도 {}칸 중 {}칸을 받지 못함({}) — 그 칸에 적음. 방재기상플랫폼에서 직접 확인",
+            cells.len(),
+            lost.len(),
+            lost.join(" · ")
+        ));
     }
     let head = format!(
         "오늘({}일) ~ 모레({}일) 예상 기온 분포도 ({}시 발표)",
@@ -1608,7 +1676,7 @@ pub fn temp6_image(cells: &[(String, Option<Vec<u8>>)], head: &str) -> Result<Ve
                 .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png);
             out
         });
-    let grid = grid_image(cells, 6, 160, legend.as_deref())?;
+    let grid = grid_image(cells, 0, 6, 160, legend.as_deref())?;
     let g = image::load_from_memory(&grid)
         .map_err(|e| e.to_string())?
         .to_rgb8();
@@ -1687,16 +1755,11 @@ pub fn winter5(ctx: &mut Ctx, env: &Env, a: &TitleArgs, out: &Path) -> Result<()
     let mut got = None;
     if mode != "six" {
         got = commentary_map_with(ctx, t, 159, mode == "cmt");
-        if got.is_none() {
-            eprintln!("상세기상전망: 날씨해설 기온 분포도를 못 받음");
-        }
     }
     if got.is_none() && mode != "cmt" {
         got = temp6(ctx, t);
-        if got.is_none() {
-            eprintln!("상세기상전망: 단기예보 기온 분포도 6칸을 못 받음");
-        }
     }
+    let mut rich = vec![];
     let png = match got {
         Some((b, at)) => {
             g.insert(
@@ -1706,14 +1769,32 @@ pub fn winter5(ctx: &mut Ctx, env: &Env, a: &TitleArgs, out: &Path) -> Result<()
             Some(b)
         }
         None => {
-            // 현재기온 분포도(기온이다 — 강수 그림은 대신 넣지 않는다)
-            eprintln!("상세기상전망: 기온 분포도를 못 받아 현재기온 분포도로 넣는다");
-            obs_map(ctx, t, "ta")
+            // 현재기온 분포도(기온이다 — 강수 그림은 대신 넣지 않는다). 서식 제목이 '예상 기온 분포도' 라 바꿔 넣은 것을 '분포기준' 칸에 적는다
+            g.remove("분포기준");
+            let (png, why, note) = match obs_map_at(ctx, t, "ta") {
+                Some((b, at)) => (
+                    Some(b),
+                    format!(
+                        "현재 기온 {}.{}. {} 관측(예상 그림을 받지 못함)",
+                        at.month(),
+                        at.day(),
+                        at.format("%H:%M")
+                    ),
+                    "예상 기온 분포도를 받지 못함 — 현재 기온 분포도로 대신 넣음. 직접 확인",
+                ),
+                None => (
+                    None,
+                    "받지 못함 — 직접 확인".to_string(),
+                    "예상 기온 분포도를 받지 못함 — 그림 칸을 비움. 직접 확인",
+                ),
+            };
+            jaenan_core::temps::push_note(note.into());
+            let mut run = red_run(why);
+            run[0].pt = Some(10.0); // `CAPTION` 과 같은 크기
+            rich.push(("분포기준".into(), run));
+            png
         }
     };
-    if png.is_none() {
-        eprintln!("상세기상전망: 기온 분포도를 못 받아 그림 칸을 비운다");
-    }
     // 칸 안에 비율대로(자르지 않는다) — 칸은 약 170×47mm, 해설 기온 마디는 가로로 길다
     let pics = pic("분포도", png, PicFit::Fit);
     fill(
@@ -1721,7 +1802,7 @@ pub fn winter5(ctx: &mut Ctx, env: &Env, a: &TitleArgs, out: &Path) -> Result<()
         "template/서버/기후재난/02_상세기상전망보고.template",
         g,
         pics,
-        vec![],
+        rich,
         out,
     )
 }
@@ -1781,12 +1862,11 @@ pub fn outlook(ctx: &mut Ctx, env: &Env, a: &TitleArgs, out: &Path) -> Result<()
     let (mut rich, mut drops) = (vec![], vec![]);
     day_lines(&days, &mut rich, &mut drops);
     outlook_summary(sum, &days, &precip, &mut g, &mut rich);
-    let (cells, _) = dist_cells(ctx, t, "R06", "3", 3);
-    let pics = pic(
-        "분포도",
-        grid_image(&cells, 8, 150, None).ok(),
-        PicFit::Width(None),
-    );
+    let (dist, _) = dist_map(ctx, t, "R06", "3", 3);
+    if dist.is_none() {
+        rich.push(("분포도".into(), red_run(DIST_FAIL)));
+    }
+    let pics = pic("분포도", dist, PicFit::Width(None));
     fill_with(
         env,
         "template/서버/풍수해/03_풍수해기상전망보고.template",
@@ -2000,7 +2080,7 @@ pub fn rainfc(ctx: &mut Ctx, env: &Env, a: &RainFcArgs, out: &Path) -> Result<()
     );
     let (sum, days, precip, _) = outlook_parts(ctx, end.date());
     let st = alert_status(ctx, end);
-    let (cells, issue) = dist_cells(ctx, end, "PTY", "", 3);
+    let (dist, issue) = dist_map(ctx, end, "PTY", "", 3);
     let mut g: BTreeMap<String, String> = BTreeMap::new();
     g.insert(
         "제목".into(),
@@ -2120,15 +2200,13 @@ pub fn rainfc(ctx: &mut Ctx, env: &Env, a: &RainFcArgs, out: &Path) -> Result<()
     ] {
         pics.extend(pic(f, p, PicFit::Cover(None)));
     }
-    let any_cell = !cells.is_empty();
-    if any_cell {
-        let png = grid_image(&cells, 8, 150, None).ok();
-        let h = png
+    if dist.is_some() {
+        let h = dist
             .as_ref()
             .and_then(|b| jaenan_hwp::png_size(b).ok())
             .map(|(w, h)| 170f64.min((272.0 * h as f64 / w as f64).round()))
             .unwrap_or(130.0);
-        pics.extend(pic("분포도", png, PicFit::Width(Some(h))));
+        pics.extend(pic("분포도", dist, PicFit::Width(Some(h))));
         rich.push((
             "분포도기준".into(),
             vec![Run {
@@ -2139,10 +2217,7 @@ pub fn rainfc(ctx: &mut Ctx, env: &Env, a: &RainFcArgs, out: &Path) -> Result<()
             }],
         ));
     } else {
-        g.insert(
-            "분포도".into(),
-            "분포도를 받지 못했다 — 방재기상플랫폼에서 직접 확인".into(),
-        );
+        rich.push(("분포도".into(), red_run(DIST_FAIL)));
         g.insert("분포도기준".into(), " ".into());
     }
     let grid = tb.as_ref().map(|t| table::Grid {

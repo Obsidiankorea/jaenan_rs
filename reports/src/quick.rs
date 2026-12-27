@@ -698,6 +698,7 @@ pub fn forecast_with(
     let max_rows = pf(p, "fc_max", 50.0).clamp(1.0, 200.0) as usize;
     let f = emergency::forecast_table(ctx, root, interval, hours as f64, ctx.now)
         .ok_or("초단기예측 데이터가 없습니다")?;
+    f.note_missed();
     let png = forecast_png(&f, max_rows)?;
     Ok((
         format!(
@@ -731,6 +732,10 @@ fn forecast_png(f: &Forecast, max_rows: usize) -> Result<Vec<u8>, String> {
             jaenan_core::short::py_round(lo[k] as f64 + (hi[k] as f64 - lo[k] as f64) * t) as u8
         })
     };
+    // 못 받은 시간이 있으면 — 그 칸은 '받지 못함', 누적은 '이상', 제목에도
+    let miss = f.missed_text();
+    let more = if miss.is_some() { " 이상" } else { "" };
+    let na = || cell(emergency::MISS, hex("#F0F0F0"));
     let mut body = vec![];
     for (n, i) in ranked.iter().enumerate() {
         let p = &f.points[*i];
@@ -738,21 +743,41 @@ fn forecast_png(f: &Forecast, max_rows: usize) -> Result<Vec<u8>, String> {
             cell((n + 1).to_string(), hex("#EAF1F8")),
             cell(p.0.clone(), hex("#F0F5FA")),
             cell(p.1.clone(), hex("#F7FBFF")),
-            cell(mm_int(f.totals[*i]), tot_col(f.totals[*i])),
+            cell(
+                format!("{}{more}", mm_int(f.totals[*i])),
+                tot_col(f.totals[*i]),
+            ),
         ];
-        l.extend(p.2.iter().map(|v| cell(mm_int(*v), rain_color(*v))));
+        l.extend(p.2.iter().map(|v| match v {
+            Some(v) => cell(mm_int(*v), rain_color(*v)),
+            None => na(),
+        }));
         body.push(l);
     }
     if body.is_empty() {
         let mut l = vec![
             cell("-", WHITE),
             cell("-", WHITE),
-            cell("예측 강수 없음", WHITE),
+            cell(
+                if miss.is_some() {
+                    "받은 시간 0"
+                } else {
+                    "예측 강수 없음"
+                },
+                WHITE,
+            ),
+            cell("", WHITE),
         ];
-        l.extend((3..head.len()).map(|_| cell("", WHITE)));
+        l.extend((0..f.times.len()).map(|i| {
+            if f.points.iter().all(|p| p.2[i].is_none()) {
+                na()
+            } else {
+                cell("", WHITE)
+            }
+        }));
         body.push(l);
     }
-    let title = match (f.times.first(), f.times.last()) {
+    let mut title = match (f.times.first(), f.times.last()) {
         (Some(a), Some(b)) => format!(
             "향후 강수 예측 (mm, RN1) 다우지점(누적) 순 — 발표 {} 기준  |  예보 {}~{}({}시간), {}분 간격",
             f.tmfc.format("%m/%d %H:%M"),
@@ -766,6 +791,9 @@ fn forecast_png(f: &Forecast, max_rows: usize) -> Result<Vec<u8>, String> {
             f.tmfc.format("%m/%d %H:%M")
         ),
     };
+    if let Some(m) = &miss {
+        title += &format!("  |  {m} — 직접 확인");
+    }
     let ncol = head.len() as f32;
     let figw = (1.6 + 0.85 * ncol).max(6.0);
     let figh = 1.3 + 0.30 * (body.len() + 1) as f32;
@@ -994,7 +1022,8 @@ fn src_map(
 struct GifRow {
     name: String,
     sub: String,
-    hours: Vec<f64>,
+    /// 시간마다 값 — 못 받은 시간은 None
+    hours: Vec<Option<f64>>,
     tot: f64,
 }
 
@@ -1106,6 +1135,7 @@ pub fn gif_with(ctx: &mut Ctx, root: &Path, p: &Prefs) -> Result<(String, Vec<u8
     let hours = a.hours;
     let f = emergency::forecast_table(ctx, root, 60, hours as f64, ctx.now)
         .ok_or("초단기예측 자료가 없습니다")?;
+    f.note_missed();
     let tmfc = f.tmfc;
     let mut frames = vec![];
     for (t, ef) in a.frame_times(tmfc) {
@@ -1117,15 +1147,7 @@ pub fn gif_with(ctx: &mut Ctx, root: &Path, p: &Prefs) -> Result<(String, Vec<u8
         return Err("지도를 한 장도 받지 못했습니다".into());
     }
     // 표 줄 — 같은 (시군, 읍면동) 은 시간마다 큰 값, 누적 많은 순
-    let mut lead: Vec<((String, String), Vec<f64>)> = vec![];
-    for p in &f.points {
-        let v: Vec<f64> = p.2.iter().map(|x| x.max(0.0)).collect();
-        match lead.iter_mut().find(|x| x.0.0 == p.0 && x.0.1 == p.1) {
-            Some(x) => x.1 = x.1.iter().zip(&v).map(|(a, b)| a.max(*b)).collect(),
-            None => lead.push(((p.0.clone(), p.1.clone()), v)),
-        }
-    }
-    let mut rows = gif_rows(lead, a.sigun);
+    let mut rows = gif_rows(emd_leads(&f), a.sigun);
     rows.truncate(a.rows);
     let n = frames.len();
     let mut buf = vec![];
@@ -1134,7 +1156,7 @@ pub fn gif_with(ctx: &mut Ctx, root: &Path, p: &Prefs) -> Result<(String, Vec<u8
         enc.set_repeat(image::codecs::gif::Repeat::Infinite)
             .map_err(|e| e.to_string())?;
         for i in 0..n {
-            let im = gif_frame(&a, &frames, i, tmfc, hours, &rows);
+            let im = gif_frame(&a, &frames, i, tmfc, hours, &rows, f.missed.len());
             let ms = ((a.sec * 1000.0) as u32) * if i + 1 == n { 2 } else { 1 };
             let rgba = image::DynamicImage::ImageRgb8(im).to_rgba8();
             enc.encode_frame(image::Frame::from_parts(
@@ -1149,18 +1171,48 @@ pub fn gif_with(ctx: &mut Ctx, root: &Path, p: &Prefs) -> Result<(String, Vec<u8
     Ok((format!("rain_gif_{}.gif", tmfc.format("%Y%m%d%H%M")), buf))
 }
 
+/// 읍면동 하나의 시간마다 예측 ((시군, 읍면동), [값]) — 못 받은 시간은 None
+type Lead = ((String, String), Vec<Option<f64>>);
+
+/// 시간마다 큰 값 — 한쪽을 못 받았으면 받은 쪽, 둘 다면 None(못 받음)
+fn hour_max(a: &[Option<f64>], b: &[Option<f64>]) -> Vec<Option<f64>> {
+    a.iter()
+        .zip(b)
+        .map(|(a, b)| match (a, b) {
+            (Some(a), Some(b)) => Some(a.max(*b)),
+            _ => a.or(*b),
+        })
+        .collect()
+}
+/// 받은 시간의 합
+fn hour_sum(v: &[Option<f64>]) -> f64 {
+    v.iter().flatten().sum()
+}
+/// 같은 (시군, 읍면동) 은 하나로 — 시간마다 큰 값
+fn emd_leads(f: &Forecast) -> Vec<Lead> {
+    let mut lead: Vec<Lead> = vec![];
+    for p in &f.points {
+        match lead.iter_mut().find(|x| x.0.0 == p.0 && x.0.1 == p.1) {
+            Some(x) => x.1 = hour_max(&x.1, &p.2),
+            None => lead.push(((p.0.clone(), p.1.clone()), p.2.clone())),
+        }
+    }
+    lead
+}
+
 /// 표 줄 — 읍면동(그대로) 또는 시군(시간마다 그 시군 읍면동 최댓값, 누적은 최다 읍면동). 누적 · 최대 시우량 큰 순(rain_gif.줄들)
-fn gif_rows(lead: Vec<((String, String), Vec<f64>)>, sigun: bool) -> Vec<GifRow> {
+fn gif_rows(lead: Vec<Lead>, sigun: bool) -> Vec<GifRow> {
     let mut rows: Vec<GifRow> = if sigun {
-        let mut by: Vec<(String, Vec<f64>, f64, String, usize)> = vec![];
+        #[allow(clippy::type_complexity)]
+        let mut by: Vec<(String, Vec<Option<f64>>, f64, String, usize)> = vec![];
         for ((sg, emd), v) in lead {
             let i = by.iter().position(|b| b.0 == sg).unwrap_or_else(|| {
-                by.push((sg.clone(), vec![0.0; v.len()], 0.0, String::new(), 0));
+                by.push((sg.clone(), vec![None; v.len()], 0.0, String::new(), 0));
                 by.len() - 1
             });
             let b = &mut by[i];
-            b.1 = b.1.iter().zip(&v).map(|(a, x)| a.max(*x)).collect();
-            let s: f64 = v.iter().sum();
+            b.1 = hour_max(&b.1, &v);
+            let s = hour_sum(&v);
             if s > b.2 {
                 (b.2, b.3) = (s, emd);
             }
@@ -1184,16 +1236,16 @@ fn gif_rows(lead: Vec<((String, String), Vec<f64>)>, sigun: bool) -> Vec<GifRow>
             .collect()
     } else {
         lead.into_iter()
-            .filter(|x| x.1.iter().sum::<f64>() > 0.0)
+            .filter(|x| hour_sum(&x.1) > 0.0)
             .map(|((sg, emd), v)| GifRow {
                 name: emd,
                 sub: sg,
-                tot: v.iter().sum(),
+                tot: hour_sum(&v),
                 hours: v,
             })
             .collect()
     };
-    let peak = |v: &[f64]| v.iter().cloned().fold(0.0, f64::max);
+    let peak = |v: &[Option<f64>]| v.iter().flatten().cloned().fold(0.0, f64::max);
     let order = |n: &str| {
         jaenan_core::SIGUN
             .iter()
@@ -1279,7 +1331,10 @@ mod gif_tests {
 
     #[test]
     fn sigun_rows() {
-        let l = |sg: &str, emd: &str, v: Vec<f64>| ((sg.to_string(), emd.to_string()), v);
+        let l = |sg: &str, emd: &str, v: Vec<f64>| {
+            let v = v.into_iter().map(Some).collect::<Vec<_>>();
+            ((sg.to_string(), emd.to_string()), v)
+        };
         let lead = vec![
             l("진주", "가", vec![1.0, 0.0]),
             l("진주", "나", vec![0.0, 3.0]),
@@ -1294,10 +1349,22 @@ mod gif_tests {
                 .collect::<Vec<_>>(),
             vec![("창원", "다 최다"), ("진주", "나 최다 외 1")]
         );
-        assert_eq!(r[1].hours, vec![1.0, 3.0]);
+        assert_eq!(r[1].hours, vec![Some(1.0), Some(3.0)]);
+        // 못 받은 시간 — 한 곳이라도 받았으면 그 값, 모두 못 받았으면 None(0 이 아니다)
+        let e = |s: &str| ("진주".to_string(), s.to_string());
+        let r = gif_rows(
+            vec![
+                (e("가"), vec![Some(1.0), None, None]),
+                (e("나"), vec![Some(0.0), Some(2.0), None]),
+            ],
+            true,
+        );
+        assert_eq!(r[0].hours, vec![Some(1.0), Some(2.0), None]);
+        assert_eq!(r[0].tot, 2.0);
     }
 }
 
+/// miss = 예측을 못 받은 시간 수(표 칸 '못 받음' · 누적 '이상')
 fn gif_frame(
     a: &GifArgs,
     frames: &[(NaiveDateTime, image::RgbImage)],
@@ -1305,6 +1372,7 @@ fn gif_frame(
     tmfc: NaiveDateTime,
     hn: i64,
     rows: &[GifRow],
+    miss: usize,
 ) -> image::RgbImage {
     let s = a.width as f32 / 540.0; // CSS 540px → 720 · 1080px
     let p = pal(a.dark); // combo_render._색 — acc = h1
@@ -1488,8 +1556,11 @@ fn gif_frame(
         H::Left,
         V::Center,
     );
+    let lost = format!("{hn}시간 중 {miss}시간 예측을 받지 못함 — 직접 확인");
     c.text(
-        if vsrt {
+        if miss > 0 {
+            &lost
+        } else if vsrt {
             "칸 색 = 지도 색"
         } else {
             "칸 색 = 지도 색상표 · 표는 초단기예측(지도와 다른 모델)"
@@ -1498,7 +1569,7 @@ fn gif_frame(
         x(card_top + 10.0 + 10.0),
         x(10.0),
         false,
-        dim,
+        if miss > 0 { p.red } else { dim },
         H::Right,
         V::Center,
     );
@@ -1510,7 +1581,11 @@ fn gif_frame(
     let x_s = x_h(hn);
     if rows.is_empty() {
         c.text(
-            &format!("앞으로 {hn}시간 비 예측이 없습니다"),
+            &if miss > 0 {
+                format!("받은 {}시간에는 비 예측이 없습니다", hn - miss as i64)
+            } else {
+                format!("앞으로 {hn}시간 비 예측이 없습니다")
+            },
             x(30.0),
             x(head_top + 20.0),
             x(12.5),
@@ -1578,7 +1653,8 @@ fn gif_frame(
                 H::Center,
                 V::Center,
             );
-            let now = k.is_some_and(|k| r.hours.get(k as usize).is_some_and(|v| *v > 0.0));
+            let hour = |j: i64| r.hours.get(j as usize).copied().flatten();
+            let now = k.is_some_and(|k| hour(k).is_some_and(|v| v > 0.0));
             let nw = c.width(&r.name, x(13.0), true);
             c.text(
                 &r.name,
@@ -1601,10 +1677,10 @@ fn gif_frame(
                 V::Center,
             );
             for j in 0..hn {
-                let v = r.hours.get(j as usize).copied().unwrap_or(0.0);
+                let v = hour(j);
                 let on = Some(j) == k;
                 let (xa, xb) = (x(x_h(j)), x(x_h(j) + 40.0));
-                match map_color(v, lg) {
+                match v.and_then(|v| map_color(v, lg)) {
                     Some(col) => {
                         let al = if on { 1.0 } else { 0.35 };
                         rrect(&mut c, xa, x(y), xb, x(y + 24.0), x(6.0), col, al);
@@ -1614,7 +1690,7 @@ fn gif_frame(
                             mix(ink_on(col), mix(col, card, 0.35), 0.35)
                         };
                         c.text(
-                            &format!("{}", jaenan_core::short::py_round(v)),
+                            &format!("{}", jaenan_core::short::py_round(v.unwrap_or(0.0))),
                             (xa + xb) / 2.0,
                             x(cy),
                             x(11.5),
@@ -1626,11 +1702,15 @@ fn gif_frame(
                     }
                     None => {
                         let ink = if on { dim } else { mix(dim, card, 0.35) };
+                        let (t, sz, ink) = match v {
+                            Some(_) => ("·", 11.5, ink),
+                            None => ("못 받음", 9.0, dim),
+                        };
                         c.text(
-                            "·",
+                            t,
                             (xa + xb) / 2.0,
                             x(cy),
-                            x(11.5),
+                            x(sz),
                             false,
                             ink,
                             H::Center,
@@ -1642,11 +1722,17 @@ fn gif_frame(
                     rring(&mut c, xa, x(y), xb, x(y + 24.0), x(6.0), x(2.0), acc);
                 }
             }
+            let tot = jaenan_core::short::py_round(r.tot);
+            let (tot, sz) = if miss > 0 {
+                (format!("{tot} 이상"), 11.0)
+            } else {
+                (tot.to_string(), 14.0)
+            };
             c.text(
-                &format!("{}", jaenan_core::short::py_round(r.tot)),
+                &tot,
                 x(x_s + 44.0),
                 x(cy),
-                x(14.0),
+                x(sz),
                 true,
                 fg,
                 H::Right,
@@ -1990,13 +2076,13 @@ fn pick(
             {
                 sub.push(CRow::from(r));
             }
-            let h1 = sub.iter().map(|x| x.h1.unwrap_or(0.0)).fold(0.0, f64::max);
+            let h1 = sub.iter().filter_map(|x| x.h1).reduce(f64::max);
             CRow {
                 sigun: sg.into(),
                 name: String::new(),
                 rep: false,
                 total: sub[0].total,
-                h1: Some(h1),
+                h1,
                 m15: None,
                 fc,
                 subs: sub,
@@ -2065,7 +2151,8 @@ struct FcRow {
     sigun: String,
     fc: f64,
     emd: String,
-    hours: Vec<f64>,
+    /// 시간마다 읍면동 최댓값 — 못 받은 시간은 None
+    hours: Vec<Option<f64>>,
     n_emd: usize,
 }
 
@@ -2218,7 +2305,27 @@ pub fn combo(ctx: &mut Ctx, root: &Path, a: &ComboArgs) -> Result<Vec<(String, V
     } else {
         None
     };
-    let alerts = emergency::weather_alerts(ctx, "").unwrap_or_default();
+    // 못 받은 시간 수 — 통째로 못 받았으면(ft 없음) 고른 시간 전부
+    let fc_lost = match &ft {
+        Some(f) => {
+            f.note_missed();
+            f.missed.len() as i64
+        }
+        None => {
+            if fh > 0 {
+                jaenan_core::temps::push_note(emergency::FC_FAIL.into());
+            }
+            fh
+        }
+    };
+    let alerts = emergency::weather_alerts(ctx, "");
+    let no_alerts = alerts
+        .is_none()
+        .then_some("특보 조회 실패 — 날씨누리에서 확인");
+    if let Some(t) = no_alerts {
+        jaenan_core::temps::push_note(t.into());
+    }
+    let alerts = alerts.unwrap_or_default();
     // 기간(combo_data.기간) — 끝은 언제나 기준시각
     let base = ctx.now;
     let (days, hours) = match a.period.as_str() {
@@ -2328,34 +2435,33 @@ pub fn combo(ctx: &mut Ctx, root: &Path, a: &ComboArgs) -> Result<Vec<(String, V
                 name: d.name.clone(),
                 rep,
                 total,
-                h1: Some(nv.and_then(|v| v.1).unwrap_or(0.0)),
-                m15: nv.map(|v| v.0.unwrap_or(0.0)),
+                h1: nv.and_then(|v| v.1),
+                m15: nv.and_then(|v| v.0),
                 fc: stn.as_deref().and_then(stn_fc),
             });
         }
     }
-    // 앞으로 — (시군, 읍면동) 선행 시간별 최댓값
-    let mut lead: Vec<((String, String), Vec<f64>)> = vec![];
-    if let Some(f) = &ft {
-        for p in &f.points {
-            let v: Vec<f64> = p.2.iter().map(|x| x.max(0.0)).collect();
-            match lead.iter_mut().find(|x| x.0.0 == p.0 && x.0.1 == p.1) {
-                Some(x) => x.1 = x.1.iter().zip(&v).map(|(a, b)| a.max(*b)).collect(),
-                None => lead.push(((p.0.clone(), p.1.clone()), v)),
-            }
-        }
-    }
-    let fc_emd: Vec<((String, String), f64)> = lead
+    // 매분자료를 못 받은 지점 — 위치가 적히지 않은 지점(사천공항)은 원래 매분자료에 없어 세지 않는다
+    let h1_lost = st
         .iter()
-        .map(|(k, v)| (k.clone(), v.iter().sum()))
-        .collect();
+        .filter(|s| lonlat.contains_key(&s.stn) && !now.contains_key(&s.stn))
+        .count();
+    if sts.iter().all(|s| s.h1.is_none()) {
+        jaenan_core::temps::push_note(
+            "최근 1시간 강수(매분자료)를 받지 못함 — 강수현황 종합의 1시간 칸은 '–'. 기상청에서 직접 확인".into(),
+        );
+    }
+    // 앞으로 — (시군, 읍면동) 선행 시간별 최댓값
+    let lead: Vec<Lead> = ft.as_ref().map(emd_leads).unwrap_or_default();
+    let fc_emd: Vec<((String, String), f64)> =
+        lead.iter().map(|(k, v)| (k.clone(), hour_sum(v))).collect();
     // 지금까지 — 옵션대로 고른 줄 · 범위에서 빠진 시군
     let (rows, rest0) = pick(&sts, &fc_emd, a);
     let unit = a.unit.as_str();
     // 앞으로 줄 — 시군 최다 읍면동 합 많은 순 fc_n
     let mut fcr: Vec<FcRow> = vec![];
     for ((sg, emd), v) in &lead {
-        let tot: f64 = v.iter().sum();
+        let tot = hour_sum(v);
         let i = match fcr.iter().position(|b| b.sigun == *sg) {
             Some(i) => i,
             None => {
@@ -2363,7 +2469,7 @@ pub fn combo(ctx: &mut Ctx, root: &Path, a: &ComboArgs) -> Result<Vec<(String, V
                     sigun: sg.clone(),
                     fc: 0.0,
                     emd: String::new(),
-                    hours: vec![0.0; v.len()],
+                    hours: vec![None; v.len()],
                     n_emd: 0,
                 });
                 fcr.len() - 1
@@ -2377,13 +2483,13 @@ pub fn combo(ctx: &mut Ctx, root: &Path, a: &ComboArgs) -> Result<Vec<(String, V
             b.fc = tot;
             b.emd = emd.clone();
         }
-        b.hours = b.hours.iter().zip(v).map(|(a, x)| a.max(*x)).collect();
+        b.hours = hour_max(&b.hours, v);
     }
     fcr.retain(|b| b.fc > 0.0);
     fcr.sort_by(|a, b| b.fc.partial_cmp(&a.fc).unwrap());
     fcr.truncate(a.fc_n);
     let fc_tmfc = ft.as_ref().map(|f| f.tmfc);
-    let fc_sec = fc_tmfc.is_some() && a.fc_n > 0;
+    let fc_sec = fh > 0 && a.fc_n > 0; // 못 받았으면 빈 구획에 그렇게 적는다
 
     // 높이(2배 px) — 특보 · 타일 높이로 '지금까지' 구획 시작이 정해진다
     let emph = "호우";
@@ -2666,7 +2772,20 @@ pub fn combo(ctx: &mut Ctx, root: &Path, a: &ComboArgs) -> Result<Vec<(String, V
                 H::Right,
                 V::Center,
             ),
-            None => c.text("·", 1019.0, cy, 24.0, false, p.rpb, H::Right, V::Center),
+            None => c.text(
+                if fh > 0 && fc_tmfc.is_none() {
+                    "–" // 예측을 못 받음
+                } else {
+                    "·"
+                },
+                1019.0,
+                cy,
+                24.0,
+                false,
+                p.rpb,
+                H::Right,
+                V::Center,
+            ),
         }
     };
     let page = |tag: &str,
@@ -2721,13 +2840,14 @@ pub fn combo(ctx: &mut Ctx, root: &Path, a: &ComboArgs) -> Result<Vec<(String, V
             // 특보
             rrect(&mut c, 32.0, al_top, 1048.0, al_bot, 36.0, p.card, 1.0);
             if em.is_empty() {
+                let none = format!("발효 중인 {emph} 특보 없음");
                 c.text(
-                    &format!("발효 중인 {emph} 특보 없음"),
+                    no_alerts.unwrap_or(&none),
                     60.0,
                     al_top + 50.0,
                     28.0,
                     true,
-                    p.dim,
+                    if no_alerts.is_some() { p.red } else { p.dim },
                     H::Left,
                     V::Center,
                 );
@@ -2799,7 +2919,8 @@ pub fn combo(ctx: &mut Ctx, root: &Path, a: &ComboArgs) -> Result<Vec<(String, V
                 );
             }
             draw_tiles(
-                &mut c, &p, t_top, t_bot, &period, latest, &sts, &lead, fc_tmfc, fh,
+                &mut c, &p, t_top, t_bot, &period, latest, &sts, h1_lost, &lead, fc_tmfc, fh,
+                fc_lost,
             );
             y = s1;
         }
@@ -2834,10 +2955,12 @@ pub fn combo(ctx: &mut Ctx, root: &Path, a: &ComboArgs) -> Result<Vec<(String, V
                     "daw" => c.text("지점", 112.0, hy, 20.0, false, p.dim, H::Left, V::Center),
                     _ => c.text("시군", 60.0, hy, 20.0, false, p.dim, H::Left, V::Center),
                 }
-                let fch = if fh > 0 && fc_tmfc.is_some() {
-                    format!("+{fh}h")
-                } else {
+                let fch = if fh == 0 {
                     String::new()
+                } else if fc_lost > 0 && fc_lost < fh {
+                    format!("+{}/{fh}h", fh - fc_lost) // 받은 시간만 더한 값
+                } else {
+                    format!("+{fh}h")
                 };
                 for (x, t) in [(859.0, "누적"), (947.0, "1시간"), (1019.0, fch.as_str())] {
                     c.text(t, x, hy, 20.0, false, p.dim, H::Right, V::Center);
@@ -2988,7 +3111,11 @@ pub fn combo(ctx: &mut Ctx, root: &Path, a: &ComboArgs) -> Result<Vec<(String, V
                 }
                 // 범례
                 let ly = if tail { y + 18.0 } else { y + 50.0 }; // 서버판 실측: 그 밖 줄 선 + 83px
-                let fc_lab = format!("앞으로 {fh}시간");
+                let fc_lab = if fc_lost > 0 {
+                    format!("앞으로 {fh}시간 중 받은 {}시간", fh - fc_lost)
+                } else {
+                    format!("앞으로 {fh}시간")
+                };
                 let mut lx = 60.0;
                 for (txt, col, stripe) in [
                     ("지금까지", p.past, false),
@@ -3011,35 +3138,53 @@ pub fn combo(ctx: &mut Ctx, root: &Path, a: &ComboArgs) -> Result<Vec<(String, V
             }
         }
         // 앞으로 N시간 · 비 올 시군
-        if let (Some(tmfc), Some(k)) = (fc_tmfc.filter(|_| fc_sec), k) {
+        if let (true, Some(k)) = (fc_sec, k) {
             let s2 = y;
+            let issue = fc_tmfc.map(|t| format!("초단기예측 {} 발표", hm(t)));
             if fcr.is_empty() {
                 rrect(&mut c, 32.0, s2, 1048.0, s2 + 150.0, 40.0, p.card, 1.0);
                 title(
                     &mut c,
                     s2,
                     &format!("앞으로 {fh}시간"),
-                    &format!("초단기예측 {} 발표", hm(tmfc)),
+                    issue.as_deref().unwrap_or(""),
                 );
                 c.fill(60.0, s2 + 76.0, 1020.0, s2 + 78.0, p.line, 1.0);
+                let none = if fc_tmfc.is_none() {
+                    "초단기예측을 받지 못함 — 직접 확인".to_string()
+                } else if fc_lost > 0 {
+                    format!(
+                        "받은 {}시간에는 비 올 시군 없음 · {fc_lost}시간은 받지 못함 — 직접 확인",
+                        fh - fc_lost
+                    )
+                } else {
+                    "비 올 시군 없음".to_string()
+                };
                 c.text(
-                    "비 올 시군 없음",
+                    &none,
                     60.0,
                     s2 + 110.0,
                     23.0,
                     false,
-                    p.dim,
+                    if fc_lost > 0 { p.red } else { p.dim },
                     H::Left,
                     V::Center,
                 );
-            } else {
+            } else if let Some(tmfc) = fc_tmfc {
                 let bot = s2 + 104.0 + 83.0 * k as f32 + 18.0;
                 rrect(&mut c, 32.0, s2, 1048.0, bot, 40.0, p.card, 1.0);
                 title(
                     &mut c,
                     s2,
                     &format!("앞으로 {fh}시간 · 비 올 시군"),
-                    &format!("초단기예측 {} 발표 · 읍면동 최댓값", hm(tmfc)),
+                    &if fc_lost > 0 {
+                        format!(
+                            "초단기예측 {} 발표 · {fc_lost}시간은 받지 못함 — 직접 확인",
+                            hm(tmfc)
+                        )
+                    } else {
+                        format!("초단기예측 {} 발표 · 읍면동 최댓값", hm(tmfc))
+                    },
                 );
                 let (sx0, sw) = (228.0f32, 635.0f32);
                 let cw = (sw - 6.0 * (fh as f32 - 1.0)) / fh as f32;
@@ -3056,7 +3201,12 @@ pub fn combo(ctx: &mut Ctx, root: &Path, a: &ComboArgs) -> Result<Vec<(String, V
                         V::Center,
                     );
                 }
-                c.text("합계", 1019.0, hy, 20.0, false, p.dim, H::Right, V::Center);
+                let sum = if fc_lost > 0 {
+                    format!("{}시간 합계", fh - fc_lost)
+                } else {
+                    "합계".to_string()
+                };
+                c.text(&sum, 1019.0, hy, 20.0, false, p.dim, H::Right, V::Center);
                 c.fill(60.0, s2 + 103.0, 1020.0, s2 + 105.0, p.line, 1.0);
                 let mut y = s2 + 104.0;
                 for (n, b) in fcr.iter().take(k).enumerate() {
@@ -3077,7 +3227,7 @@ pub fn combo(ctx: &mut Ctx, root: &Path, a: &ComboArgs) -> Result<Vec<(String, V
                         .hours
                         .iter()
                         .enumerate()
-                        .filter(|(_, v)| **v > 0.0)
+                        .filter(|(_, v)| v.is_some_and(|v| v > 0.0))
                         .map(|(i, _)| i)
                         .collect();
                     if let (Some(f), Some(l)) = (on.first(), on.last()) {
@@ -3099,6 +3249,19 @@ pub fn combo(ctx: &mut Ctx, root: &Path, a: &ComboArgs) -> Result<Vec<(String, V
                     let cy = y + 41.0;
                     for (h, v) in b.hours.iter().enumerate() {
                         let x0 = sx0 + h as f32 * (cw + 6.0);
+                        let Some(v) = v else {
+                            c.text(
+                                "못 받음",
+                                x0 + cw / 2.0,
+                                cy,
+                                20.0,
+                                false,
+                                p.dim,
+                                H::Center,
+                                V::Center,
+                            );
+                            continue;
+                        };
                         let lv = if *v >= 20.0 {
                             4
                         } else if *v >= 10.0 {
@@ -3221,7 +3384,8 @@ fn clip(c: &Canvas, s: &str, sz: f32, bold: bool, w: f32) -> String {
     t
 }
 
-/// 핵심 숫자 셋(combo_render.타일) — 지금까지 최다 · 최근 1시간 최다 · 앞으로 최다
+/// 핵심 숫자 셋(combo_render.타일) — 지금까지 최다 · 최근 1시간 최다 · 앞으로 최다.
+/// h1_lost = 매분자료를 못 받은 지점 수 · fc_lost = 예측을 못 받은 시간 수(발표가 없고 fh > 0 이면 통째로 못 받음)
 #[allow(clippy::too_many_arguments)]
 fn draw_tiles(
     c: &mut Canvas,
@@ -3231,9 +3395,11 @@ fn draw_tiles(
     period: &str,
     latest: NaiveDateTime,
     sts: &[Stn],
-    lead: &[((String, String), Vec<f64>)],
+    h1_lost: usize,
+    lead: &[Lead],
     fc_tmfc: Option<NaiveDateTime>,
     fh: i64,
+    fc_lost: i64,
 ) {
     let tiles = [(32.0f32, 359.0f32), (376.0, 703.0), (720.0, 1047.0)];
     for (x0, x1) in tiles {
@@ -3317,7 +3483,16 @@ fn draw_tiles(
             }
         });
     match th {
-        None => big(c, 398.0, vy, 56.0, "–", p.dim, "매분자료 없음(스방)", "mm"),
+        None => big(
+            c,
+            398.0,
+            vy,
+            56.0,
+            "–",
+            p.dim,
+            "매분자료 받지 못함",
+            "직접 확인",
+        ),
         Some(s) if s.h1.unwrap_or(0.0) == 0.0 => {
             big(c, 398.0, vy, 56.0, "0", p.h1, "비 오는 곳 없음", "mm")
         }
@@ -3338,32 +3513,64 @@ fn draw_tiles(
             );
         }
     }
+    if h1_lost > 0 && th.is_some() {
+        c.text(
+            &format!("{h1_lost}곳은 못 받음"),
+            398.0,
+            t_top + 152.0,
+            19.0,
+            false,
+            p.dim,
+            H::Left,
+            V::Center,
+        );
+    }
+    // 일부 시간만 받았으면 발표 시각 자리에 받은 시간 수를 적는다(발표 시각은 아래 구획에도 있다)
+    let issue = |t: NaiveDateTime| {
+        if fc_lost > 0 {
+            format!("{fh}시간 중 {}시간만", fh - fc_lost)
+        } else {
+            format!("{} 발표", hm(t))
+        }
+    };
+    let ahead = if fc_lost > 0 {
+        "앞으로".to_string()
+    } else {
+        format!("앞으로 {fh}시간")
+    };
     match fc_tmfc {
+        None if fh > 0 => {
+            kv(c, 2, &format!("앞으로 {fh}시간"), "");
+            big(
+                c,
+                742.0,
+                vy,
+                56.0,
+                "–",
+                p.dim,
+                "예측 받지 못함",
+                "직접 확인",
+            );
+        }
         None => {
             kv(c, 2, "앞으로", "");
             big(c, 742.0, vy, 56.0, "–", p.dim, "예측 안 봄", "mm");
         }
         Some(tmfc) => {
-            let best = lead
-                .iter()
-                .fold(None::<&((String, String), Vec<f64>)>, |b, x| {
-                    if b.is_none_or(|b| x.1.iter().sum::<f64>() > b.1.iter().sum::<f64>()) {
-                        Some(x)
-                    } else {
-                        b
-                    }
-                });
+            let best = lead.iter().fold(None::<&Lead>, |b, x| {
+                if b.is_none_or(|b| hour_sum(&x.1) > hour_sum(&b.1)) {
+                    Some(x)
+                } else {
+                    b
+                }
+            });
             match best {
-                Some(((sg, emd), v)) if v.iter().sum::<f64>() > 0.0 => {
-                    kv(
-                        c,
-                        2,
-                        &format!("앞으로 {fh}시간 최다"),
-                        &format!("{} 발표", hm(tmfc)),
-                    );
+                Some(((sg, emd), v)) if hour_sum(v) > 0.0 => {
+                    kv(c, 2, &format!("{ahead} 최다"), &issue(tmfc));
                     let mut mx: Option<(&String, &String, usize, f64)> = None;
                     for ((s2, e2), vals) in lead {
                         for (h, x) in vals.iter().enumerate() {
+                            let Some(x) = x else { continue };
                             if mx.is_none_or(|m| *x > m.3) {
                                 mx = Some((s2, e2, h, *x));
                             }
@@ -3373,9 +3580,9 @@ fn draw_tiles(
                     for (k, (lab, val, b, i)) in [
                         (
                             "누적",
-                            cmm(Some(v.iter().sum()), 0),
+                            cmm(Some(hour_sum(v)), 0),
                             format!("{sg} {emd}"),
-                            "mm".to_string(),
+                            if fc_lost > 0 { "mm 이상" } else { "mm" }.to_string(),
                         ),
                         (
                             "시우량",
@@ -3414,13 +3621,13 @@ fn draw_tiles(
                     }
                 }
                 _ => {
-                    kv(
-                        c,
-                        2,
-                        &format!("앞으로 {fh}시간"),
-                        &format!("{} 발표", hm(tmfc)),
-                    );
-                    big(c, 742.0, vy, 56.0, "0", p.fc, "비 예측 없음", "mm");
+                    kv(c, 2, &ahead, &issue(tmfc));
+                    if fc_lost > 0 {
+                        let i = format!("{fc_lost}시간은 받지 못함");
+                        big(c, 742.0, vy, 56.0, "0", p.fc, "받은 시간은 비 없음", &i);
+                    } else {
+                        big(c, 742.0, vy, 56.0, "0", p.fc, "비 예측 없음", "mm");
+                    }
                 }
             }
         }
