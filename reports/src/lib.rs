@@ -7,6 +7,7 @@
 //! 4. 나머지 칸 글자 — 그림 · 조각으로 넣은 칸은 다시 덮지 않는다
 
 pub mod alert_img;
+pub mod check;
 pub mod climate;
 pub mod defaults;
 pub mod emergency;
