@@ -96,8 +96,7 @@ pub async fn call(
                 m @ ("kma" | "server") => m.to_string(),
                 _ => dash_kma(),
             };
-            FALLBACK.store(false, Ordering::Relaxed); // 손으로 고른 받는 곳 — 자동 전환 중이던 것을 풀고
-            launch(app, &mode).await
+            open_by_hand(app, &mode).await
         }
         ("opt_dashboard", "런처끄기") => {
             if let Some(w) = app.get_webview_window(DASH_WIN) {
@@ -1639,7 +1638,7 @@ async fn dash_clear(app: &AppHandle) -> Result<Value, String> {
     let mode = crate::dashlocal::running_mode();
     let r = crate::dashlocal::clear().await;
     if let Some(m) = mode {
-        let up = relaunch(app, &m).await;
+        let up = relaunch(app, &m, FALLBACK.load(Ordering::Relaxed)).await;
         r?; // 비우기가 안 된 까닭이 먼저
         up.map_err(|e| format!("비웠지만 대시보드를 다시 띄우지 못했습니다 — {e}"))?;
         return Ok(dash_state());
@@ -1647,19 +1646,63 @@ async fn dash_clear(app: &AppHandle) -> Result<Value, String> {
     r.map(|_| dash_state())
 }
 
-/// [런처 열기] — 이 PC 에서 대시보드를 띄우고 앱 창으로 연다(창이 있으면 새로 읽는다). 받는 곳 지킴이도 켠다(한 번)
-pub(crate) async fn launch(app: &AppHandle, mode: &str) -> Result<Value, String> {
-    let v = relaunch(app, mode).await?;
-    if !WATCHING.swap(true, Ordering::Relaxed) {
+/// [런처 열기] 단추. 당분간 서버 경유 동안 나스가 이미 멈춰 있으면 '서버에서 받기'는 빈 창이 된다(화면 파일부터 나스에서 온다) —
+/// 배포로 다시 뜨는 중인지 1분 보고, 그래도 멈춰 있으면 사람이 기다리는 중이라 지킴이의 10분을 채우지 않고 이 PC 가 직접 모은다.
+/// 나스가 돌아오면 지킴이가 되돌린다
+async fn open_by_hand(app: &AppHandle, mode: &str) -> Result<Value, String> {
+    let on_self = crate::dashlocal::running_mode().as_deref() == Some("kma");
+    if VIA_SERVER && on_self && FALLBACK.load(Ordering::Relaxed) {
+        return launch(app, "kma", true).await; // 나스가 멈춰 이 PC 가 모으는 중 — 그대로 두고 창만
+    }
+    FALLBACK.store(false, Ordering::Relaxed); // 손으로 고른 받는 곳 — 자동 전환 중이던 것을 풀고
+    if !(VIA_SERVER && dash_flag("dash_fallback") && nas_gone().await) {
+        return launch(app, mode, false).await;
+    }
+    can_self().await?;
+    let r = launch(app, "kma", true).await;
+    mark_fallback();
+    r?;
+    DASH.lock().unwrap().msg = SELF_NOTE.into();
+    Ok(dash_state())
+}
+
+/// API 로 바꿔 띄운 뒤 — 정말 그렇게 떠 있으면 표시해 둔다(30초 안에 답하지 않았어도 떠 있으면 돌아올 때 되돌려야 한다)
+fn mark_fallback() {
+    let on = crate::dashlocal::running_mode().as_deref() == Some("kma");
+    FALLBACK.store(on, Ordering::Relaxed);
+}
+
+/// 나스가 1분 내내 멈춰 있나(10초마다) — 살아 있으면 바로 false
+async fn nas_gone() -> bool {
+    for n in 0..7 {
+        if n > 0 {
+            crate::dashlocal::busy("나스가 답하지 않습니다 — 다시 뜨는 중인지 1분 봅니다…");
+            tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+        }
+        if nas_alive().await {
+            crate::dashlocal::idle();
+            return false;
+        }
+    }
+    crate::dashlocal::idle();
+    true
+}
+
+/// 이 PC 에서 대시보드를 띄우고 앱 창으로 연다(창이 있으면 새로 읽는다). 받는 곳 지킴이도 켠다(한 번)
+async fn launch(app: &AppHandle, mode: &str, nas_dead: bool) -> Result<Value, String> {
+    let r = relaunch(app, mode, nas_dead).await;
+    // 나스가 답하지 않아 창을 못 열었어도 프로그램은 떠 있다 — 그때도 지킴이가 본다
+    if crate::dashlocal::running_mode().is_some() && !WATCHING.swap(true, Ordering::Relaxed) {
         let h = app.clone();
         tauri::async_runtime::spawn(async move { watch(h).await });
     }
-    Ok(v)
+    r
 }
 
-/// 띄우고 창만 연다(지킴이는 건드리지 않는다 — 지킴이가 받는 곳을 바꿀 때도 이것)
-async fn relaunch(app: &AppHandle, mode: &str) -> Result<Value, String> {
-    let r = crate::dashlocal::open(mode, &dash_url()).await;
+/// 띄우고 창만 연다(지킴이는 건드리지 않는다 — 지킴이가 받는 곳을 바꿀 때도 이것).
+/// `nas_dead` = 나스가 멈춘 것을 확인해 바꾸는 것(당분간 서버 경유 동안에도 자체 API 로)
+async fn relaunch(app: &AppHandle, mode: &str, nas_dead: bool) -> Result<Value, String> {
+    let r = crate::dashlocal::open(mode, &dash_url(), nas_dead).await;
     crate::dashlocal::idle();
     r?;
     let u = crate::dashlocal::url("/map.html");
@@ -1677,7 +1720,7 @@ pub fn autostart(app: AppHandle) {
         return;
     }
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = launch(&app, &dash_kma()).await {
+        if let Err(e) = launch(&app, &dash_kma(), false).await {
             DASH.lock().unwrap().msg = format!("[대시보드] 켤 때 자동으로 띄우지 못했습니다 — {e}");
         }
     });
@@ -1689,6 +1732,10 @@ static FALLBACK: AtomicBool = AtomicBool::new(false);
 /// 서버 쪽이 몇 번 연이어 안 되면 API 로(1분마다 — 3분), 돌아온 뒤 몇 번 연이어 되면 되돌린다(5분)
 const DOWN_N: u32 = 3;
 const BACK_N: u32 = 5;
+/// 당분간 서버 경유 동안 — 나스가 **멈춘 채** 10분 이어질 때만 API 로(배포로 다시 뜨는 것은 보통 1분 안쪽)
+const DEAD_N: u32 = 10;
+const SELF_NOTE: &str =
+    "[대시보드] 나스가 멈춰 이 PC 가 기상청에서 직접 모으는 중 — 나스가 5분 연이어 되면 되돌립니다";
 /// 서버 강수 수집(rain)이 이보다 오래 멎었으면 '자료를 못 받는' 것으로 본다
 const STALE_MIN: i64 = 30;
 
@@ -1717,45 +1764,151 @@ fn fresh_at(ok_at: Option<&str>, now: NaiveDateTime) -> bool {
     }
 }
 
+/// 나스(대시보드 서버)가 살아 있나 — `/healthz` 에 5xx 말고 무엇이든 답하면(열쇠 거절도). 꺼지면 Cloudflare 가 502 · 530 을 대신 답한다
+async fn nas_alive() -> bool {
+    let u = dash_url();
+    let mut rb = server::client(10).get(format!("{u}{}", jaenan_core::source::HEALTHZ));
+    let k = crate::kma::dash_key(&u);
+    if !k.is_empty() {
+        rb = rb.header("X-GN-Key", k);
+    }
+    matches!(rb.send().await, Ok(r) if r.status().as_u16() < 500)
+}
+
+/// 나스가 멈춘 동안 이 PC 가 직접 모을 수 있나 — 안 되면 까닭.
+/// 기상청에 닿는지도 본다: 이 PC 의 인터넷이 끊긴 것도 '나스가 답하지 않음'으로 보인다(스방이 되는 행망 PC 는 스방만으로도 띄운다)
+async fn can_self() -> Result<(), String> {
+    if home::key("ORG_API_KEY").is_empty() {
+        return Err(
+            "나스가 멈췄고 이 PC 에 기상청 키가 없습니다 — 설정 › API 키에 ORG_API_KEY 를 넣으세요"
+                .into(),
+        );
+    }
+    let kma = server::client(10)
+        .get(format!("{}/", jaenan_core::kma::HOST)) // 키 없이 첫 화면만 — 호출 한도와 상관없다
+        .send()
+        .await
+        .is_ok();
+    if kma
+        || tauri::async_runtime::spawn_blocking(crate::bangjae::reachable)
+            .await
+            .unwrap_or(false)
+    {
+        return Ok(());
+    }
+    Err("나스도 기상청도 닿지 않습니다 — 이 PC 의 인터넷을 확인하세요".into())
+}
+
+/// 지킴이가 본 서버
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Seen {
+    Good,
+    /// 답은 하는데 자료가 늦음(또는 열쇠 거절)
+    Late,
+    /// 닿지 않음 · 5xx — 멈춤
+    Dead,
+}
+
+#[derive(Debug, PartialEq)]
+enum Turn {
+    Stay,
+    ToApi,
+    ToServer,
+}
+
+/// 지금 서버를 본다. 당분간 서버 경유 동안은 살아 있나만(자료가 늦은 것은 까닭이 되지 않는다)
+async fn look(mode: &str) -> Seen {
+    if VIA_SERVER {
+        return if nas_alive().await {
+            Seen::Good
+        } else {
+            Seen::Dead
+        };
+    }
+    // gisang.day 모드면 이 PC 대시보드를 거쳐(열쇠를 붙여) 묻는다 — 열쇠 · 서버 · 자료 셋 다 본다
+    let u = if mode == "server" {
+        crate::dashlocal::url("/api/status")
+    } else {
+        format!("{}/api/status", dash_url())
+    };
+    if server_fresh(&u).await {
+        Seen::Good
+    } else {
+        Seen::Late
+    }
+}
+
+/// 이번에 본 것으로 받는 곳을 바꿀지 — `n` = (연이어 안 된 수, 연이어 된 수) → (할 일, 새 n).
+/// `fell` = 서버가 안 돼 API 로 바꿔 띄운 중. 당분간 서버 경유(`via`) 동안은 **멈춘 것만** 센다 — 자료가 늦을 때 넘어가면
+/// 켜져 있는 PC 마다 기상청에 붙어 하루 만 번 넘게 부르던 자리다
+fn turn(via: bool, mode: &str, fell: bool, seen: Seen, n: (u32, u32)) -> (Turn, (u32, u32)) {
+    let (bad, limit) = if via {
+        (seen == Seen::Dead, DEAD_N)
+    } else {
+        (seen != Seen::Good, DOWN_N)
+    };
+    match (mode, fell, bad) {
+        ("server", _, true) if n.0 + 1 >= limit => (Turn::ToApi, (0, 0)),
+        ("server", _, true) => (Turn::Stay, (n.0 + 1, 0)),
+        ("kma", true, false) if n.1 + 1 >= BACK_N => (Turn::ToServer, (0, 0)),
+        ("kma", true, false) => (Turn::Stay, (0, n.1 + 1)),
+        _ => (Turn::Stay, (0, 0)), // 손으로 고른 API 모드는 건드리지 않는다
+    }
+}
+
 /// 받는 곳 지킴이 — 1분마다. gisang.day 모드로 떠 있는데 서버가 3번 연이어 안 되면(답 없음 · 자료 멎음) 기상청 API 로 다시 띄우고,
-/// 그렇게 바꾼 동안 서버가 5번 연이어 되면 gisang.day 로 되돌린다. 대시보드를 끈 동안 · 설정(dash_fallback)이 꺼진 동안은 쉰다.
-/// 당분간 서버 경유 동안은 바꾸지 않는다 — 서버 자료가 늦으면 켜져 있는 PC 마다 기상청에 붙어 호출이 PC 수만큼 늘던 자리다
+/// 그렇게 바꾼 동안 서버가 5번 연이어 되면 gisang.day 로 되돌린다([`turn`]). 대시보드를 끈 동안 · 설정(dash_fallback)이 꺼진 동안은 쉰다
+/// (바꿔 띄운 중이면 설정을 꺼도 돌아오는 것은 본다). 당분간 서버 경유 동안은 나스가 멈춘 채 10분 이어질 때만
 async fn watch(app: AppHandle) {
-    let (mut down, mut back) = (0u32, 0u32);
+    let mut n = (0u32, 0u32);
     loop {
         tokio::time::sleep(std::time::Duration::from_secs(60)).await;
-        let Some(mode) = crate::dashlocal::running_mode() else {
-            (down, back) = (0, 0);
+        let fell = FALLBACK.load(Ordering::Relaxed);
+        let mode = crate::dashlocal::running_mode()
+            .filter(|m| fell || (m == "server" && dash_flag("dash_fallback")));
+        let Some(mode) = mode else {
+            n = (0, 0);
             continue;
         };
-        if VIA_SERVER || !dash_flag("dash_fallback") {
-            (down, back) = (0, 0);
-            continue;
-        }
-        match (mode.as_str(), FALLBACK.load(Ordering::Relaxed)) {
-            ("server", _) => {
-                // 이 PC 대시보드를 거쳐(열쇠를 붙여) 서버에 묻는다 — 열쇠 · 서버 · 자료 셋 다 본다
-                back = 0;
-                down = if server_fresh(&crate::dashlocal::url("/api/status")).await {
-                    0
+        let was = n.0;
+        let todo;
+        (todo, n) = turn(VIA_SERVER, &mode, fell, look(&mode).await, n);
+        match todo {
+            Turn::Stay if VIA_SERVER && mode == "server" => {
+                if n.0 > 0 {
+                    DASH.lock().unwrap().msg = format!(
+                        "[대시보드] 나스가 답하지 않습니다({}분째) — {DEAD_N}분 이어지면 이 PC 가 기상청에서 직접 모읍니다",
+                        n.0
+                    );
+                } else if was > 0 {
+                    DASH.lock().unwrap().msg = "[대시보드] 나스가 다시 답합니다".into();
+                }
+            }
+            Turn::Stay => {}
+            Turn::ToApi => {
+                let ready = if VIA_SERVER {
+                    can_self().await
+                } else if home::key("ORG_API_KEY").is_empty() {
+                    Err("gisang.day 에서 자료를 못 받습니다 — 기상청 키(ORG_API_KEY)가 없어 API 로 바꾸지 못했습니다".into())
                 } else {
-                    down + 1
+                    Ok(())
                 };
-                if down < DOWN_N {
+                if let Err(e) = ready {
+                    DASH.lock().unwrap().msg = format!("[대시보드] {e}");
                     continue;
                 }
-                down = 0;
-                if home::key("ORG_API_KEY").is_empty() {
-                    DASH.lock().unwrap().msg = "[대시보드] gisang.day 에서 자료를 못 받습니다 — 기상청 키(ORG_API_KEY)가 없어 API 로 바꾸지 못했습니다".into();
-                    continue;
-                }
-                match relaunch(&app, "kma").await {
+                let r = relaunch(&app, "kma", VIA_SERVER).await;
+                mark_fallback();
+                match r {
                     Ok(_) => {
-                        FALLBACK.store(true, Ordering::Relaxed);
-                        DASH.lock().unwrap().msg = format!(
-                            "[대시보드] {} 에서 자료를 못 받아 기상청 API(이 PC 가 직접)로 바꿨습니다 — 서버가 돌아오면 되돌립니다",
-                            dash_url()
-                        );
+                        DASH.lock().unwrap().msg = if VIA_SERVER {
+                            SELF_NOTE.into()
+                        } else {
+                            format!(
+                                "[대시보드] {} 에서 자료를 못 받아 기상청 API(이 PC 가 직접)로 바꿨습니다 — 서버가 돌아오면 되돌립니다",
+                                dash_url()
+                            )
+                        };
                         reload_dash(&app);
                     }
                     Err(e) => {
@@ -1765,25 +1918,14 @@ async fn watch(app: AppHandle) {
                     }
                 }
             }
-            ("kma", true) => {
-                down = 0;
-                back = if server_fresh(&format!("{}/api/status", dash_url())).await {
-                    back + 1
-                } else {
-                    0
-                };
-                if back < BACK_N {
-                    continue;
-                }
-                back = 0;
-                if relaunch(&app, "server").await.is_ok() {
+            Turn::ToServer => {
+                if relaunch(&app, "server", false).await.is_ok() {
                     FALLBACK.store(false, Ordering::Relaxed);
                     DASH.lock().unwrap().msg =
                         format!("[대시보드] {} 가 돌아와 다시 서버에서 받습니다", dash_url());
                     reload_dash(&app);
                 }
             }
-            _ => (down, back) = (0, 0), // 손으로 고른 API 모드 — 건드리지 않는다
         }
     }
 }
@@ -1968,7 +2110,7 @@ mod tests {
 
 #[cfg(test)]
 mod dash_watch_tests {
-    use super::fresh_at;
+    use super::{Seen, Turn, fresh_at, turn};
     use chrono::NaiveDateTime;
 
     fn t(s: &str) -> NaiveDateTime {
@@ -1983,5 +2125,72 @@ mod dash_watch_tests {
         assert!(!fresh_at(Some("2026-12-12 05:59"), now));
         assert!(fresh_at(None, now), "수집 기록이 없으면 답만으로");
         assert!(!fresh_at(Some("엉뚱"), now), "읽을 수 없는 시각");
+    }
+
+    /// 본 것을 차례로 넣어 처음 바꾸는 때(몇 번째, 무엇으로) — 안 바꾸면 None
+    fn first(via: bool, mode: &str, fell: bool, seen: &[Seen]) -> Option<(usize, Turn)> {
+        let mut n = (0, 0);
+        for (i, s) in seen.iter().enumerate() {
+            let (t, m) = turn(via, mode, fell, *s, n);
+            if t != Turn::Stay {
+                return Some((i + 1, t));
+            }
+            n = m;
+        }
+        None
+    }
+
+    #[test]
+    fn 서버_경유_동안은_나스가_멈춘_채_10분일_때만() {
+        use Seen::{Dead, Good, Late};
+        assert_eq!(
+            first(true, "server", false, &[Dead; 20]),
+            Some((10, Turn::ToApi))
+        );
+        // 자료가 늦은 것 · 열쇠 거절로는 하루가 지나도 넘어가지 않는다
+        assert_eq!(first(true, "server", false, &[Late; 1440]), None);
+        // 9분 멈췄다 돌아오면 처음부터 다시 센다(배포 · 잠깐 끊김)
+        let mut v = vec![Dead; 9];
+        v.push(Good);
+        v.extend([Dead; 9]);
+        assert_eq!(first(true, "server", false, &v), None);
+        // 바꿔 띄운 뒤 — 나스가 5번 연이어 되면 되돌린다. 자료가 아직 늦어도 살아 있으면 되돌린다
+        assert_eq!(
+            first(true, "kma", true, &[Good; 9]),
+            Some((5, Turn::ToServer))
+        );
+        assert_eq!(
+            first(true, "kma", true, &[Late; 9]),
+            Some((5, Turn::ToServer))
+        );
+        assert_eq!(
+            first(
+                true,
+                "kma",
+                true,
+                &[Good, Good, Good, Good, Dead, Good, Good, Good, Good]
+            ),
+            None
+        );
+        assert_eq!(first(true, "kma", true, &[Dead; 60]), None);
+    }
+
+    #[test]
+    fn 풀린_뒤에는_예전처럼_늦은_것도_3분이면() {
+        use Seen::{Good, Late};
+        assert_eq!(
+            first(false, "server", false, &[Late; 5]),
+            Some((3, Turn::ToApi))
+        );
+        assert_eq!(
+            first(false, "kma", true, &[Good; 9]),
+            Some((5, Turn::ToServer))
+        );
+        assert_eq!(first(false, "kma", true, &[Late; 9]), None);
+        assert_eq!(
+            first(false, "kma", false, &[Good; 9]),
+            None,
+            "손으로 고른 API 모드"
+        );
     }
 }

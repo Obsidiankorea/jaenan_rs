@@ -30,7 +30,7 @@ PANELS.opt_dashboard = {
         <div class="hint">폴더 위치(자체 호스팅)는 설정 → 연결 프로그램.</div></div>
       <div class="card2"><h3>자동</h3>
         <label class="row2" style="cursor:pointer"><input type="checkbox" id="db-auto" ${D.auto === true ? "checked" : ""}><div class="lab"><b>앱을 켤 때 대시보드(지도)도 띄우기</b><small>기본 꺼짐 — 켜면 앱을 켤 때마다(업데이트 뒤 다시 켜질 때도) 지도를 같이 엽니다. 한 번이라도 [런처 열기]를 한 PC 에서</small></div></label>
-        <label class="row2" style="${D.via ? "opacity:.5" : "cursor:pointer"}"><input type="checkbox" id="db-fb" ${D.fallback !== false ? "checked" : ""} ${D.via ? "disabled" : ""}><div class="lab"><b>gisang.day 가 안 되면 기상청 API 로</b><small>${D.via ? "당분간 쉽니다(기상청에 직접 묻지 않음). " : ""}서버가 3분 연이어 답하지 않거나 자료가 30분 넘게 멎으면 이 PC 가 직접 받는 모드로 바꿔 다시 띄우고, 서버가 5분 연이어 되면 되돌립니다(기상청 키 ORG_API_KEY 가 있어야)</small></div></label></div>
+        <label class="row2" style="cursor:pointer"><input type="checkbox" id="db-fb" ${D.fallback !== false ? "checked" : ""}><div class="lab"><b>gisang.day 가 안 되면 기상청 API 로</b><small>${D.via ? "당분간은 나스가 멈춘 채 10분 이어질 때만(자료가 늦은 것으로는 바꾸지 않습니다)" : "서버가 3분 연이어 답하지 않거나 자료가 30분 넘게 멎으면"} 이 PC 가 직접 받는 모드로 바꿔 다시 띄우고, 서버가 5분 연이어 되면 되돌립니다(기상청 키 ORG_API_KEY 가 있어야)</small></div></label></div>
       <div class="card2"><h3>이 PC 자료 <small>[런처 열기]가 모은 것</small></h3>
         <div class="row2"><div class="lab"><b id="db-size">읽는 중…</b><small id="db-path" style="word-break:break-all;user-select:text"></small></div></div>
         <div style="display:flex;gap:6px"><button class="btn" id="db-dir">폴더 열기</button><button class="btn" id="db-clear">자료 비우기</button></div>
@@ -66,7 +66,7 @@ PANELS.opt_dashboard = {
         lm.className = "msg" + (L.on ? " ok" : "");
         lm.innerHTML = L.busy ? E(L.busy) : L.on ? `이 PC 대시보드 켜짐 — ${L.mode === "kma" ? "자체 API" : "gisang.day 에서 받기"}${L.bangjae ? " + 스방(이 PC 수집)" : " · 스방 없음(행망 밖)"} · <a href="#" data-lurl="${E(L.url)}">${E(L.url)}</a>${L.version ? ` · 판 ${E(L.version)}` : ""}`
           : L.os ? `런처 — 처음 누르면 이 PC 용 대시보드(${E(L.os)})를 내려받습니다${L.version ? `(받아 둔 판 ${E(L.version)})` : ""}. 앱을 닫으면 같이 꺼집니다.` : "이 운영체제용 대시보드는 없습니다(윈도 64비트 · M 시리즈 맥만).";
-      }
+      } else if (L.busy) lm.textContent = L.busy;
       const a = q("#db-ask");
       a.hidden = !st.ask;
       if (st.ask) a.innerHTML = `<div class="hint">설정된 대시보드 폴더를 못 찾았습니다(${E(st.ask.why)}).<br>${E(st.ask.path)}<br><br>이 폴더를 쓸까요?<br><b>${E(st.ask.found)}</b><br>(설정 → 연결 프로그램에 저장됩니다)</div><div style="display:flex;gap:6px"><button class="btn pri" id="db-use">이 폴더 쓰기</button><button class="btn" id="db-no">아니요</button></div>`;

@@ -9,6 +9,8 @@
 //!     그 밖(개발 · 맥)은 `dashboard/state/`.
 //!   - `server` gisang.day — 수집 없이 서버가 받아 둔 것을 서버 읽기 열쇠(`GN_SERVER_KEY`)로 받아 보여 준다(gn-server `GN_ORIGIN`, 보기만).
 //!   - **당분간 서버 경유**(`source::VIA_SERVER`, 2026-12-26 기상청 API 호출 한도 초과) 동안은 무엇을 골랐든 `server` 로만 띄운다([`open`]).
+//!     하나만 다르다 — 나스가 정말 멈춘 것을 지킴이(panels2.rs `watch`)가 확인하면 `kma` 로 띄우며 `GN_SELF_OK=1` 을 준다
+//!     (대시보드 프로그램의 같은 막기 gngsmap_rs `server/src/via.rs` 가 이것을 보고 비켜 준다).
 //! - 늘 127.0.0.1 에만 연다(이 PC 에서만). 앱을 닫으면 이 앱이 띄운 대시보드도 내린다(`stop`).
 //! - 기록: `dashboard/dashboard.log`(대시보드가 낸 글 — 키 값은 대시보드가 찍지 않는다).
 
@@ -68,7 +70,7 @@ fn local_version() -> Option<String> {
 pub fn url(path: &str) -> String {
     format!("http://127.0.0.1:{PORT}{path}")
 }
-fn busy(s: &str) {
+pub fn busy(s: &str) {
     *BUSY.lock().unwrap() = s.into();
 }
 
@@ -213,9 +215,10 @@ pub fn stop() {
     }
 }
 
-/// 띄우기 — mode "kma"(자체 API) · "server"(gisang.day). 떠서 답하면 브라우저로 지도를 연다
-pub async fn open(mode: &str, server: &str) -> Result<(), String> {
-    let mode = if VIA_SERVER { "server" } else { mode }; // 자체 API 는 PC 마다 하루 만 번 넘게 부른다
+/// 띄우기 — mode "kma"(자체 API) · "server"(gisang.day). 떠서 답하면 브라우저로 지도를 연다.
+/// `nas_dead` = 나스가 멈춘 것을 확인했다 — 당분간 서버 경유 동안에도 자체 API 로 띄울 수 있다
+pub async fn open(mode: &str, server: &str, nas_dead: bool) -> Result<(), String> {
+    let mode = mode_for(mode, VIA_SERVER, nas_dead);
     if alive().as_deref() == Some(mode) && answers().await {
         return Ok(());
     }
@@ -270,6 +273,9 @@ pub async fn open(mode: &str, server: &str) -> Result<(), String> {
                 );
             }
             let kma = "https://apihub-pub.kma.go.kr";
+            if nas_dead {
+                c.env("GN_SELF_OK", "1"); // 나스가 멈춘 것을 확인했다 — 대시보드(via.rs)가 막지 않는다
+            }
             c.env("GN_STATE", &state)
                 .env("GN_KEYS_FILE", home::key_file_now())
                 .env("GN_UPSTREAM", "http://127.0.0.1:9")
@@ -331,6 +337,11 @@ pub async fn open(mode: &str, server: &str) -> Result<(), String> {
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
     Err("대시보드가 30초 안에 답하지 않습니다 — 잠시 뒤 다시 누르세요".into())
+}
+
+/// 실제로 띄울 받는 곳 — 당분간 서버 경유 동안 자체 API 는 PC 마다 하루 만 번 넘게 부른다. 나스가 멈췄을 때만
+fn mode_for(mode: &str, via: bool, nas_dead: bool) -> &str {
+    if via && !nas_dead { "server" } else { mode }
 }
 
 /// 이 PC 대시보드 자료(DB · 받아 둔 격자) 폴더
@@ -456,6 +467,14 @@ pub fn idle() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 서버_경유_동안_자체_api_는_나스가_멈췄을_때만() {
+        assert_eq!(mode_for("kma", true, false), "server");
+        assert_eq!(mode_for("kma", true, true), "kma");
+        assert_eq!(mode_for("server", true, true), "server");
+        assert_eq!(mode_for("kma", false, false), "kma");
+    }
 
     #[test]
     fn 자료_위치와_크기() {
