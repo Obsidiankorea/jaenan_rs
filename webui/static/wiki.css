@@ -1,4 +1,4 @@
-/* [위키] — 옵시디언 배치: 왼쪽 탭(파일 · 검색 · 태그) | 글 | 오른쪽(로컬 그래프 크게 + 백링크 · 나가는 링크 · 개요).
+/* [위키] — 옵시디언 배치: 왼쪽 탭(파일 · 검색 · 태그) | 글 | 오른쪽(로컬 그래프 크게 + 상위 · 하위 글 · 백링크 · 나가는 링크 · 개요).
    패널 경계를 끌어 너비 조절(이 PC 에 기억). 색은 app.css 토큰 그대로 */
 body.wiki-on .main>.body{display:none}
 /* 위키는 집중 화면 — 왼쪽 메뉴 · 보고서 찾기 · 옛 런처 단추를 걷고 제목은 '위키' */
@@ -86,6 +86,11 @@ body.wiki-on .wikiv{display:grid}
 .wdoc{flex:1;overflow:auto;padding:22px 34px 60px}
 .wdoc .wdin{max-width:780px;margin:0 auto}
 .wdoc h1.wtt{font-size:24px;letter-spacing:-.02em;margin:0 0 8px;line-height:1.3}
+/* 상위 글(up) — 상위 글마다 한 줄 */
+.wup{display:grid;gap:2px;margin-bottom:6px;font-size:12.5px;color:var(--ink3)}
+.wup button{border:0;background:none;padding:0;color:var(--ink2);text-align:left}
+.wup button:hover{color:var(--ink);text-decoration:underline}
+.wup i{font-style:normal;margin:0 6px}
 .wmeta{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
 .wmeta span{font-size:12px;padding:1px 8px;border-radius:6px;background:var(--raised);color:var(--ink2)}
 .wsum{border-left:3px solid var(--acc);background:color-mix(in oklab,var(--acc) 8%,transparent);padding:9px 13px;border-radius:0 8px 8px 0;color:var(--ink2);font-size:13.5px;margin-bottom:16px}
@@ -140,6 +145,8 @@ body.wiki-on .wikiv{display:grid}
 
 /* 오른쪽 — 로컬 그래프 크게 + 탭 */
 .wgh{display:flex;align-items:center;padding:6px 6px 0 12px;font-size:11px;font-weight:700;color:var(--ink3);letter-spacing:.03em;flex:none}
+.wgh small{display:flex;align-items:center;gap:5px;margin-left:10px;font-weight:500;letter-spacing:0}
+.wgh small::before{content:"";width:14px;height:2px;background:#e8a23a}
 .wgh .sp{flex:1}.wgh .ic{width:28px;height:26px}
 #wmini{flex:0 0 74%;min-height:340px;margin:4px 8px 8px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--bg)}
 .wlk{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:4px 12px;font-size:12.5px;color:var(--ink2);border:0;background:none}
@@ -168,6 +175,7 @@ body.wiki-on .wikiv{display:grid}
   body.wiki-on #win2,body.wiki-on #win2 *{visibility:visible}
   body.wiki-on #win2{position:absolute;left:0;top:0;width:100%;max-width:none;margin:0;padding:0;color:#000!important}
   body.wiki-on #win2 *{color:#000!important;background:transparent!important;box-shadow:none!important}
+  body.wiki-on #win2 .wup{display:none}
   body.wiki-on #win2 a{text-decoration:underline}
   body.wiki-on #win2 table,body.wiki-on #win2 th,body.wiki-on #win2 td{border-color:#999!important}
   body.wiki-on #win2 pre,body.wiki-on #win2 code{white-space:pre-wrap;border:1px solid #ccc}

@@ -3,6 +3,7 @@
 //! - 출처 `server`(배포 PC): 기상 서버 판을 받아 앱 폴더 `wiki_local/vault` 사본으로 쓴다 — 파이썬 판과 **같은 폴더 · 같은 meta.json**
 //! - 출처 `folder`(원본이 있는 노트북): 설정 `wiki_dir`(기본 D:\재난)를 그대로
 //! - 글 = 노드, 본문 [[링크]] = 선. 분류는 폴더(대응/풍수해 아래는 한 단계 더). 바뀐 글만 다시 읽는다(캐시 `logs/wiki_cache_rs.json`)
+//! - 상위 · 하위 관계는 머리말 `up`(상위 글 링크 목록, 첫째가 주 상위) — 글마다 `up` 으로 넘기고 본문 링크 수에는 섞지 않는다
 //! - 볼트 밖은 읽지 않는다 — 화면에는 글 id 만 오간다
 //! - **고치기**(2026-11-27): 앱 [위키] 편집([`save`]) · 이 PC 옵시디언에서 사본을 고치면([`obsidian_open`]) 서버
 //!   `POST /api/wiki/note` 로 NAS 원본에 쓴다. 사본 글마다 받은 때 지문을 `wiki_local/base.json` 에 두고, 다르면 '고친 글'로
@@ -27,6 +28,7 @@ static CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)```.*?```").unw
 static FM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)\A---\n(.*?)\n---\n").unwrap());
 
 const DEFAULT_VAULT: &str = r"D:\재난";
+const CACHE_V: u64 = 2; // 글에서 뽑는 것이 달라지면 올린다 — 안 바뀐 글도 다시 읽게(2 = 상위 글 · 따옴표 벗기기)
 const MAX_FILE: u64 = 3 * 1024 * 1024; // 글 하나(서버 wiki_store 와 같다)
 const MAX_TOTAL: u64 = 80 * 1024 * 1024;
 
@@ -106,6 +108,44 @@ fn list(v: &str) -> Vec<String> {
         .collect()
 }
 
+/// 머리말 값 — 감싼 따옴표를 옵시디언처럼 벗긴다
+fn plain(v: &str) -> String {
+    if v.starts_with('"') {
+        return serde_json::from_str(v).unwrap_or_else(|_| v.into());
+    }
+    match v.strip_prefix('\'').and_then(|x| x.strip_suffix('\'')) {
+        Some(x) => x.replace("''", "'"),
+        None => v.into(),
+    }
+}
+
+/// 머리말 목록 속성(up · tags · aliases)의 줄들 — 한 줄 꼴 `[가, 나]` 도, 옵시디언이 저장하는 여러 줄 꼴 `- 가` 도
+fn rows<'a>(head: &'a str, key: &str) -> Vec<&'a str> {
+    let mut on = false;
+    let mut out = vec![];
+    for line in head.lines() {
+        let t = line.trim();
+        if t.is_empty() || t.starts_with('#') {
+            continue;
+        }
+        let mut v = t.trim_start_matches("- ");
+        if !line.starts_with([' ', '-']) {
+            let (k, rest) = line.split_once(':').unwrap_or((line, ""));
+            on = k.trim() == key;
+            v = rest;
+        }
+        if on {
+            out.push(v);
+        }
+    }
+    out
+}
+
+/// [[링크]] 의 글 이름 — 적은 차례대로
+fn links_in(t: &str) -> Vec<String> {
+    LINK.captures_iter(t).map(|c| c[1].to_string()).collect()
+}
+
 /// #태그 — 앞 글자가 낱말 · / · & · # 이면 태그가 아니다(파이썬 `(?<![\w/&#])#` 와 같다)
 fn tags_in(body: &str) -> Vec<String> {
     let b = CODE.replace_all(body, "");
@@ -164,11 +204,12 @@ fn group_of(parts: &[&str]) -> String {
 fn note(path: &Path, rel: &str) -> std::io::Result<Value> {
     let txt = String::from_utf8_lossy(&std::fs::read(path)?).replace("\r\n", "\n");
     let mut fm: HashMap<String, String> = HashMap::new();
-    let mut body = txt.as_str();
+    let (mut head, mut body) = ("", txt.as_str());
     if let Some(m) = FM.captures(&txt) {
-        for line in m[1].lines() {
+        head = m.get(1).unwrap().as_str();
+        for line in head.lines() {
             if let Some((k, v)) = line.split_once(':') {
-                fm.insert(k.trim().into(), v.trim().into());
+                fm.insert(k.trim().into(), plain(v.trim()));
             } else {
                 fm.insert(line.trim().into(), String::new());
             }
@@ -179,12 +220,13 @@ fn note(path: &Path, rel: &str) -> std::io::Result<Value> {
     let dirs = &parts[..parts.len() - 1];
     let id = parts.last().unwrap().trim_end_matches(".md").to_string();
     let g = |k: &str| fm.get(k).cloned().unwrap_or_default();
-    let mut tags: BTreeSet<String> = list(&g("tags")).into_iter().collect();
+    let many = |k: &str| -> Vec<String> { rows(head, k).into_iter().flat_map(list).collect() };
+    let mut tags: BTreeSet<String> = many("tags").into_iter().collect();
     tags.extend(tags_in(body));
-    let links: Vec<String> = LINK.captures_iter(body).map(|c| c[1].to_string()).collect();
+    let up: Vec<String> = rows(head, "up").into_iter().flat_map(links_in).collect();
     Ok(
         json!({"id": id, "group": group_of(dirs), "sub": dirs.join(" › "), "path": rel, "type": g("type"), "summary": g("summary"),
-              "updated": g("updated"), "aliases": list(&g("aliases")), "tags": tags, "body": body, "links": links}),
+              "updated": g("updated"), "aliases": many("aliases"), "tags": tags, "up": up, "body": body, "links": links_in(body)}),
     )
 }
 
@@ -202,7 +244,7 @@ pub fn index(root: &Path) -> Value {
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or(json!({}));
-    let old = if s(&cache["root"]) == root_s {
+    let old = if s(&cache["root"]) == root_s && cache["v"] == CACHE_V {
         cache["files"].as_object().cloned().unwrap_or_default()
     } else {
         Map::new()
@@ -274,7 +316,8 @@ pub fn index(root: &Path) -> Value {
         let tmp = cache_file().with_extension("json.tmp");
         if std::fs::write(
             &tmp,
-            serde_json::to_vec(&json!({"root": root_s, "files": new})).unwrap_or_default(),
+            serde_json::to_vec(&json!({"v": CACHE_V, "root": root_s, "files": new}))
+                .unwrap_or_default(),
         )
         .is_ok()
         {
@@ -321,7 +364,16 @@ pub fn index(root: &Path) -> Value {
         .into_iter()
         .map(|mut n| {
             let id = s(&n["id"]);
+            let mut seen = HashSet::from([id.clone()]);
+            let up: Vec<String> = n["up"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|t| find(&s(t)))
+                .filter(|g| seen.insert(g.clone()))
+                .collect();
             let o = n.as_object_mut().unwrap();
+            o.insert("up".into(), json!(up));
             o.remove("links");
             o.insert("deg".into(), json!(deg[&id]));
             n
@@ -1276,10 +1328,7 @@ pub fn ai_pack(out_dir: &Path) -> Result<Value, String> {
             ),
         ];
         if !s(&n["summary"]).is_empty() {
-            head.push(format!(
-                "- 요약: {}",
-                s(&n["summary"]).trim().trim_matches(['"', '\''])
-            ));
+            head.push(format!("- 요약: {}", s(&n["summary"])));
         }
         if !s(&n["updated"]).is_empty() {
             head.push(format!("- 고친 날: {}", s(&n["updated"])));
@@ -1467,6 +1516,99 @@ mod tests {
             serde_json::to_vec(&r).unwrap(),
         )
         .unwrap();
+    }
+
+    #[test]
+    fn up_links_in_order() {
+        for (head, want) in [
+            (
+                "type: 기준\nup:\n  - \"[[가 홈]]\"\n  - \"[[나 목록]]\"\ntags: [시험]",
+                vec!["가 홈", "나 목록"],
+            ),
+            ("up:\n- '[[가 홈|가]]'", vec!["가 홈"]),
+            (
+                "up: [\"[[가 홈]]\", \"[[나 목록]]\"]",
+                vec!["가 홈", "나 목록"],
+            ),
+            ("up: \"[[폴더/가 홈#기준]]\"", vec!["폴더/가 홈"]),
+            (
+                "up:\n\n# 설명\n  - \"[[가]]\"\n  # - \"[[나]]\"",
+                vec!["가"],
+            ),
+            ("up:\n관련:\n  - \"[[가]]\"", vec![]),
+            ("출처: \"[[가]]\"\nupdated: 2026-12-26", vec![]),
+        ] {
+            let up: Vec<String> = rows(head, "up").into_iter().flat_map(links_in).collect();
+            assert_eq!(up, want, "{head}");
+        }
+    }
+
+    #[test]
+    fn front_values_lose_their_quotes() {
+        for (v, want) in [
+            ("산사태 기준", "산사태 기준"),
+            (r#""원문(요지: 가) 3쪽""#, "원문(요지: 가) 3쪽"),
+            (r#""그는 \"대피\" 라고""#, r#"그는 "대피" 라고"#),
+            ("'「가」: ''나'''", "「가」: '나'"),
+            (r#"글 "나""#, r#"글 "나""#),
+            (r#""가" 와 "나""#, r#""가" 와 "나""#),
+            ("\"", "\""),
+            ("", ""),
+        ] {
+            assert_eq!(plain(v), want, "{v}");
+        }
+    }
+
+    #[test]
+    fn index_reads_up() {
+        let d = std::env::temp_dir().join(format!("wiki_up_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        home::set_test_root(Some(d.join("앱")));
+        let v = d.join("볼트");
+        std::fs::create_dir_all(v.join("대응")).unwrap();
+        for (name, text) in [
+            ("index.md", "---\ntype: 홈\n---\n[[가 홈]]"),
+            (
+                "대응/가 홈.md",
+                "---\naliases:\n  - 가\n  - \"나: 다\"\ntags:\n  - 시험\nup:\n  - \"[[index]]\"\n---\n본문",
+            ),
+            (
+                "대응/기준.md",
+                "---\nsummary: \"요지: 기준\"\nup:\n  - \"[[가]]\"\n  - \"[[없는 글]]\"\n  - \"[[가 홈]]\"\n  - \"[[기준]]\"\n  - \"[[index]]\"\n---\n본문",
+            ),
+        ] {
+            std::fs::write(v.join(name), text).unwrap();
+        }
+        let node = |r: &Value, id: &str| {
+            let mut n = r["nodes"].as_array().unwrap().iter();
+            n.find(|n| n["id"] == id).unwrap().clone()
+        };
+        let r = index(&v);
+        // 별칭도 글로, 적은 차례대로 — 없는 글 · 되풀이 · 자기 자신은 뺀다
+        assert_eq!(node(&r, "기준")["up"], json!(["가 홈", "index"]));
+        assert_eq!(node(&r, "가 홈")["up"], json!(["index"]));
+        assert_eq!(node(&r, "index")["up"], json!([]));
+        assert_eq!(node(&r, "기준")["summary"], "요지: 기준");
+        // 옵시디언에서 속성을 고치면 목록이 여러 줄로 저장된다
+        assert_eq!(node(&r, "가 홈")["aliases"], json!(["가", "나: 다"]));
+        assert_eq!(node(&r, "가 홈")["tags"], json!(["시험"]));
+        // 본문 링크 수는 그대로 — 상위 글은 따로 센다
+        assert_eq!(r["links"].as_array().unwrap().len(), 1);
+        assert_eq!(node(&r, "가 홈")["deg"], 1);
+
+        // 앞 판이 남긴 캐시(상위 글을 모르던 때)는 글이 그대로여도 다시 읽는다
+        let mut old: Value = serde_json::from_slice(&std::fs::read(cache_file()).unwrap()).unwrap();
+        old.as_object_mut().unwrap().remove("v");
+        for e in old["files"].as_object_mut().unwrap().values_mut() {
+            e["note"].as_object_mut().unwrap().remove("up");
+        }
+        std::fs::write(cache_file(), serde_json::to_vec(&old).unwrap()).unwrap();
+        let r = index(&v);
+        assert_eq!(r["reread"], 3);
+        assert_eq!(node(&r, "기준")["up"], json!(["가 홈", "index"]));
+        assert_eq!(index(&v)["reread"], 0); // 그다음부터는 바뀐 글만
+        home::set_test_root(None);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
