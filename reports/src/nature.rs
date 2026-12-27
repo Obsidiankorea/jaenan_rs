@@ -648,10 +648,9 @@ fn plain(t: &str) -> Run {
     }
 }
 
-/// 3시간 강수량 분포도(사흘, 칸 폭 꽉) — 분포도그림
+/// 3시간 강수량 분포도(사흘, 칸 폭 꽉) — 분포도그림. 앞으로의 칸을 하나도 못 받으면 None(칸에 받지 못했다고 적는다)
 fn dist_map(ctx: &mut Ctx, end: NaiveDateTime, days: i64) -> (Option<Vec<u8>>, NaiveDateTime) {
-    let (cells, issue) = climate::dist_cells(ctx, end, "R06", "3", days);
-    (climate::grid_image(&cells, 8, 150, None).ok(), issue)
+    climate::dist_map(ctx, end, "R06", "3", days)
 }
 
 /// 쓴 기상청 자료의 시각 — 특보 훑기 · 통보문 · 분포도 · (풍수해보고만) 강우(jobs.자연기준)
@@ -940,6 +939,9 @@ pub fn nature(
         });
     }
     let mut rich: Vec<(String, Vec<Run>)> = vec![];
+    if let Some(t) = g.get("분포도") {
+        rich.push(("분포도".into(), climate::red_run(t.as_str()))); // 못 받았다는 글
+    }
     if lines.len() > 2 {
         rich.push(("기상전망2".into(), vec![plain(&lines[1..].join("\n"))]));
     }
@@ -1908,6 +1910,9 @@ pub fn meeting(
         }
     }
     let mut rich: Vec<(String, Vec<Run>)> = vec![];
+    if let Some(t) = g.get("분포도") {
+        rich.push(("분포도".into(), climate::red_run(t.as_str()))); // 못 받았다는 글
+    }
     if g["기상전망3"].contains('\n') {
         rich.push(("기상전망3".into(), vec![plain(&g["기상전망3"])]));
     }
