@@ -14,10 +14,11 @@ PANELS.set_source = {
       kma: "기상청에 직접만 받습니다(이 쪽 기상청 키). 지도 서버는 부르지 않습니다.",
     };
     const st = d.status || {}, sv = st.server || {}, last = st.last;
-    const state = { ok: ["정상", true], down: [via ? "안 됨" : `안 됨 — ${sv.down_left ?? "?"}초 동안 기상청 직접`, false], error: ["마지막에 실패", false], off: ["주소 · 열쇠 없음", undefined], unknown: ["아직 안 불러 봄", undefined] }[sv.state] || ["—", undefined];
+    const state = { ok: ["정상", true], down: [via ? "안 됨" : `안 됨 — ${sv.down_left ?? "?"}초 동안 기상청 직접`, false], dead: ["멈춤", false], error: ["마지막에 실패", false], off: ["주소 · 열쇠 없음", undefined], unknown: ["아직 안 불러 봄", undefined] }[sv.state] || ["—", undefined];
     const ago = s => s == null ? "" : s < 60 ? `${s}초 전` : s < 3600 ? `${Math.round(s / 60)}분 전` : `${Math.round(s / 3600)}시간 전`;
     const ro = d.editable === false;
     el.innerHTML = K.card("자료 받는 곳", "기상청 자료를 어디서", `
+        ${K.via(st.direct?.note, `서버가 돌아오면 저절로 되돌아갑니다(2분마다 다시 물어봅니다).`)}
         ${K.via(via, "아래 고르기는 그대로 두었다가 풀리면 다시 씁니다.")}
         <div class="row2"><span style="width:110px">받는 곳</span><div class="seg ${via ? "off" : ""}" id="s-mode" role="radiogroup" aria-label="자료 받는 곳" ${via ? 'aria-disabled="true"' : ""}>${(d.modes || []).map(m => `<span role="radio" tabindex="0" data-v="${esc(m.v)}" class="${d.mode === m.v ? "on" : ""}" aria-checked="${d.mode === m.v}">${esc(m.label)}</span>`).join("")}</div></div>
         <div class="hint" id="s-tip" ${via ? "hidden" : ""}>${esc(tip[d.mode] || "")}</div>

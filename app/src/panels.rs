@@ -770,14 +770,24 @@ async fn source_check(v: &Value) -> Value {
 }
 
 /// 적힌 기상청 키로 실제로 불러 본다(저장 전에도) → [맞나, 말].
-/// 당분간 서버 경유 동안은 기상청을 부르지 않고, 자료가 오는 길(gisang.day — 저장된 열쇠)을 본다
+/// 당분간 서버 경유 동안은 기상청을 부르지 않고, 자료가 오는 길(gisang.day — 저장된 열쇠)을 본다. 나스가 멈췄으면 저장된 기상청 키도 본다
 async fn keys_check(key: &str) -> Value {
     if source::VIA_SERVER {
         let r = source::check(&crate::kma::AppNet::load()).await;
+        if !r["kma"]["ok"].is_null() {
+            return json!([
+                r["kma"]["ok"],
+                format!(
+                    "gisang.day 서버: {} · 기상청 직접: {}",
+                    s(&r["server"]["msg"]),
+                    s(&r["kma"]["msg"])
+                )
+            ]);
+        }
         return json!([
             r["server"]["ok"],
             format!(
-                "gisang.day 서버: {} · 기상청 키는 확인하지 않았습니다(당분간 쓰지 않음)",
+                "gisang.day 서버: {} · 기상청 키는 확인하지 않았습니다(나스가 멈췄을 때만 씀)",
                 s(&r["server"]["msg"])
             )
         ]);

@@ -6,6 +6,9 @@
 //! - 고르기 [`DataSource`]: `auto`(서버 먼저 — 안 되면 2분 동안 기상청 직접) · `server`(서버만) · `kma`(기상청 직접만). 기본 `auto`.
 //!   설정 파일 열쇠 [`PREF_KEY`](`main_prefs.json` · 서버는 `launcher_prefs.json`), 서버는 환경변수 [`ENV_KEY`] 가 이긴다.
 //! - **당분간 서버 경유** [`VIA_SERVER`] — 켜져 있는 동안 키로 부르는 바깥([`keyed`])은 고르기와 상관없이 서버로만 간다.
+//!   하나만 다르다: 지도 서버(나스)가 **정말 멈춘 것**을 확인하면([`server_dead`]) 2분씩 이쪽 키로 직접 받는다. 서버는 살아 있는데 기상청이
+//!   답하지 않는 것(`X-GN-Kma-Fail` · 시간 초과)은 멈춤이 아니다 — 그때 직접 부르면 PC 마다 같은 기상청을 또 두드린다.
+//! - 지도 서버에 묻는 요청에는 늘 [`STRICT`] 를 붙인다(기한 지난 특보는 주지 말라). 기한 지난 답에는 서버가 [`GOT_AT`] 을 붙인다 → [`note_used`].
 //!
 //! 실제로 보내는 일(reqwest · 키 채우기 · 다시 묻기 · 동시 자리)은 [`Transport`] — 서버 · 앱이 저마다 짠다. 차례와 고르기는 여기 한 곳([`fetch`]).
 //! 지도 서버에 그 자료 길이 없으면(날씨누리 페이지 · 태풍 지도 · apihub-pub 밖) `server` 는 자료 이름을 대며 실패하고, `auto` 는 기상청 직접으로 간다.
@@ -31,8 +34,17 @@ pub const VIA_SERVER: bool = true;
 /// 화면 · 오류 글에 같이 싣는 안내
 pub const VIA_SERVER_NOTE: &str =
     "기상청 API 호출 한도를 넘겨, 당분간 모든 자료를 gisang.day 서버를 거쳐 받습니다";
-/// 서버 경유 동안 서버가 잠깐 안 될 때(배포로 다시 뜨는 중) 이만큼 뒤 한 번 더 — 물러설 직접 길이 없다
+/// 서버 경유 동안 서버가 잠깐 안 될 때(배포로 다시 뜨는 중) 이만큼 뒤 한 번 더
 const AGAIN: Duration = Duration::from_secs(4);
+/// 살아 있나 물음(`/healthz`)도 안 될 때 — 배포로 다시 뜨는 중이면 대개 30초 안에 돌아온다. 10초씩 두 번 더 보고 멈춘 것으로 본다
+const GRACE: Duration = Duration::from_secs(10);
+const GRACE_N: u32 = 2;
+/// 지도 서버의 가벼운 살아 있나 물음 — gngsmap_rs `server/src/cutover.rs`(200 `{"ok":true,…}` · DB 를 못 열면 503)
+pub const HEALTHZ: &str = "/healthz";
+/// 지도 서버에 자료를 물을 때 늘 붙이는 머리 — 기한 지난 특보는 주지 말고 실패(502 + `X-GN-Kma-Fail`)로 답하라
+pub const STRICT: (&str, &str) = ("X-GN-Strict", "1");
+/// 지도 서버가 **기한 지난** 답에만 붙이는 머리 — 그것을 받은 때(한국 시각 `2026-12-26T18:40`)
+pub const GOT_AT: &str = "X-GN-Got-At";
 /// 지도 서버 `/api/kma/raw` 가 원문을 받아 두는 길
 pub const GN_RAW: [&str; 3] = [
     "/api/typ01/cgi-bin/url/nph-aws2_min",
@@ -273,6 +285,12 @@ pub fn keyed(url: &str) -> bool {
         || host == "api.vworld.kr"
 }
 
+/// 특보 자료인가(현황 · 이력 · 지도) — 기한 지난 것을 '지금 특보'로 쓰면 안 된다. 특보구역 표(wrn_reg)는 아니다
+pub fn is_alert(url: &str) -> bool {
+    let path = parts(url).1;
+    path.contains("wrn") && !path.contains("wrn_reg")
+}
+
 /// 원문 열쇠 — 지도 서버 `kma.raw_key` 와 같아야 한다(인증키 · disp=0 · help=0 은 빼고 이름순)
 pub fn raw_key(path: &str, params: &[(String, String)]) -> String {
     let mut q: Vec<(String, String)> = params
@@ -404,6 +422,8 @@ pub struct Resp {
     pub kma_fail: bool,
     /// 머리 `x-anal`(산사태 그림의 산림청 분석 시각 `YYYYMMDDHH`)
     pub anal: Option<String>,
+    /// 머리 [`GOT_AT`] — 기한 지난 자료면 지도 서버가 그것을 받은 때
+    pub got_at: Option<String>,
     pub body: Vec<u8>,
 }
 
@@ -429,9 +449,14 @@ impl NetErr {
 
 /// 실제로 보내는 쪽 — 서버 · 앱이 저마다(reqwest 판 · TLS 가 다르다)
 pub trait Transport: Sync {
+    /// 안내 글에 쓰는 이름 — 저쪽(지도 서버) · 이쪽에. PC 에서는 나스째 멈춘 것이고, 보고서 서버(같은 나스)에서는 대시보드만 멈춘 것이다
+    const PEER: &'static str = "나스";
+    const HERE: &'static str = "이 PC 에";
     /// 지도 서버가 쓸 수 있나(주소 · 열쇠가 있다)
     fn server_ready(&self) -> bool;
-    /// 지도 서버 `GET {GN_URL}{path}?{query}` — `X-GN-Key` 는 보내는 쪽이 붙인다
+    /// 이쪽에 기상청 키(`ORG_API_KEY`)가 있나 — 지도 서버가 멈췄을 때 직접 받을 수 있나
+    fn kma_ready(&self) -> bool;
+    /// 지도 서버 `GET {GN_URL}{path}?{query}` — `X-GN-Key` · [`STRICT`] 는 보내는 쪽이 붙인다
     fn server(
         &self,
         path: &str,
@@ -451,9 +476,21 @@ pub struct Health {
     m: Mutex<HealthIn>,
 }
 
+/// 지도 서버가 멈춘 것을 확인함([`server_dead`]) — 서버가 다시 답하면 지운다
+struct Dead {
+    /// 이때까지 묻지 않고 직접(그 뒤 다시 물어본다)
+    until: Instant,
+    since: SystemTime,
+    /// 사람에게 보이는 글('나스가 멈춰 기상청에서 직접 받는 중')
+    note: String,
+}
+
 #[derive(Default)]
 struct HealthIn {
     down_until: Option<Instant>,
+    dead: Option<Dead>,
+    /// 기한 지난 답을 받은 주소 → 지도 서버가 그것을 받은 때([`GOT_AT`])
+    got_at: std::collections::HashMap<String, String>,
     last: Option<(Track, String, bool, SystemTime)>,
     n: [(u64, u64); 2],
     server_err: Option<(String, SystemTime)>,
@@ -490,6 +527,51 @@ impl Health {
         h.server_err = Some((why.to_string(), SystemTime::now()));
     }
 
+    /// 지도 서버가 멈춘 것을 확인한 지 2분 안인가 — 묻지 않고 직접 받는다
+    pub fn dead(&self) -> bool {
+        self.dead_note().is_some()
+    }
+
+    /// 지도 서버가 멈춘 동안의 안내 글 — '나스가 멈춰 기상청에서 직접 받는 중' · '나스가 멈췄고 이 PC 에 기상청 키가 없습니다'
+    pub fn dead_note(&self) -> Option<String> {
+        self.lock()
+            .dead
+            .as_ref()
+            .filter(|d| Instant::now() < d.until)
+            .map(|d| d.note.clone())
+    }
+
+    /// 멈춘 것을 확인한 뒤 아직 돌아온 것을 보지 못했나(2분이 지났어도)
+    fn was_dead(&self) -> bool {
+        self.lock().dead.is_some()
+    }
+
+    fn set_dead(&self, note: String) {
+        let mut h = self.lock();
+        let since = h.dead.as_ref().map_or_else(SystemTime::now, |d| d.since);
+        h.dead = Some(Dead {
+            until: Instant::now() + AUTO,
+            since,
+            note,
+        });
+    }
+
+    /// 이 주소를 받은 답이 기한 지난 자료였으면 그 받은 때를 적어 둔다(새 답이면 지운다) — 같이 도는 보고서가 나눠 받아도 알 수 있게
+    fn keep_got_at(&self, url: &str, at: Option<&str>) {
+        let mut h = self.lock();
+        match at {
+            Some(t) => {
+                if h.got_at.len() > 2000 {
+                    h.got_at.clear(); // 오래 끊긴 날에도 끝없이 쌓이지 않게
+                }
+                h.got_at.insert(url.into(), t.into());
+            }
+            None => {
+                h.got_at.remove(url);
+            }
+        }
+    }
+
     /// 한 번 받은 결과 — 어느 갈래로, 무슨 자료, 됐나
     pub fn note(&self, track: Track, item: &str, ok: bool, why: &str) {
         let mut h = self.lock();
@@ -503,6 +585,7 @@ impl Health {
         if track == Track::Server {
             if ok {
                 h.server_ok_at = Some(SystemTime::now());
+                h.dead = None; // 돌아왔다
             } else if !why.is_empty() {
                 h.server_err = Some((why.to_string(), SystemTime::now()));
             }
@@ -515,15 +598,22 @@ impl Health {
     }
 
     /// 상태 API 용 — `{mode, mode_label, from, via_server, server: {ready, state, ok, fail, down_left, last_error, last_ok_ago}, kma: {ok, fail}, last: {track, label, item, ok, ago}}`.
-    /// `via_server` = 당분간 서버 경유 안내 글(아니면 null) — 켜져 있는 동안 `mode` 는 저장된 고르기일 뿐 쓰이지 않는다
+    /// `via_server` = 당분간 서버 경유 안내 글(아니면 null) — 켜져 있는 동안 `mode` 는 저장된 고르기일 뿐 쓰이지 않는다.
+    /// `direct` = 지도 서버가 멈춘 동안 `{note, left 다시 물어볼 때까지 초, ago 멈춘 것을 안 지}`(아니면 null) — 그동안 `server.state` 는 `dead`
     pub fn json(&self, mode: DataSource, from: &str, server_ready: bool) -> Value {
         let h = self.lock();
         let left = h
             .down_until
             .and_then(|t| t.checked_duration_since(Instant::now()))
             .map(|d| d.as_secs());
+        let direct = h.dead.as_ref().and_then(|d| {
+            let left = d.until.checked_duration_since(Instant::now())?;
+            Some(json!({"note": d.note, "left": left.as_secs(), "ago": ago(d.since)}))
+        });
         let state = if !server_ready {
             "off"
+        } else if direct.is_some() {
+            "dead"
         } else if left.is_some() {
             "down"
         } else if h.server_ok_at.is_some()
@@ -540,6 +630,7 @@ impl Health {
         json!({
             "mode": mode.as_str(), "mode_label": mode.label(), "from": from,
             "via_server": VIA_SERVER.then_some(VIA_SERVER_NOTE),
+            "direct": direct,
             "server": {
                 "ready": server_ready, "state": state, "ok": h.n[0].0, "fail": h.n[0].1, "down_left": left,
                 "last_error": h.server_err.as_ref().map(|e| json!({"why": e.0, "ago": ago(e.1)})),
@@ -560,6 +651,8 @@ pub struct Got {
     pub fell_back: Option<String>,
     /// 지도 서버 답의 `x-anal`(산사태 그림)
     pub anal: Option<String>,
+    /// 기한 지난 자료면 지도 서버가 그것을 받은 때([`GOT_AT`])
+    pub got_at: Option<String>,
 }
 
 impl Got {
@@ -569,6 +662,7 @@ impl Got {
             track,
             fell_back,
             anal: None,
+            got_at: None,
         }
     }
 }
@@ -595,22 +689,34 @@ enum Bad {
     Item,
 }
 
-/// 지도 서버 길을 차례로 — `soft` 길은 200 이 아니면 다음 길, 마지막 길의 200 이나 '바깥 실패'(502 + X-GN-*-Fail)는 그 답을 쓴다
+/// 지도 서버 길을 차례로 — `soft` 길은 200 이 아니면 다음 길, 마지막 길의 200 이나 '바깥 실패'(502 + X-GN-*-Fail)는 그 답을 쓴다.
+/// `alert` = 특보 자료([`is_alert`]) — 기한 지난 답([`GOT_AT`])이면 받지 못한 것으로 본다
 async fn by_server<T: Transport>(
     t: &T,
     health: &Health,
     it: &str,
     rs: &[Route],
     slow: bool,
+    alert: bool,
 ) -> Tried {
     let mut why = String::new();
     let mut bad = Bad::Down;
     for r in rs {
         match t.server(r.path, &r.q, r.wait(slow)).await {
             Ok(x) if x.status == 200 && !(r.soft && x.body.is_empty()) => {
+                if let Some(at) = x.got_at.as_deref().filter(|_| alert) {
+                    why = format!("{} 에 받아 둔 옛 특보뿐", at_ko(at));
+                    if r.soft {
+                        continue; // 다음 길
+                    }
+                    health.note(Track::Server, it, true, "");
+                    let e = format!("{why}(지도 서버 경유)");
+                    return Tried::Done(Got::new(Err(e), Some(Track::Server), None));
+                }
                 health.note(Track::Server, it, true, "");
                 let mut g = Got::new(Ok(x.body), Some(Track::Server), None);
                 g.anal = x.anal;
+                g.got_at = x.got_at;
                 return Tried::Done(g);
             }
             Ok(x) if x.status == 401 || x.status == 403 => {
@@ -649,12 +755,109 @@ async fn by_server<T: Transport>(
     Tried::Fail { why, bad }
 }
 
+/// 지도 서버를 본 결과
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Life {
+    /// 살아 있다 — 받지 못한 것은 그 뒤(기상청) 탓
+    Alive,
+    /// 잠깐 끊겼다 돌아왔다(배포로 다시 뜸)
+    Back,
+    /// 멈췄다
+    Dead,
+}
+
+/// 살아 있나 — 5xx 말고 무엇이든 답하면 살아 있다(열쇠 거절 401 도). 나스가 꺼지면 Cloudflare 가 502~504 · 520~530 을 대신 답한다
+async fn alive<T: Transport>(t: &T) -> bool {
+    matches!(t.server(HEALTHZ, &[], Duration::from_secs(5)).await, Ok(r) if r.status < 500)
+}
+
+/// 자료 요청이 닿지 않음 · 5xx 로 실패한 뒤 — 정말 멈췄나. 멈췄으면 그렇다고 적어 두고 2분 동안 직접 받는다([`Health::dead`]).
+///
+/// 5xx 만으로는 모른다: 기상청이 답하지 않을 때 지도 서버의 502 도 Cloudflare 를 거치면 제 글로 바뀌어 `X-GN-Kma-Fail` 이 보이지 않을 수 있다.
+/// 처음 안 될 때는 배포로 다시 뜨는 중일 수 있어 10초씩 두 번 더 본다. 앞서 멈춘 것을 확인했으면(2분 지나 다시 묻는 것) 한 번만.
+async fn life<T: Transport>(t: &T, health: &Health) -> Life {
+    if alive(t).await {
+        health.lock().dead = None;
+        return Life::Alive;
+    }
+    for _ in 0..if health.was_dead() { 0 } else { GRACE_N } {
+        t.pause(GRACE).await;
+        if health.dead() {
+            return Life::Dead; // 같이 돌던 요청이 먼저 확인했다
+        }
+        if alive(t).await {
+            return Life::Back;
+        }
+    }
+    health.set_dead(dead_text(t));
+    Life::Dead
+}
+
+fn dead_text<T: Transport>(t: &T) -> String {
+    if t.kma_ready() {
+        format!("{}가 멈춰 기상청에서 직접 받는 중", T::PEER)
+    } else {
+        format!("{}가 멈췄고 {} 기상청 키가 없습니다", T::PEER, T::HERE)
+    }
+}
+
+/// 지도 서버가 정말 멈췄나 — 이 고르기를 거치지 않는 길(보고서 서버의 중계 · 하천 수위)이 지도 서버에서 못 받은 뒤 묻는다.
+/// 멈췄을 때만 직접 받는다(열쇠가 없어 물을 수 없으면 false)
+pub async fn server_dead<T: Transport>(t: &T, health: &Health) -> bool {
+    t.server_ready() && (health.dead() || life(t, health).await == Life::Dead)
+}
+
+/// `2026-12-26T18:40` → `12.26. 18:40`(읽지 못하면 그대로)
+fn at_ko(at: &str) -> String {
+    chrono::NaiveDateTime::parse_from_str(at.get(..16).unwrap_or(at), "%Y-%m-%dT%H:%M")
+        .map(|t| t.format("%m.%d. %H:%M").to_string())
+        .unwrap_or_else(|_| at.to_string())
+}
+
+thread_local! {
+    /// 이번 작업이 쓴 기한 지난 자료 — 이름 → 받은 때(가장 오래된 것)
+    static OLD: std::cell::RefCell<std::collections::BTreeMap<String, String>> = const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
+}
+
+/// 보고서가 이 주소를 받은 뒤(나눠 받은 것도) — 사람이 봐야 할 것을 이번 작업의 메모로(`temps::take_notes` 가 꺼낸다):
+/// 기한 지난 자료(보고서 하나에 한 줄) · 지도 서버가 멈춰 직접 받는 중(또는 키가 없음)
+pub fn note_used(health: &Health, url: &str) {
+    let old = health.lock().got_at.get(url).cloned();
+    if let Some(at) = old {
+        OLD.with(|o| {
+            let mut o = o.borrow_mut();
+            let e = o.entry(item(url)).or_insert_with(|| at.clone());
+            if at < *e {
+                *e = at;
+            }
+        });
+    }
+    if keyed(url)
+        && let Some(n) = health.dead_note()
+    {
+        crate::temps::push_note(n);
+    }
+}
+
+/// 이번 작업이 쓴 기한 지난 자료 한 줄 — '기온(관측) — 12.26. 18:40 에 받아 둔 자료'(여럿이면 이름마다 잇는다). 없으면 None
+pub(crate) fn take_old() -> Option<String> {
+    let m = OLD.with(|o| std::mem::take(&mut *o.borrow_mut()));
+    (!m.is_empty()).then(|| {
+        let v: Vec<String> = m
+            .iter()
+            .map(|(it, at)| format!("{it} — {}", at_ko(at)))
+            .collect();
+        format!("{} 에 받아 둔 자료", v.join(" · "))
+    })
+}
+
 /// 주소 하나([`governed`])를 고른 곳에서. `slow` = 오래 걸린 작업(지도 서버 대신 받기는 25초, 직접은 한 번만)
 ///
 /// 서버 갈래: 길을 차례로([`by_server`]). 마지막 길이 4xx(401 · 403 밖)면 그 자료만 없는 것 — 서버를 쉬게 하지 않고 이 자료만 직접 길로(`auto`).
 /// 닿지 않음 · 5xx · 열쇠 거절이면 `auto` 는 2분 동안 직접 길만, `server` 는 실패.
 ///
 /// 당분간 서버 경유([`VIA_SERVER`]) 동안은 키로 부르는 바깥([`keyed`])을 직접 묻지 않는다 — 서버로 못 받으면 안내와 함께 실패.
+/// 지도 서버가 정말 멈췄을 때만(4초 뒤 다시까지 안 되고 살아 있나 물음도 안 됨 — [`server_dead`] 와 같은 판단) 2분씩 직접.
 /// 키 없는 바깥(날씨누리 · 태풍 지도 · 산림청)은 '기상청 직접만'이어도 서버 먼저, 안 되면 직접.
 pub async fn fetch<T: Transport>(
     t: &T,
@@ -674,11 +877,66 @@ async fn fetch_as<T: Transport>(
     slow: bool,
     via: bool,
 ) -> Got {
+    let g = fetch_in(t, mode, health, url, slow, via).await;
+    if g.r.is_ok() {
+        health.keep_got_at(url, g.got_at.as_deref());
+    }
+    g
+}
+
+/// 이쪽 키로 직접 한 번 — 결과를 갈래 상태에 적는다
+async fn direct<T: Transport>(
+    t: &T,
+    health: &Health,
+    it: &str,
+    url: &str,
+    slow: bool,
+    fell_back: Option<String>,
+) -> Got {
+    let r = t.kma(url, slow).await;
+    health.note(
+        Track::Kma,
+        it,
+        r.is_ok(),
+        r.as_ref().err().map(String::as_str).unwrap_or(""),
+    );
+    Got::new(r, Some(Track::Kma), fell_back)
+}
+
+/// 지도 서버가 멈춘 동안 — 이쪽 키로 직접. 기상청 키가 없으면 부르지 않고 그렇다고 알린다
+async fn while_dead<T: Transport>(
+    t: &T,
+    health: &Health,
+    it: &str,
+    url: &str,
+    slow: bool,
+    why: Option<&str>,
+) -> Got {
+    let note = dead_text(t);
+    let fell_back = why.map(|w| format!("{note}({w})"));
+    if !t.kma_ready() && parts(url).0.starts_with("apihub") {
+        return Got::new(Err(format!("{it} — {note}")), None, fell_back);
+    }
+    direct(t, health, it, url, slow, fell_back).await
+}
+
+async fn fetch_in<T: Transport>(
+    t: &T,
+    mode: DataSource,
+    health: &Health,
+    url: &str,
+    slow: bool,
+    via: bool,
+) -> Got {
     let it = item(url);
     let rs = routes(url);
     let server_only_path = url.starts_with("gn-report://");
     let hold = via && keyed(url);
     let mode = via_mode(mode, via);
+    let alert = is_alert(url);
+    if hold && health.dead() {
+        return while_dead(t, health, &it, url, slow, None).await; // 멈춘 것을 확인한 지 2분 안 — 서버에 묻지 않는다
+    }
     if hold {
         let miss = if !t.server_ready() {
             Some("gisang.day 열쇠(GN_SERVER_KEY · GN_API_KEY)가 없어 못 받습니다")
@@ -713,11 +971,32 @@ async fn fetch_as<T: Transport>(
     };
     let mut fell_back = None;
     if use_server {
-        let mut r = by_server(t, health, &it, &rs, slow).await;
-        // 물러설 직접 길이 없으니 서버가 막 다시 뜨는 중이면 한 번만 더 — 조금 전에도 안 됐으면(2분 안) 기다리지 않는다
-        if hold && matches!(&r, Tried::Fail { bad: Bad::Down, .. }) && !health.down() {
+        let gone = |r: &Tried| matches!(r, Tried::Fail { bad: Bad::Down, .. });
+        let mut r = by_server(t, health, &it, &rs, slow, alert).await;
+        // 서버가 막 다시 뜨는 중이면 한 번만 더 — 조금 전에도 안 됐으면(2분 안) 기다리지 않는다
+        if hold && gone(&r) && !health.down() && !health.was_dead() {
             t.pause(AGAIN).await;
-            r = by_server(t, health, &it, &rs, slow).await;
+            r = by_server(t, health, &it, &rs, slow, alert).await;
+        }
+        // 그래도 안 되면 정말 멈췄나 본다 — 멈췄을 때만 직접, 살아 있으면 아래에서 실패(기상청을 또 두드리지 않는다)
+        if hold && gone(&r) {
+            match life(t, health).await {
+                Life::Dead => {
+                    let why = match &r {
+                        Tried::Fail { why, .. } => why.clone(),
+                        Tried::Done(_) => String::new(),
+                    };
+                    health.note(Track::Server, &it, false, &why);
+                    health.set_down(&why);
+                    return while_dead(t, health, &it, url, slow, Some(&why)).await;
+                }
+                Life::Back => r = by_server(t, health, &it, &rs, slow, alert).await,
+                Life::Alive => {
+                    if let Tried::Fail { why, .. } = &mut r {
+                        why.push_str(", 서버는 살아 있음 — 기상청이 답하지 않는 듯");
+                    }
+                }
+            }
         }
         let (why, bad) = match r {
             Tried::Done(g) => return g,
@@ -749,14 +1028,7 @@ async fn fetch_as<T: Transport>(
         let e = format!("{it} — {SERVER_ONLY}");
         return Got::new(Err(e), None, fell_back);
     }
-    let r = t.kma(url, slow).await;
-    health.note(
-        Track::Kma,
-        &it,
-        r.is_ok(),
-        r.as_ref().err().map(String::as_str).unwrap_or(""),
-    );
-    Got::new(r, Some(Track::Kma), fell_back)
+    direct(t, health, &it, url, slow, fell_back).await
 }
 
 /// 서버 경유 동안 실제로 쓰는 고르기 — '기상청 직접만'은 서버 먼저로 본다(키 없는 바깥도 받아 둔 것이 있으면 서버에서)
@@ -778,6 +1050,9 @@ pub async fn nuri_from_server<T: Transport>(t: &T) -> Result<Vec<Option<Vec<u8>>
     if r.status != 200 {
         return Err(format!("HTTP {}", r.status));
     }
+    if let Some(at) = &r.got_at {
+        return Err(format!("{} 에 받아 둔 옛 지도뿐", at_ko(at)));
+    }
     let v: Value = serde_json::from_slice(&r.body).map_err(|_| "답을 못 읽음".to_string())?;
     let imgs = v["images"].as_array().cloned().unwrap_or_default();
     let mut out = vec![];
@@ -797,6 +1072,7 @@ pub async fn nuri_from_server<T: Transport>(t: &T) -> Result<Vec<Option<Vec<u8>>
                 )
                 .await
             && x.status == 200
+            && x.got_at.is_none()
             && crate::natural::is_image(&x.body)
         {
             got = Some(x.body);
@@ -862,11 +1138,13 @@ where
 }
 
 /// [연결 확인] — 두 갈래를 다 본다. → `{server: {ok, msg}, kma: {ok, msg}}`. 당분간 서버 경유 동안 기상청은 부르지 않는다(`kma.ok` = null)
+/// — 지도 서버가 멈췄으면 그때 쓰는 길이라 기상청도 본다
 pub async fn check<T: Transport>(t: &T) -> Value {
     check_as(t, VIA_SERVER).await
 }
 
 async fn check_as<T: Transport>(t: &T, via: bool) -> Value {
+    let mut gone = false; // 지도 서버가 닿지 않음 · 5xx
     let server = if !t.server_ready() {
         json!({"ok": false, "msg": "지도 서버 주소 · 열쇠(GN_URL · GN_API_KEY)가 없습니다"})
     } else {
@@ -883,11 +1161,25 @@ async fn check_as<T: Transport>(t: &T, via: bool) -> Value {
             Ok(r) if r.status == 401 || r.status == 403 => {
                 json!({"ok": false, "msg": format!("서버는 닿았는데 열쇠를 거절했습니다(HTTP {})", r.status)})
             }
-            Ok(r) => json!({"ok": false, "msg": format!("서버 답 HTTP {}", r.status)}),
-            Err(e) => json!({"ok": false, "msg": format!("서버에 {}", e.why())}),
+            Ok(r) if r.kma_fail => {
+                json!({"ok": true, "msg": "닿음 · 열쇠 받음(서버가 지금 특보를 기상청에서 못 받고 있음)"})
+            }
+            Ok(r) => {
+                gone = r.status >= 500 && !alive(t).await;
+                let more = if gone || r.status < 500 {
+                    ""
+                } else {
+                    "(서버는 살아 있음 — 기상청이 답하지 않는 것으로 보입니다)"
+                };
+                json!({"ok": false, "msg": format!("서버 답 HTTP {}{more}", r.status)})
+            }
+            Err(e) => {
+                gone = matches!(e, NetErr::Connect) && !alive(t).await;
+                json!({"ok": false, "msg": format!("서버에 {}", e.why())})
+            }
         }
     };
-    if via {
+    if via && !gone {
         return json!({"server": server, "kma": {"ok": null, "msg": format!("부르지 않음 — {VIA_SERVER_NOTE}")}});
     }
     let url = format!(
@@ -1041,6 +1333,9 @@ mod tests {
             self.server_calls.fetch_add(1, Ordering::SeqCst);
             (self.server)(path)
         }
+        fn kma_ready(&self) -> bool {
+            true
+        }
         async fn kma(&self, _url: &str, _slow: bool) -> Result<Vec<u8>, String> {
             self.kma_calls.fetch_add(1, Ordering::SeqCst);
             Ok(b"KMA".to_vec())
@@ -1084,6 +1379,16 @@ mod tests {
     }
     fn down(_: &str) -> Result<Resp, NetErr> {
         Err(NetErr::Connect)
+    }
+    fn code(status: u16) -> Result<Resp, NetErr> {
+        Ok(Resp {
+            status,
+            ..Default::default()
+        })
+    }
+    /// 서버는 살아 있는데 자료는 502 — 기상청이 답하지 않을 때 Cloudflare 를 거쳐 `X-GN-Kma-Fail` 이 빠진 꼴
+    fn sick(p: &str) -> Result<Resp, NetErr> {
+        code(if p == HEALTHZ { 200 } else { 502 })
     }
 
     #[test]
@@ -1153,7 +1458,7 @@ mod tests {
         assert_eq!(t.server_calls.load(Ordering::SeqCst), 0);
     }
 
-    /// 당분간 서버 경유 — 무엇을 골랐든 키로 부르는 바깥은 직접 묻지 않는다
+    /// 당분간 서버 경유 — 무엇을 골랐든 서버가 살아 있는 동안 키로 부르는 바깥은 직접 묻지 않는다
     #[test]
     fn via_server_never_calls_keyed_directly() {
         let via =
@@ -1168,20 +1473,18 @@ mod tests {
                 (b"GN".to_vec(), Some(Track::Server))
             );
             assert_eq!(t.counts(), (1, 0, 0), "{m:?}");
-            // 서버가 안 되면 잠깐 뒤 한 번 더 묻고 안내와 함께 실패 — 그 뒤 2분은 기다리지 않고 한 번씩만
-            let (t, h) = (fake(true, down), Health::default());
+            // 서버가 자료를 못 주면 잠깐 뒤 한 번 더 묻고, 살아 있는 것을 본 뒤 안내와 함께 실패 — 그 뒤 2분은 기다리지 않고 한 번씩만
+            let (t, h) = (fake(true, sick), Health::default());
             let g = via(&t, m, &h, U);
             let e = g.r.unwrap_err();
             assert!(
-                e.contains("단기 · 중기예보")
-                    && e.contains("닿지 않음")
-                    && e.contains(VIA_SERVER_NOTE),
+                e.contains("단기 · 중기예보") && e.contains("502") && e.contains(VIA_SERVER_NOTE),
                 "{e}"
             );
             assert_eq!((g.track, g.fell_back), (Some(Track::Server), None));
-            assert_eq!(t.counts(), (2, 0, 1), "{m:?}");
+            assert_eq!(t.counts(), (3, 0, 1), "{m:?}"); // 자료 둘 + 살아 있나 물음
             assert!(via(&t, m, &h, U).r.is_err());
-            assert_eq!(t.counts(), (3, 0, 1), "{m:?}");
+            assert_eq!((t.counts(), h.dead()), ((5, 0, 1), false), "{m:?}");
             // 그 자료만 없으면(404) 그것만 실패 — 서버를 쉬게 하지 않는다
             let (t, h) = (fake(true, by_path), Health::default());
             assert!(via(&t, m, &h, tide).r.unwrap_err().contains("404"));
@@ -1243,6 +1546,241 @@ mod tests {
             "{v}"
         );
         assert_eq!(t.counts().1, 1);
+    }
+
+    /// 시각에 따라 죽고 사는 나스 — 시각은 쉰 시간의 합(초)
+    struct Nas {
+        up: fn(u64) -> bool,
+        /// 살아 있을 때의 자료 답
+        data: fn(&str) -> Result<Resp, NetErr>,
+        key: bool,
+        clock: AtomicUsize,
+        asked: AtomicUsize,
+        kma_calls: AtomicUsize,
+    }
+
+    impl Nas {
+        fn new(up: fn(u64) -> bool, data: fn(&str) -> Result<Resp, NetErr>, key: bool) -> Self {
+            let n = || AtomicUsize::new(0);
+            Nas {
+                up,
+                data,
+                key,
+                clock: n(),
+                asked: n(),
+                kma_calls: n(),
+            }
+        }
+        /// (지도 서버에 물은 수, 기상청에 직접 물은 수, 쉰 초)
+        fn seen(&self) -> (usize, usize, usize) {
+            let n = |a: &AtomicUsize| a.load(Ordering::SeqCst);
+            (n(&self.asked), n(&self.kma_calls), n(&self.clock))
+        }
+    }
+
+    impl Transport for Nas {
+        fn server_ready(&self) -> bool {
+            true
+        }
+        fn kma_ready(&self) -> bool {
+            self.key
+        }
+        async fn server(
+            &self,
+            path: &str,
+            _q: &[(String, String)],
+            _t: Duration,
+        ) -> Result<Resp, NetErr> {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            if !(self.up)(self.clock.load(Ordering::SeqCst) as u64) {
+                return code(530); // Cloudflare 가 대신 답한다
+            }
+            if path == HEALTHZ {
+                return code(200);
+            }
+            (self.data)(path)
+        }
+        async fn kma(&self, _url: &str, _slow: bool) -> Result<Vec<u8>, String> {
+            self.kma_calls.fetch_add(1, Ordering::SeqCst);
+            Ok(b"KMA".to_vec())
+        }
+        async fn pause(&self, d: Duration) {
+            self.clock.fetch_add(d.as_secs() as usize, Ordering::SeqCst);
+        }
+    }
+
+    fn ask(t: &Nas, h: &Health, u: &str) -> Got {
+        run(fetch_as(t, DataSource::Auto, h, u, false, true))
+    }
+
+    /// 나스는 살아 있고 기상청이 답하지 않음 — 어떤 꼴의 실패든 직접 부르지 않는다
+    #[test]
+    fn nas_alive_kma_silent_never_direct() {
+        type Answer = fn(&str) -> Result<Resp, NetErr>;
+        let fails: [Answer; 6] = [
+            sick,
+            |_| {
+                Ok(Resp {
+                    status: 502,
+                    kma_fail: true,
+                    ..Default::default()
+                })
+            },
+            |_| Err(NetErr::Timeout), // 서버가 기상청을 기다리다
+            |_| code(401),
+            |_| code(403),
+            |_| code(404),
+        ];
+        for (i, f) in fails.into_iter().enumerate() {
+            let (t, h) = (Nas::new(|_| true, f, true), Health::default());
+            for _ in 0..3 {
+                assert!(ask(&t, &h, U).r.is_err(), "{i}");
+            }
+            assert_eq!((t.seen().1, h.dead()), (0, false), "{i}");
+            assert!(!run(server_dead(&t, &h)), "{i}");
+            let v = h.json(DataSource::Auto, "default", true);
+            assert!(
+                v["direct"].is_null() && v["server"]["state"] != "dead",
+                "{v}"
+            );
+        }
+    }
+
+    /// 나스가 멈춤 — 4초 뒤 다시까지 안 되고 살아 있나 물음도 안 되면 2분씩 직접, 돌아오면 다시 서버로
+    #[test]
+    fn nas_dead_goes_direct_and_returns() {
+        crate::temps::take_notes();
+        let (t, h) = (Nas::new(|s| s >= 1000, ok, true), Health::default());
+        let g = ask(&t, &h, U);
+        assert_eq!((g.r.unwrap(), g.track), (b"KMA".to_vec(), Some(Track::Kma)));
+        let fb = g.fell_back.unwrap();
+        assert!(
+            fb.contains("나스가 멈춰 기상청에서 직접 받는 중") && fb.contains("530"),
+            "{fb}"
+        );
+        // 자료 둘(4초 사이) + 살아 있나 셋(10초 사이) — 배포로 다시 뜨는 30초 안쪽에는 넘어가지 않는다
+        assert_eq!(t.seen(), (5, 1, 24));
+        let v = h.json(DataSource::Auto, "default", true);
+        assert_eq!(v["server"]["state"], "dead", "{v}");
+        assert_eq!(v["direct"]["note"], "나스가 멈춰 기상청에서 직접 받는 중");
+        // 2분 동안은 서버에 묻지 않는다 · 보고서 메모는 여러 번 받아도 한 줄
+        for _ in 0..3 {
+            assert_eq!(ask(&t, &h, U).track, Some(Track::Kma));
+            note_used(&h, U);
+        }
+        assert_eq!(t.seen(), (5, 4, 24));
+        assert_eq!(
+            crate::temps::take_notes(),
+            vec!["나스가 멈춰 기상청에서 직접 받는 중".to_string()]
+        );
+        // 2분 뒤 다시 물어본다 — 아직이면 기다리지 않고 바로 직접
+        let expire = || {
+            let mut x = h.lock();
+            x.down_until = None;
+            x.dead.as_mut().unwrap().until = Instant::now();
+        };
+        expire();
+        assert_eq!(ask(&t, &h, U).track, Some(Track::Kma));
+        assert_eq!(t.seen(), (7, 5, 24));
+        // 돌아왔으면 서버에서 받고, 직접은 그친다
+        expire();
+        t.clock.store(1000, Ordering::SeqCst);
+        assert_eq!(ask(&t, &h, U).track, Some(Track::Server));
+        assert_eq!((t.seen().1, h.dead(), h.was_dead()), (5, false, false));
+    }
+
+    /// 배포로 잠깐 끊겼다 돌아옴 — 4초 뒤든 그 뒤 20초 안이든 직접 부르지 않고 서버에서 받는다
+    #[test]
+    fn short_restart_stays_on_server() {
+        let ups: [fn(u64) -> bool; 3] = [|s| s >= 4, |s| s >= 14, |s| s >= 24];
+        for up in ups {
+            let (t, h) = (Nas::new(up, ok, true), Health::default());
+            let g = ask(&t, &h, U);
+            assert_eq!(
+                (g.r.unwrap(), g.track),
+                (b"GN".to_vec(), Some(Track::Server))
+            );
+            assert_eq!((t.seen().1, h.dead()), (0, false));
+        }
+    }
+
+    /// 나스가 멈췄는데 이쪽에 기상청 키가 없음 — 부르지 않고 그렇다고 알린다
+    #[test]
+    fn nas_dead_without_key() {
+        crate::temps::take_notes();
+        let (t, h) = (Nas::new(|_| false, ok, false), Health::default());
+        for _ in 0..2 {
+            let e = ask(&t, &h, U).r.unwrap_err();
+            assert!(
+                e.contains("단기 · 중기예보")
+                    && e.contains("나스가 멈췄고 이 PC 에 기상청 키가 없습니다"),
+                "{e}"
+            );
+            note_used(&h, U);
+        }
+        assert_eq!(t.seen().1, 0);
+        assert_eq!(crate::temps::take_notes().len(), 1);
+        // 연결 확인 — 멈췄으면 그때 쓰는 기상청 길도 본다
+        let v = run(check_as(&t, true));
+        assert_eq!(
+            (v["server"]["ok"].as_bool(), v["kma"]["ok"].is_null()),
+            (Some(false), false),
+            "{v}"
+        );
+    }
+
+    /// 기한 지난 자료 — 특보면 받지 못한 것으로, 그 밖은 쓰되 언제 것인지 보고서에 한 줄로 알린다(나눠 받은 보고서도)
+    #[test]
+    fn old_answers_are_told() {
+        crate::temps::take_notes();
+        fn old(p: &str) -> Result<Resp, NetErr> {
+            Ok(Resp {
+                status: 200,
+                got_at: Some(
+                    if p.ends_with("aws-hourly") {
+                        "2026-12-31T23:10"
+                    } else {
+                        "2027-01-01T06:40"
+                    }
+                    .into(),
+                ),
+                body: b"OLD".to_vec(),
+                ..Default::default()
+            })
+        }
+        let k = "https://apihub-pub.kma.go.kr/api/typ01/url";
+        let awsh = |t: &str| format!("{k}/awsh.php?tm={t}&help=0&authKey=");
+        let (t, h) = (Nas::new(|_| true, old, true), Health::default());
+        for a in [
+            format!("{k}/wrn_now_data.php?fe=f&tm=&disp=0&help=0&authKey="),
+            format!("{k}/wrn_met_data.php?reg=0&authKey="),
+        ] {
+            let g = ask(&t, &h, &a);
+            let e = g.r.unwrap_err();
+            assert!(e.contains("01.01. 06:40 에 받아 둔 옛 특보뿐"), "{e}");
+            assert_eq!(g.track, Some(Track::Server));
+            note_used(&h, &a);
+        }
+        assert!(crate::temps::take_notes().is_empty());
+        for u in [U.to_string(), awsh("202701010100"), awsh("202701010200")] {
+            assert_eq!(ask(&t, &h, &u).r.unwrap(), b"OLD");
+            note_used(&h, &u);
+        }
+        let n = crate::temps::take_notes();
+        assert_eq!(
+            n,
+            vec![
+                "기온(관측) — 12.31. 23:10 · 단기 · 중기예보 — 01.01. 06:40 에 받아 둔 자료"
+                    .to_string()
+            ]
+        );
+        // 새 답이 오면 지운다
+        let t2 = Nas::new(|_| true, ok, true);
+        ask(&t2, &h, U);
+        note_used(&h, U);
+        assert!(crate::temps::take_notes().is_empty());
+        assert!(!is_alert(&format!("{k}/wrn_reg.php?tmfc=0&authKey=")));
+        assert_eq!((t.seen().1, t2.seen().1), (0, 0));
     }
 
     #[test]

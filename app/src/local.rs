@@ -1687,6 +1687,7 @@ fn gisang_temps() -> Result<
         let r = crate::server::client(10)
             .get(&url)
             .header("X-GN-Key", key)
+            .header(jaenan_core::source::STRICT.0, jaenan_core::source::STRICT.1)
             .send()
             .await
             .map_err(|e| e.to_string())?;
