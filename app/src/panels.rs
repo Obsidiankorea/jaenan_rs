@@ -796,39 +796,16 @@ async fn keys_check(key: &str) -> Value {
     if key.is_empty() {
         return json!([false, "기상청 키를 입력하세요"]);
     }
-    let r = crate::server::client(20)
-        .get("https://apihub-pub.kma.go.kr/api/typ01/url/wrn_now_data.php")
-        .query(&[
-            ("fe", "f"),
-            ("tm", ""),
-            ("disp", "0"),
-            ("help", "0"),
-            ("authKey", key),
-        ])
-        .send()
-        .await;
-    match r {
-        Ok(r) if r.status().is_success() => match r.bytes().await {
-            Ok(b) if b.len() > 100 => json!([true, "정상 — 기상청 응답 확인"]),
-            _ => json!([false, "실패 — 응답이 비었습니다(기관용 키인지 확인)"]),
-        },
-        Ok(r) => json!([
-            false,
-            format!("실패 HTTP {} (기관용 키인지 확인)", r.status().as_u16())
-        ]),
-        Err(e) => json!([
-            false,
-            format!(
-                "연결 실패: {}",
-                if e.is_timeout() {
-                    "시간 초과"
-                } else if e.is_connect() {
-                    "연결 안 됨"
-                } else {
-                    "요청 오류"
-                }
-            )
-        ]),
+    let mut net = crate::kma::AppNet::load();
+    net.org_key = key.into();
+    let u = format!(
+        "{}/api/typ01/url/wrn_now_data.php?fe=f&tm=&disp=0&help=0&authKey=",
+        jaenan_core::kma::HOST
+    );
+    match source::Transport::kma(&net, &u, true).await {
+        Ok(b) if b.len() > 100 => json!([true, "정상 — 기상청 응답 확인"]),
+        Ok(_) => json!([false, "실패 — 응답이 비었습니다(키를 확인하세요)"]),
+        Err(e) => json!([false, format!("실패 — {e}")]),
     }
 }
 

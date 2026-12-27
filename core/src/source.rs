@@ -1236,7 +1236,7 @@ async fn check_as<T: Transport>(t: &T, via: bool) -> Value {
     );
     let kma = match t.kma(&url, true).await {
         Ok(b) if b.len() > 100 => json!({"ok": true, "msg": "정상 — 기상청 응답 확인"}),
-        Ok(_) => json!({"ok": false, "msg": "응답이 비었습니다(기관용 키인지 확인)"}),
+        Ok(_) => json!({"ok": false, "msg": "응답이 비었습니다(키를 확인하세요)"}),
         Err(e) => json!({"ok": false, "msg": e}),
     };
     json!({"server": server, "kma": kma})

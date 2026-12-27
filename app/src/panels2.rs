@@ -1810,7 +1810,10 @@ async fn can_self() -> Result<(), String> {
         );
     }
     let kma = server::client(10)
-        .get(format!("{}/", jaenan_core::kma::HOST)) // 키 없이 첫 화면만 — 호출 한도와 상관없다
+        .get(format!(
+            "{}/",
+            jaenan_core::kma::base_for(home::key("ORG_API_KEY").trim())
+        )) // 키 없이 첫 화면만 — 호출 한도와 상관없다
         .send()
         .await
         .is_ok();

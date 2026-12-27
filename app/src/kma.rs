@@ -226,48 +226,62 @@ impl source::Transport for AppNet {
                 .collect();
             u.query_pairs_mut().clear().extend_pairs(&q);
         }
-        let mut last = String::new();
-        for n in 0..if slow { 1 } else { 2 } {
-            if n == 1 {
-                tokio::time::sleep(Duration::from_secs(1)).await;
+        // 기관 계정 · 일반 계정 키 어느 것이든 — 통하는 주소로(core::kma::by_account)
+        jaenan_core::kma::by_account(u.as_str(), &self.org_key, |u| ask(u, slow)).await
+    }
+}
+
+/// 기상청에 한 번(끊기거나 502~504 면 1초 뒤 한 번 더) — (상태, 몸)
+async fn ask(u: String, slow: bool) -> Result<(u16, Vec<u8>), String> {
+    let mut last = String::new();
+    for n in 0..if slow { 1 } else { 2 } {
+        if n == 1 {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        let _slot = KMA_SLOTS.acquire().await;
+        match client(CAP_S)
+            .get(&u)
+            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+            .send()
+            .await
+        {
+            Err(e) if e.is_connect() && !e.is_timeout() => {
+                return Err("기상청에 닿지 않음".into());
             }
-            let _slot = KMA_SLOTS.acquire().await;
-            match client(CAP_S)
-                .get(u.clone())
-                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
-                .send()
-                .await
-            {
-                Err(e) if e.is_connect() && !e.is_timeout() => {
-                    return Err("기상청에 닿지 않음".into());
+            Err(e) => {
+                last = if e.is_timeout() {
+                    "응답 없음(시간 초과)".into()
+                } else {
+                    "연결 실패".into()
                 }
-                Err(e) => {
-                    last = if e.is_timeout() {
-                        "응답 없음(시간 초과)".into()
-                    } else {
-                        "연결 실패".into()
-                    }
+            }
+            Ok(r) => {
+                let st = r.status().as_u16();
+                if matches!(st, 502..=504) {
+                    last = format!("HTTP {st}");
+                    continue;
                 }
-                Ok(r) => {
-                    let st = r.status().as_u16();
-                    if matches!(st, 502..=504) {
-                        last = format!("HTTP {st}");
-                        continue;
-                    }
-                    let b = r
-                        .bytes()
-                        .await
-                        .map_err(|_| "기상청 답을 못 읽음".to_string())?;
-                    return if st >= 400 {
-                        Err(format!("HTTP {st}"))
-                    } else {
-                        Ok(b.to_vec())
-                    };
-                }
+                let b = r
+                    .bytes()
+                    .await
+                    .map_err(|_| "기상청 답을 못 읽음".to_string())?;
+                return Ok((st, b.to_vec()));
             }
         }
-        Err(last)
     }
+    Err(last)
+}
+
+/// 이 PC 의 기상청 키를 부를 주소(PC 대시보드의 자체 수집에 넘긴다) — 지금 특보(작은 자료)로 한 번 물어 계정에 맞는 쪽을 안다.
+/// 닿지 못하거나 둘 다 거부하면 기관 계정 주소
+pub async fn kma_base() -> &'static str {
+    let n = AppNet::load();
+    let u = format!(
+        "{}/api/typ01/url/wrn_now_data.php?fe=f&tm=&disp=0&help=0&authKey=",
+        jaenan_core::kma::HOST
+    );
+    let _ = source::Transport::kma(&n, &u, true).await;
+    jaenan_core::kma::base_for(&n.org_key)
 }
 
 /// 기상청이 아닌 주소 — 기상 서버면 토큰을, 지도 서버면 열쇠를 붙이고, 그 밖(조위 · 브이월드)은 그냥 받는다

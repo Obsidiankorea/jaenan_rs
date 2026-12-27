@@ -287,16 +287,24 @@ impl source::Transport for Net {
             })
             .collect();
         u.query_pairs_mut().clear().extend_pairs(&q);
+        // 기관 계정 · 일반 계정 키 어느 것이든 — 통하는 주소로(core::kma::by_account)
+        jaenan_core::kma::by_account(u.as_str(), &self.org_key, |u| self.ask(u, slow)).await
+    }
+}
+
+impl Net {
+    /// 기상청에 한 번(끊기거나 502~504 면 1초 뒤 한 번 더) — (상태, 몸)
+    async fn ask(&self, u: String, slow: bool) -> Result<(u16, Vec<u8>), String> {
         let cap = Duration::from_secs(if slow { 15 } else { CAP_S });
         let tries = if slow { 1 } else { 2 };
-        let ua = !u.host_str().is_some_and(|h| h.starts_with("apihub"));
+        let ua = !u.starts_with("https://apihub");
         let mut last = String::new();
         for n in 0..tries {
             if n == 1 {
                 tokio::time::sleep(Duration::from_secs(1)).await;
             }
             let _slot = self.slots.acquire().await;
-            let mut rb = self.client.get(u.clone()).timeout(cap);
+            let mut rb = self.client.get(&u).timeout(cap);
             if ua {
                 rb = rb.header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"); // 날씨누리 · 태풍 지도
             }
@@ -318,11 +326,7 @@ impl source::Transport for Net {
                         .bytes()
                         .await
                         .map_err(|_| "기상청 답을 못 읽음".to_string())?;
-                    return if st >= 400 {
-                        Err(format!("HTTP {st}"))
-                    } else {
-                        Ok(b.to_vec())
-                    };
+                    return Ok((st, b.to_vec()));
                 }
             }
         }

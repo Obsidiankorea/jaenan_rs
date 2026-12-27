@@ -1,8 +1,65 @@
 //! 기상청 주소 · 원문 읽기 공용
 
 use crate::Fetch;
+use std::sync::{Mutex, PoisonError};
 
+/// 보고서 코드가 주소를 만들 때 쓰는 것(기관 계정 주소). 직접 부를 때는 [`by_account`] 가 키의 계정에 맞는 주소로 바꿔 보낸다
 pub const HOST: &str = "https://apihub-pub.kma.go.kr";
+/// API허브의 두 주소 — 기관 계정 · 일반 계정. 키는 제 계정의 주소에서만 통한다(다른 쪽은 HTTP 401 `유효한 인증키가 아닙니다.`)
+pub const BASES: [&str; 2] = [HOST, "https://apihub.kma.go.kr"];
+
+/// 이 프로그램이 도는 동안 통한 것 — (키, [`BASES`] 차례)
+static KNOWN: Mutex<Option<(String, usize)>> = Mutex::new(None);
+
+fn known(key: &str) -> Option<usize> {
+    let k = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    k.as_ref().filter(|(k, _)| k == key).map(|(_, i)| *i)
+}
+
+/// 이 키를 부를 주소 — 아직 모르면 기관 계정 주소
+pub fn base_for(key: &str) -> &'static str {
+    BASES[known(key).unwrap_or(0)]
+}
+
+/// 이 답이 '이 주소의 키가 아니다' 인가 — 한도 초과(403) · 활용신청 전은 키를 알아본 것이다
+pub fn not_mine(status: u16, body: &[u8]) -> bool {
+    status == 401 || (body.len() < 2048 && text(body).contains("유효한 인증키가 아"))
+}
+
+/// 기상청 직접 부르기 — API허브 주소면 키의 계정에 맞는 쪽으로. 한쪽이 '유효한 인증키가 아니다'라고 하면 다른 쪽에 한 번 더 묻고 통한 쪽을 기억한다.
+/// `send(주소)` = 그 주소로 부르고 (상태, 몸) — 못 닿으면 Err(그때는 다른 쪽에 묻지 않는다: 키 탓이 아니다)
+pub async fn by_account<F, Fut>(url: &str, key: &str, send: F) -> Result<Vec<u8>, String>
+where
+    F: Fn(String) -> Fut,
+    Fut: Future<Output = Result<(u16, Vec<u8>), String>>,
+{
+    let done = |(st, b): (u16, Vec<u8>)| {
+        if st >= 400 {
+            Err(format!("HTTP {st}"))
+        } else {
+            Ok(b)
+        }
+    };
+    let Some(rest) = BASES
+        .iter()
+        .find_map(|b| url.strip_prefix(b).filter(|r| r.starts_with('/')))
+    else {
+        return done(send(url.to_string()).await?);
+    };
+    let first = known(key).unwrap_or(0);
+    let a = send(format!("{}{rest}", BASES[first])).await?;
+    if !not_mine(a.0, &a.1) {
+        return done(a);
+    }
+    match send(format!("{}{rest}", BASES[1 - first])).await {
+        Ok(b) if !not_mine(b.0, &b.1) => {
+            *KNOWN.lock().unwrap_or_else(PoisonError::into_inner) =
+                Some((key.to_string(), 1 - first));
+            done(b)
+        }
+        _ => Err("기상청이 이 키를 받지 않음(HTTP 401) — 설정 › API 키를 확인하세요".into()),
+    }
+}
 
 /// 원문 바이트 → 글자. 기상청 typ01 은 EUC-KR, typ02 · 매분자료는 UTF-8 — 바이트가 UTF-8 로 읽히면 그대로
 pub fn text(b: &[u8]) -> String {
@@ -59,6 +116,77 @@ fn quiet_list(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 바로 끝나는 future 만 — 작은 실행기
+    fn run<F: Future>(f: F) -> F::Output {
+        let mut f = std::pin::pin!(f);
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        loop {
+            if let std::task::Poll::Ready(v) = f.as_mut().poll(&mut cx) {
+                return v;
+            }
+        }
+    }
+
+    /// 기관 키 · 일반 키 어느 것이든 통하는 주소를 찾아 기억하고, 못 닿은 것 · 한도 초과로는 옮겨 가지 않는다
+    #[test]
+    fn 키의_계정에_맞는_주소로() {
+        const BAD: &str = r#"{"result":{"status":401,"message":"유효한 인증키가 아닙니다."}}"#;
+        let seen = std::cell::RefCell::new(Vec::new());
+        // 답하는 쪽: agency-* 키는 기관 주소만, general-* 키는 일반 주소만
+        let ask = |key: &'static str, over: bool, dead: bool| {
+            let seen = &seen;
+            move |u: String| {
+                let general = u.starts_with("https://apihub.kma.go.kr/");
+                seen.borrow_mut().push(general);
+                std::future::ready(if dead {
+                    Err("기상청에 닿지 않음".to_string())
+                } else if key.starts_with("general") != general {
+                    Ok((401, BAD.as_bytes().to_vec()))
+                } else if over {
+                    Ok((403, b"over".to_vec()))
+                } else {
+                    Ok((200, u.into_bytes()))
+                })
+            }
+        };
+        let u = format!("{HOST}/api/typ01/url/awsh.php?tm=1&authKey=K");
+        let go = |key, over, dead| {
+            seen.borrow_mut().clear();
+            let r = run(by_account(&u, key, ask(key, over, dead)));
+            (r, seen.borrow().clone())
+        };
+        // 기관 키 — 한 번에
+        let (r, s) = go("agency-1", false, false);
+        assert_eq!((r.unwrap(), s), (u.clone().into_bytes(), vec![false]));
+        // 일반 키 — 처음만 두 번, 길 · 질의는 그대로
+        let (r, s) = go("general-1", false, false);
+        let want = u.replace("apihub-pub", "apihub").into_bytes();
+        assert_eq!((r.unwrap(), s), (want, vec![false, true]));
+        assert_eq!(base_for("general-1"), BASES[1]);
+        assert_eq!(go("general-1", false, false).1, [true]);
+        // 한도 초과 · 못 닿음은 키 탓이 아니다 — 다른 쪽에 묻지 않는다
+        let (r, s) = go("general-1", true, false);
+        assert_eq!((r.unwrap_err(), s), ("HTTP 403".into(), vec![true]));
+        let (r, s) = go("general-1", false, true);
+        assert!(r.unwrap_err().contains("닿지 않음") && s == [true]);
+        // 처음 보는 일반 키인데 한도를 넘겼다 — 그래도 그 주소의 키인 것은 안다
+        let (r, _) = go("general-2", true, false);
+        assert_eq!(r.unwrap_err(), "HTTP 403");
+        assert_eq!(base_for("general-2"), BASES[1]);
+        // 키를 바꾸면 처음부터
+        assert_eq!(base_for("agency-1"), HOST);
+        // 둘 다 거부 — 키가 틀렸다. HTTP 200 에 401 을 담아 오는 답도 거부로 읽는다
+        let e = run(by_account(&u, "x", |_| {
+            std::future::ready(Ok((200, BAD.as_bytes().to_vec())))
+        }));
+        assert!(e.unwrap_err().contains("이 키를 받지 않음"));
+        // API허브가 아닌 주소는 그대로 한 번
+        let r = run(by_account("https://www.weather.go.kr/x", "k", |u| {
+            std::future::ready(Ok((401, u.into_bytes())))
+        }));
+        assert_eq!(r.unwrap_err(), "HTTP 401");
+    }
 
     struct One(&'static str);
     impl Fetch for One {

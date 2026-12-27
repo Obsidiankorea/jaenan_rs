@@ -817,7 +817,10 @@ async fn kma_relay(
         match app
             .net
             .client
-            .get(format!("https://apihub-pub.kma.go.kr/{p}"))
+            .get(format!(
+                "{}/{p}",
+                jaenan_core::kma::base_for(app.net.org_key())
+            ))
             .query(&q)
             .timeout(std::time::Duration::from_secs(30))
             .send()

@@ -370,7 +370,7 @@ async fn command(mode: &str, server: &str, nas_dead: bool) -> Result<(Command, b
             let kf = home::key_file_now();
             std::fs::File::open(&kf)
                 .map_err(|e| format!("키 파일을 열지 못했습니다({}) — {e}", kf.display()))?;
-            let kma = "https://apihub-pub.kma.go.kr";
+            let kma = crate::kma::kma_base().await; // 기관 계정 · 일반 계정 — 키에 맞는 주소
             if nas_dead {
                 c.env("GN_SELF_OK", "1"); // 나스가 멈춘 것을 확인했다 — 대시보드(via.rs)가 막지 않는다
             }
