@@ -4,6 +4,8 @@
 //! - RN_DAY(t) = 그날 00시~t 누적, RN_DAY(D+1 00시) = D 하루 총량 → 앞날들은 다음 날 00시 RN_DAY 로
 //! - 시간 칸: 이전 합(0~X시) + 최근 개별 시간(X+1..H) + 정시 자료가 아직 없는 시각은 매분(RN-60m · RN-DAY 증분)
 //! - '최근 N시간' 모드(hours): 절대 시각 칸 · 총계 = N시간 합
+//! - 못 받은 조각은 0 이 아니라 NaN — 그 열 · 총계 · 평균까지 번져 표에 '결측' 으로 나온다([`whole`]).
+//!   조각은 왔는데 지점 하나만 빠진 것은 예전처럼 0
 //! - shortcut: 스방 다우지점 바꿔끼우기 · 스방 화면 표(내부망)는 없다 — 기상청 AWS 만(서버판과 같다)
 
 use crate::{Ctx, REP_STN, SIGUN};
@@ -229,12 +231,24 @@ impl Col {
     }
 }
 
+/// 강수량 — 못 받은 값은 NaN(0 = 비 없음)
 #[derive(Clone, Debug, Default)]
 pub struct Vals {
     pub prev: f64,
     pub cols: Vec<f64>,
     pub today: f64,
     pub total: f64,
+}
+
+impl Vals {
+    /// 차례를 매기는 값 — 총계. 총계가 결측이면 받은 것만 더한 값(표에 적을 때는 `total` 을 쓴다)
+    pub fn known(&self) -> f64 {
+        if !self.total.is_nan() {
+            return self.total;
+        }
+        let ok = |x: &f64| if x.is_nan() { 0.0 } else { *x };
+        (ok(&self.prev) + ok(&self.today)).max(self.cols.iter().map(ok).sum())
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -303,17 +317,51 @@ fn prev_label(days: &[NaiveDate]) -> String {
     format!("{}.{}.~{back}", a.month(), a.day())
 }
 
-/// 기준 정시와 그 스냅샷 — 기준 시각 정시 → -1h → -2h(find_latest_tm)
+/// 통째로 온 조각인가 — 물은 지점의 절반 넘게 값이 있어야. 빈 답 · 앞 몇 줄만 온 답은 못 받은 것으로 친다
+fn whole(st: &[Station], s: &Snap) -> bool {
+    let n = st
+        .iter()
+        .filter(|x| {
+            s.get(&x.stn)
+                .is_some_and(|v| v.0.is_some() || v.1.is_some())
+        })
+        .count();
+    n > 0 && n * 2 >= st.len()
+}
+
+/// 정시 자료들을 받아 둔다 — 다 돌고 나서도 비었거나 모자란 것은 한 번 더
+fn take(ctx: &mut Ctx, st: &[Station], snaps: &mut HashMap<String, Snap>, keys: &[String]) {
+    for k in keys {
+        if !snaps.contains_key(k) {
+            let s = snapshot(ctx, k);
+            snaps.insert(k.clone(), s);
+        }
+    }
+    for k in keys {
+        if !whole(st, &snaps[k]) {
+            let s = snapshot(ctx, k);
+            if s.len() > snaps[k].len() {
+                snaps.insert(k.clone(), s);
+            }
+        }
+    }
+}
+
+/// 기준 정시와 그 스냅샷 — 기준 시각 정시 → -1h → -2h(find_latest_tm). 셋 다 모자라면 그나마 있는 첫 시각
 fn latest(ctx: &mut Ctx, st: &[Station], base: NaiveDateTime) -> Option<(String, Snap)> {
     let now = base.with_minute(0)?.with_second(0)?;
+    let mut poor = None;
     for h in 0..3 {
         let k = tm(now - Duration::hours(h));
         let s = snapshot(ctx, &k);
-        if st.iter().any(|x| s.contains_key(&x.stn)) {
+        if whole(st, &s) {
             return Some((k, s));
         }
+        if poor.is_none() && st.iter().any(|x| s.contains_key(&x.stn)) {
+            poor = Some((k, s));
+        }
     }
-    None
+    poor
 }
 
 /// build_rain_table — base_dt 없으면 ctx.now
@@ -333,7 +381,7 @@ pub fn build(
         let prev = base - Duration::hours(1);
         let pk = tm(prev);
         let s = snapshot(ctx, &pk);
-        if st.iter().any(|x| s.contains_key(&x.stn)) {
+        if whole(st, &s) {
             snaps.insert(tm0.clone(), snap_now.clone());
             (base, tm0, snap_now) = (prev, pk, s);
         }
@@ -365,11 +413,9 @@ pub fn build(
         need.push(tmof(earlier_end));
     }
     need.extend(indiv.iter().map(|h| tmof(*h)));
-    for k in need {
-        if let std::collections::hash_map::Entry::Vacant(e) = snaps.entry(k) {
-            let s = snapshot(ctx, e.key());
-            e.insert(s);
-        }
+    take(ctx, st, &mut snaps, &need);
+    if !hmode {
+        snap_now = snaps[&tm0].clone(); // 모자라서 다시 받았으면 그것으로
     }
     let prev_snaps: Vec<Snap> = prev_days
         .iter()
@@ -437,11 +483,13 @@ pub fn build(
     }
     let last_full = marks.last().copied().unwrap_or(base);
     let partial = (run_now > last_full).then_some(run_now);
-    let valid: Vec<NaiveDateTime> = marks
+    // 받은 마지막 정시까지 — 그 뒤(아직 안 나온 시각)는 칸을 만들지 않고, 그 앞에서 빠진 정시는 칸을 두고 '결측' 으로
+    let got: Vec<bool> = marks
         .iter()
-        .copied()
-        .filter(|h| min_at(ctx, &mut mins, &tm(*h)))
+        .map(|h| min_at(ctx, &mut mins, &tm(*h)))
         .collect();
+    let last = got.iter().rposition(|x| *x).map_or(0, |i| i + 1);
+    let valid: Vec<NaiveDateTime> = marks[..last].to_vec();
     let partial_ok = partial
         .is_some_and(|p| min_at(ctx, &mut mins, &tm(p)) && min_at(ctx, &mut mins, &tm(last_full)));
     for h in &valid {
@@ -470,22 +518,14 @@ pub fn build(
             .collect();
         cols.splice(0..0, front);
     }
-    for c in &cols {
-        match &c.kind {
-            Kind::Hr1(h) => {
-                let k = tmof(*h);
-                if let std::collections::hash_map::Entry::Vacant(e) = snaps.entry(k) {
-                    let s = snapshot(ctx, e.key());
-                    e.insert(s);
-                }
-            }
-            Kind::Hr1Abs(k) if !snaps.contains_key(k) => {
-                let s = snapshot(ctx, k);
-                snaps.insert(k.clone(), s);
-            }
-            _ => {}
-        }
-    }
+    let need: Vec<String> = cols
+        .iter()
+        .filter_map(|c| match &c.kind {
+            Kind::Hr1Abs(k) => Some(k.clone()),
+            _ => None, // Hr1 은 위에서 받았다
+        })
+        .collect();
+    take(ctx, st, &mut snaps, &need);
     let latest_min = if partial_ok {
         partial.map(tm)
     } else {
@@ -531,6 +571,10 @@ pub fn build(
         offset.clear();
     }
     let gv = |s: &Snap, stn: &str| s.get(stn).copied().unwrap_or((None, None));
+    // 값이 없을 때 — 조각을 통째로 못 받았으면 NaN(결측), 그 지점만 빠졌으면 예전처럼 0
+    let or0 = |v: Option<f64>, whole: bool| v.unwrap_or(if whole { 0.0 } else { f64::NAN });
+    let ok: HashMap<&String, bool> = snaps.iter().map(|(k, s)| (k, whole(st, s))).collect();
+    let prev_ok: Vec<bool> = prev_snaps.iter().map(|s| whole(st, s)).collect();
     // 그 지점의 최신 분 — 없거나 누적일이 다르면(자정 앞뒤) 공통 기준 분
     let own = |stn: &str| -> Option<String> {
         match (found.get(stn), latest_min.as_ref()) {
@@ -539,7 +583,11 @@ pub fn build(
         }
     };
     let station = |stn: &str| -> Vals {
-        let prev: f64 = prev_snaps.iter().map(|s| gv(s, stn).0.unwrap_or(0.0)).sum();
+        let prev: f64 = prev_snaps
+            .iter()
+            .zip(&prev_ok)
+            .map(|(s, ok)| or0(gv(s, stn).0, *ok))
+            .sum();
         let hourly = if acc_day(base) == day0.date() {
             gv(&snap_now, stn).0
         } else {
@@ -567,14 +615,18 @@ pub fn build(
         } else if let Some(m) = minv {
             cand.push(m);
         }
-        let today = cand.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        let today = if hourly.is_none() && cand.len() == 1 && !ok[&tm0] {
+            f64::NAN // 지금 정시 자료가 모자란데 매분 값도 없다
+        } else {
+            cand.iter().cloned().fold(f64::NEG_INFINITY, f64::max)
+        };
         let cv: Vec<f64> = cols
             .iter()
             .map(|c| match &c.kind {
-                Kind::Sum(_) => gv(&snap_earlier, stn).0.unwrap_or(0.0),
-                Kind::Hr1(h) => gv(&snaps[&tmof(*h)], stn).1.unwrap_or(0.0),
-                Kind::Hr1Abs(k) => gv(&snaps[k], stn).1.unwrap_or(0.0),
-                Kind::Min60(k) => gv(&mins[k], stn).0.unwrap_or(0.0),
+                Kind::Sum(_) => or0(gv(&snap_earlier, stn).0, ok[&tmof(earlier_end)]),
+                Kind::Hr1(h) => or0(gv(&snaps[&tmof(*h)], stn).1, ok[&tmof(*h)]),
+                Kind::Hr1Abs(k) => or0(gv(&snaps[k], stn).1, ok[k]),
+                Kind::Min60(k) => or0(gv(&mins[k], stn).0, !mins[k].is_empty()),
                 Kind::MinPart(e, s) => {
                     let e = own(stn).unwrap_or_else(|| e.clone()); // 그 지점의 최신 분(정시 앞이면 이 칸 몫 없음)
                     match (
@@ -632,8 +684,8 @@ pub fn build(
     }
     for x in daw.iter_mut() {
         x.1.sort_by(|a, b| {
-            b.v.total
-                .partial_cmp(&a.v.total)
+            b.v.known()
+                .partial_cmp(&a.v.known())
                 .unwrap_or(std::cmp::Ordering::Equal)
         }); // 같은 값은 차례 그대로(파이썬 sort 안정)
     }
@@ -666,7 +718,7 @@ pub fn build(
     let part_idx = cols
         .iter()
         .position(|c| matches!(c.kind, Kind::MinPart(..)));
-    Some(Table {
+    let t = Table {
         base,
         latest: latest_dt,
         cols,
@@ -684,7 +736,37 @@ pub fn build(
         part_idx,
         queried: reference,
         lag,
-    })
+    };
+    if let Some(m) = missing(&t) {
+        crate::temps::push_note(format!(
+            "강수 자료 일부({m})를 받지 못함 — 표의 '결측' 칸을 직접 확인해 주세요"
+        ));
+    }
+    Some(t)
+}
+
+/// 통째로 못 받은 조각의 이름('8.16. · 0~1시') — 다 받았으면 None
+pub fn missing(t: &Table) -> Option<String> {
+    let nan = |f: &dyn Fn(&Vals) -> f64| {
+        t.rows.iter().any(|r| f(&r.v).is_nan())
+            || t.daw_by_sigun
+                .iter()
+                .flat_map(|x| &x.1)
+                .any(|r| f(&r.v).is_nan())
+    };
+    let mut out: Vec<&str> = vec![];
+    if nan(&|v| v.prev) {
+        out.push(&t.prev_label);
+    }
+    for (i, c) in t.cols.iter().enumerate() {
+        if nan(&|v| v.cols[i]) {
+            out.push(&c.label);
+        }
+    }
+    if nan(&|v| v.today) {
+        out.push("금일누계");
+    }
+    (!out.is_empty()).then(|| out.join(" · "))
 }
 
 /// '최근 N시간' 표의 앞 시간 칸을 한 칸('22~17시')으로 묶는다 — 끝 5칸만 따로(_natural_report.시간칸묶기)
@@ -789,5 +871,143 @@ mod tests {
         assert_eq!(m["202611262311"]["155"], (Some(0.0), None));
         assert_eq!(m["202611262311"]["192"], (Some(0.0), Some(2.0)));
         assert_eq!(m["202611262310"]["155"].1, Some(1.0));
+    }
+
+    /// 정시 자료를 지어 주는 받기 — (정시, RN_DAY, RN_HR1) 이 대표지점 모두에. bad 는 (시각, 몇 번째까지 못 주나), 매분은 늘 실패
+    struct Hours {
+        rows: Vec<(&'static str, f64, f64)>,
+        /// (시각, 못 주는 횟수)
+        bad: Vec<(&'static str, usize)>,
+        /// 앞 몇 지점만 주는 시각
+        part: Vec<(&'static str, usize)>,
+        asked: HashMap<String, usize>,
+    }
+    impl crate::Fetch for Hours {
+        fn get(&mut self, url: &str) -> Result<Vec<u8>, String> {
+            let Some((_, r)) = url.split_once("awsh.php?var=RN&tm=") else {
+                return Err("매분 없음".into());
+            };
+            let at = r[..12].to_string();
+            let n = self.asked.entry(at.clone()).or_default();
+            *n += 1;
+            if self.bad.iter().any(|(t, k)| *t == at && *n <= *k) {
+                return Err("받지 못함".into());
+            }
+            let few = self
+                .part
+                .iter()
+                .find(|x| x.0 == at)
+                .map_or(REP_STN.len(), |x| x.1);
+            let mut out = "#START7777\n".to_string();
+            if let Some((_, day, hr)) = self.rows.iter().find(|x| x.0 == at) {
+                for s in &REP_STN[..few] {
+                    out += &format!("{at} {s} -99.0 -99.0 {day} 1 {hr}\n");
+                }
+            }
+            Ok((out + "#7777END\n").into_bytes())
+        }
+    }
+    /// 8.17. 03시 이틀 표 — 전날 294.4, 오늘 1시 100 · 2시 200 · 3시 33.8
+    fn hours(bad: &[(&'static str, usize)], part: &[(&'static str, usize)]) -> Hours {
+        Hours {
+            rows: vec![
+                ("202608170000", 294.4, 0.0),
+                ("202608170100", 100.0, 100.0),
+                ("202608170200", 300.0, 200.0),
+                ("202608170300", 333.8, 33.8),
+            ],
+            bad: bad.to_vec(),
+            part: part.to_vec(),
+            asked: HashMap::new(),
+        }
+    }
+    fn table(f: &mut Hours, h: Option<u32>) -> (Table, Vec<String>) {
+        crate::temps::take_notes();
+        let st = load_stations(std::path::Path::new("/없는 폴더"));
+        let mut ctx = Ctx {
+            tm: "202608170300".into(),
+            now: dt("202608170300"),
+            kind: crate::Kind::Weather,
+            fetch: f,
+        };
+        let t = build(&mut ctx, &st, Some(dt("202608170300")), 2, h, true).unwrap();
+        (t, crate::temps::take_notes())
+    }
+
+    /// 다 받은 날은 예전 값 그대로 — 알림도 없다
+    #[test]
+    fn 다_받으면_그대로() {
+        let (t, notes) = table(&mut hours(&[], &[]), None);
+        let v = &t.rows[2].v;
+        assert_eq!((v.prev, v.today, round1(v.total)), (294.4, 333.8, 628.2));
+        assert_eq!(v.cols, [100.0, 200.0, 33.8]);
+        assert_eq!(missing(&t), None);
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(top_stations(&t, 1, 3).len(), 3);
+    }
+
+    /// 전날 총량을 통째로 못 받으면 전날 · 총계 · 평균이 결측 — 0 으로 더해 333.8 이 되지 않는다. 오늘 칸은 그대로
+    #[test]
+    fn 전날_총량을_못_받으면_총계도_결측() {
+        // 첫 두 번(한 번의 snapshot)만 실패하면 다시 물어 채운다
+        let (t, notes) = table(&mut hours(&[("202608170000", 2)], &[]), None);
+        assert_eq!(round1(t.rows[2].v.total), 628.2);
+        assert!(notes.is_empty(), "{notes:?}");
+
+        let mut f = hours(&[("202608170000", 99)], &[]);
+        let (t, notes) = table(&mut f, None);
+        let v = &t.rows[2].v;
+        assert!(v.prev.is_nan() && v.total.is_nan());
+        assert_eq!((v.today, v.known()), (333.8, 333.8));
+        assert_eq!(v.cols, [100.0, 200.0, 33.8]);
+        assert!(t.avg.total.is_nan() && t.avg.prev.is_nan());
+        assert!((t.avg.today - 333.8).abs() < 1e-6);
+        assert_eq!(missing(&t).as_deref(), Some("8.16."));
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("8.16."), "{notes:?}");
+        assert!(
+            top_stations(&t, 1, 3).is_empty(),
+            "틀린 합을 순위로 내지 않는다"
+        );
+        assert_eq!(f.asked["202608170000"], 4, "한 번만 더 묻는다");
+    }
+
+    /// 중간 정시가 비거나 앞 몇 줄만 와도 그 칸만 결측 — 앞줄로 온 지점의 값은 쓴다
+    #[test]
+    fn 정시_하나를_못_받으면_그_칸만_결측() {
+        let (t, _) = table(&mut hours(&[("202608170200", 99)], &[]), None);
+        assert!(t.rows[0].v.cols[1].is_nan() && t.avg.cols[1].is_nan());
+        assert_eq!(
+            round1(t.rows[0].v.total),
+            628.2,
+            "누계는 다른 조각이라 그대로"
+        );
+        assert_eq!(missing(&t).as_deref(), Some("2시"));
+
+        let (t, _) = table(&mut hours(&[], &[("202608170200", 3)]), None);
+        assert_eq!(t.rows[0].v.cols[1], 200.0);
+        assert!(t.rows[17].v.cols[1].is_nan());
+        assert!(
+            t.avg.cols[1].is_nan(),
+            "세 곳만의 평균을 도 평균처럼 내지 않는다"
+        );
+        // 지점 하나가 빠진 것은 예전처럼 0
+        let (t, notes) = table(&mut hours(&[], &[("202608170200", 17)]), None);
+        assert_eq!(t.rows[17].v.cols[1], 0.0);
+        assert!(notes.is_empty(), "{notes:?}");
+    }
+
+    /// 최근 N시간 표 — 한 시간이 비면 N시간 누계가 결측, 앞 시간을 묶은 칸도 결측
+    #[test]
+    fn 최근_시간_표도_결측이_번진다() {
+        let (mut t, _) = table(&mut hours(&[("202608170200", 99)], &[]), Some(3));
+        assert!(t.rows[0].v.total.is_nan());
+        assert_eq!(t.rows[0].v.known(), 333.8, "차례는 받은 것으로");
+        fold_hours(&mut t, 1);
+        assert!(t.rows[0].v.cols[0].is_nan());
+        assert_eq!(t.rows[0].v.cols[1], 33.8);
+        let (t, notes) = table(&mut hours(&[], &[]), Some(3));
+        assert_eq!(t.rows[0].v.total, 333.8);
+        assert!(notes.is_empty(), "{notes:?}");
     }
 }

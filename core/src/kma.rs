@@ -12,7 +12,52 @@ pub fn text(b: &[u8]) -> String {
     }
 }
 
-/// 받아서 글자로 — 실패는 None(파이썬은 예외를 잡고 'none' 으로 간다)
+/// 받아서 글자로 — 실패는 None(파이썬은 예외를 잡고 'none' 으로 간다).
+/// 특보 표는 표가 아닌 답(점검 안내 · 빈 글)도 실패로 — 자료 줄이 없다고 '특보 없음' 이 되지 않게
 pub fn get_text(f: &mut dyn Fetch, url: &str) -> Option<String> {
-    f.get(url).ok().map(|b| text(&b))
+    let t = f.get(url).ok().map(|b| text(&b))?;
+    (!is_wrn(url) || is_sheet(&t)).then_some(t)
+}
+
+/// 특보 자료 주소인가 — 지금 특보(wrn_now_data) · 특보자료(wrn_met_data)
+fn is_wrn(url: &str) -> bool {
+    ["/wrn_now_data.php", "/wrn_met_data.php"]
+        .iter()
+        .any(|k| url.contains(k))
+}
+
+/// 기상청 typ01 표인가 — 특보가 하나도 없는 날에도 시작 줄 '#START7777' 은 온다(저장본 모두 확인)
+pub fn is_sheet(text: &str) -> bool {
+    text.contains("#START7777")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct One(&'static str);
+    impl Fetch for One {
+        fn get(&mut self, _url: &str) -> Result<Vec<u8>, String> {
+            Ok(self.0.as_bytes().to_vec())
+        }
+    }
+
+    /// 점검 안내 · 빈 글을 특보 표로 읽지 않는다 — 특보 없는 날의 표(머리 줄만)는 그대로
+    #[test]
+    fn 특보_표가_아닌_답은_못_받은_것() {
+        let wrn = "https://x/api/typ01/url/wrn_now_data.php?fe=f&tm=&disp=0&help=0&authKey=";
+        let met = "https://x/api/typ01/url/wrn_met_data.php?reg=0&wrn=A&authKey=";
+        for u in [wrn, met] {
+            for bad in ["", "<html>서비스 점검 중입니다</html>"] {
+                assert_eq!(get_text(&mut One(bad), u), None, "{u} {bad}");
+            }
+            let quiet = "#START7777\n# REG_UP, REG_UP_KO, REG_ID\n#7777END\n";
+            assert_eq!(get_text(&mut One(quiet), u).as_deref(), Some(quiet));
+        }
+        // 다른 자료는 지금처럼 받은 글 그대로
+        assert_eq!(
+            get_text(&mut One("값"), "https://x/api/typ01/url/awsh.php?tm=1").as_deref(),
+            Some("값")
+        );
+    }
 }

@@ -112,7 +112,12 @@ fn kakao() {
         )
     });
     let (txt, png) = r.unwrap();
-    let want = file(&rec, ".txt");
+    // 이 녹화는 진주의 전날 하루 총량(11.26. 00시)이 -99(값 없음)다. 파이썬 판은 오늘 누계만으로 '0.0' 이라 적었다 —
+    // 조각이 빠진 시군은 일일상황보고처럼 '-' 로 적기로 해서(2026-12-27) 그 칸만 다르다
+    let want = String::from_utf8(file(&rec, ".txt"))
+        .unwrap()
+        .replace("진주 0.0, 통영", "진주 -, 통영")
+        .into_bytes();
     let got = kakao::file_text(&txt);
     if got != want {
         println!(
@@ -191,4 +196,106 @@ fn 카톡_강수_스방_평균() {
         c.contains("기상청 AWS 대표지점") && c.contains("창원 -"),
         "{c}"
     );
+}
+
+/// 카톡보고 글 — 녹화에서 자료를 빼거나 바꿔 만든다 → (글, 알림)
+fn kakao_with(change: impl FnOnce(&mut HashMap<String, Vec<Value>>)) -> (String, String) {
+    jaenan_core::temps::take_notes();
+    let rec = load("kakao_202611261700");
+    let mut http: HashMap<String, Vec<Value>> = rec["http"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(k, v)| (k.clone(), v.as_array().unwrap().clone()))
+        .collect();
+    change(&mut http);
+    let mut f = Replay {
+        http,
+        missed: vec![],
+    };
+    let now =
+        chrono::NaiveDateTime::parse_from_str(rec["now"].as_str().unwrap(), "%Y-%m-%dT%H:%M:%S")
+            .unwrap();
+    let mut ctx = Ctx {
+        tm: rec["tm"].as_str().unwrap().into(),
+        now,
+        kind: Kind::Weather,
+        fetch: &mut f,
+    };
+    let made = kakao::make_ex(
+        &mut ctx,
+        &root(),
+        &kakao::KakaoArgs {
+            do_precip: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    (made.text, jaenan_core::temps::take_notes().join("\n"))
+}
+
+/// 통보문을 못 받거나 종합 글만 없으면 '도내 대체로 맑음' 을 지어 쓰지 않는다 — 기온은 그대로 뒤에
+#[test]
+fn 종합이_없으면_날씨를_지어_쓰지_않는다() {
+    let (ok, n) = kakao_with(|_| {});
+    assert!(
+        ok.contains(" - 종합: 도내 내일까지") && !n.contains("통보문"),
+        "{ok}\n{n}"
+    );
+
+    let (t, n) = kakao_with(|h| h.retain(|k, _| !k.contains("VilageFcstMsgService")));
+    assert!(
+        t.contains(" - 종합: 통보문을 받지 못함 — 직접 확인, 오늘 아침 기온("),
+        "{t}"
+    );
+    assert!(!t.contains("맑음"), "{t}");
+    assert!(n.contains("통보문을 받지 못함"), "{n}");
+
+    // '□ (종합)' 표시만 빠진 통보문 — 전망은 멀쩡하다
+    let (t, n) = kakao_with(|h| {
+        let e = base64::engine::general_purpose::STANDARD;
+        for (k, v) in h.iter_mut() {
+            if k.contains("VilageFcstMsgService") {
+                let b = e.decode(v[0]["body"].as_str().unwrap()).unwrap();
+                let x = String::from_utf8(b).unwrap().replace("□ (종합)", "");
+                *v = vec![serde_json::json!({"status": 200, "body": e.encode(x)})];
+            }
+        }
+    });
+    assert!(
+        t.contains(" - 종합: (작성) 통보문에 도내 종합 글이 없음 — 직접 확인"),
+        "{t}"
+    );
+    assert!(!t.contains("대체로 맑음, 오늘 아침"), "{t}");
+    assert!(t.contains(" - 전망: ○ (오늘, 26일)"), "{t}");
+    assert!(n.contains("종합 글이 없음"), "{n}");
+}
+
+/// 누적강수 — 조각(전날 총량) 하나를 못 받으면 있는 것만 더하지 않고 '-', 줄 끝에 까닭
+#[test]
+fn 누적강수는_조각이_다_있을_때만() {
+    let row = |t: &str| {
+        t.lines()
+            .find(|l| l.contains("누적강수량"))
+            .unwrap()
+            .to_string()
+    };
+    // 녹화 그대로 — 전날 총량이 없는 진주만 '-', 알림에 그 이름
+    let (t, n) = kakao_with(|_| {});
+    let line = row(&t);
+    assert!(line.contains("창원 0.0, 진주 -, 통영 0.0"), "{line}");
+    assert!(!line.contains("받지 못함"), "{line}");
+    assert!(
+        n.contains("누적강수량: 진주 기상청 강수 자료를 받지 못함"),
+        "{n}"
+    );
+
+    let (t, n) = kakao_with(|h| h.retain(|k, _| !k.contains("awsh.php?tm=202611260000&")));
+    let line = row(&t);
+    assert!(line.contains("창원 -, 진주 -"), "{line}");
+    assert!(
+        line.ends_with("(강수 자료를 받지 못함 — 직접 확인)"),
+        "{line}"
+    );
+    assert!(n.contains("모든 시군 기상청 강수 자료를 받지 못함"), "{n}");
 }

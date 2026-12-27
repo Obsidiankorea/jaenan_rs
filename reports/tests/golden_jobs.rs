@@ -12,6 +12,66 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::path::PathBuf;
 
+/// 녹화에서 주소에 `drop` 이 든 것을 뺀 재생 — 그 자료만 못 받은 날
+fn without(name: &str, drop: &[&str]) -> (Value, Replay) {
+    let rec = load(name);
+    let http = rec["http"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .filter(|(k, _)| !drop.iter().any(|d| k.contains(d)))
+        .map(|(k, v)| (k.clone(), v.as_array().unwrap().clone()))
+        .collect();
+    let missed = vec![];
+    (rec, Replay { http, missed })
+}
+
+/// 자료 하나를 못 받은 날의 문서 — (누름틀 값 {이름: 글}, 문서 글 모두, 알림)
+fn lost(
+    name: &str,
+    drop: &[&str],
+    make: impl FnOnce(&mut Ctx, &climate::Env, &std::path::Path) -> Result<(), String>,
+) -> (HashMap<String, String>, String, String) {
+    jaenan_core::temps::take_notes();
+    let (rec, mut f) = without(name, drop);
+    let mut ctx = Ctx {
+        tm: rec["tm"].as_str().unwrap().into(),
+        now: chrono::NaiveDateTime::parse_from_str(
+            rec["now"].as_str().unwrap(),
+            "%Y-%m-%dT%H:%M:%S",
+        )
+        .unwrap(),
+        kind: Kind::Weather,
+        fetch: &mut f,
+    };
+    let env = climate::Env {
+        root: root(),
+        logo: None,
+    };
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0); // 시험이 함께 돌아도 파일이 겹치지 않게
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let out = root().join(format!("target/jobs/{name}_lost{n}.rs.hwp"));
+    std::fs::create_dir_all(out.parent().unwrap()).unwrap();
+    make(&mut ctx, &env, &out).unwrap();
+    let doc = Doc::open_path(&out).unwrap();
+    let snap = doc.snapshot();
+    let fields = snap["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| {
+            (
+                v[0].as_str().unwrap_or("").to_string(),
+                v[1].as_str().unwrap_or("").to_string(),
+            )
+        })
+        .collect();
+    let all = format!("{}\n{}", snap["tables"], doc.all_lines().join("\n"));
+    (fields, all, jaenan_core::temps::take_notes().join("\n"))
+}
+const NOTICE: &str = "VilageFcstMsgService";
+const NO_NOTICE: &str = "통보문을 받지 못함 — 직접 확인";
+
 struct Replay {
     http: HashMap<String, Vec<Value>>,
     missed: Vec<String>,
@@ -267,6 +327,20 @@ fn respond() {
     let make = |name: &str, s: &Show| make_of(&d, name, s);
     let quiet = make_of(&no_alert, "quiet", &Show::default());
     assert!(quiet.contains("(특보현황) 발효 중인 특보 없음"), "{quiet}");
+    // 이 녹화에는 통보문이 없다 — 빈칸이 아니라 받지 못했다고 적고 알린다
+    assert!(
+        quiet.contains("통보문을 받지 못함 — 직접 확인") && quiet.contains("예상강수량 확인 못 함"),
+        "{quiet}"
+    );
+    let notes = jaenan_core::temps::take_notes().join("\n");
+    assert!(notes.contains("통보문을 받지 못함"), "{notes}");
+    // 신적설 — 받았는데 눈이 없으면 '-', 못 받았으면 '미확인'
+    let snow = |ok: bool| {
+        let mut x = no_alert.clone();
+        (x.snow, x.snow_ok) = (vec![None; 18], ok);
+        make_of(&x, "snow", &Show::default())
+    };
+    assert!(snow(false).contains("미확인") && !snow(true).contains("미확인"));
     // 기본(강우·결빙 · 줄 · 다 넣기)
     let all = make("line", &Show::default());
     assert!(all.contains("강우·결빙 대처 상황 보고"), "{all}");
@@ -379,19 +453,30 @@ fn outlook() {
 
 #[test]
 fn rainfc() {
-    check("rainfc_202611261700", |ctx, env, out| {
-        climate::rainfc(
-            ctx,
-            env,
-            &climate::RainFcArgs {
-                title: None,
-                start: None,
-                end: None,
-                view: Default::default(),
-            },
-            out,
-        )
-    });
+    // 이 녹화는 17시 01분 것이라 17시 정시 자료가 아직 없다(시군별 강우량 모두 '-'). 파이썬 판은 그때도 '강우 순위 : 강우 없음' 이라 적었다 —
+    // 받지 못한 것은 못 받았다고 적기로 해서(2026-12-27) 그 칸만 따로 본다
+    let got = run(
+        "rainfc_202611261700",
+        &["강우순위"],
+        &[],
+        true,
+        |ctx, env, out| climate::rainfc(ctx, env, &rainfc_args(), out),
+    );
+    let rank = got["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v[0] == "강우순위")
+        .unwrap();
+    assert_eq!(rank[1], format!("※ 강우 순위 : {}", climate::LOST_RAIN));
+}
+fn rainfc_args() -> climate::RainFcArgs {
+    climate::RainFcArgs {
+        title: None,
+        start: None,
+        end: None,
+        view: Default::default(),
+    }
 }
 
 #[test]
@@ -415,17 +500,15 @@ fn typhoon() {
 fn typhoon_meeting() {
     use jaenan_reports::typhoon;
     check("typhoon_meeting_202608011200", |ctx, env, out| {
-        typhoon::meeting(
-            ctx,
-            env,
-            &typhoon::TyphoonArgs {
-                title: None,
-                typ: Some(13),
-                any_state: true,
-            },
-            out,
-        )
+        typhoon::meeting(ctx, env, &typhoon_args(), out)
     });
+}
+fn typhoon_args() -> jaenan_reports::typhoon::TyphoonArgs {
+    jaenan_reports::typhoon::TyphoonArgs {
+        title: None,
+        typ: Some(13),
+        any_state: true,
+    }
 }
 
 #[test]
@@ -485,4 +568,129 @@ fn meeting() {
         &["결정 항목", "지역"],
         |ctx, env, out| jaenan_reports::nature::meeting(ctx, env, &a, out).map(|_| ()),
     );
+}
+
+/// 통보문을 못 받은 날 — '예상강수량 없음'(비 예보 없음) · 빈칸이 아니라 못 받았다고. 다섯 문서 모두 같은 글
+#[test]
+fn 통보문을_못_받으면_그렇게_적는다() {
+    let (g, _, n) = lost("outlook_202611261700", &[NOTICE], |ctx, env, out| {
+        climate::outlook(ctx, env, &climate::TitleArgs::default(), out)
+    });
+    assert_eq!(g["기상요약"], NO_NOTICE);
+    assert_eq!(
+        g["예상강수량"],
+        "예상 강수량 확인 못 함 — 기상청 통보문을 받지 못함"
+    );
+    assert!(n.contains("통보문을 받지 못함"), "{n}");
+
+    let (g, _, n) = lost("nature_202611261700", &[NOTICE], |ctx, env, out| {
+        jaenan_reports::nature::nature(ctx, env, &Default::default(), out).map(|_| ())
+    });
+    assert_eq!(g["기상전망1"], NO_NOTICE);
+    assert_eq!(
+        g["예상강수량"],
+        "예상강수량 확인 못 함 — 기상청 통보문을 받지 못함"
+    );
+    assert!(n.contains("통보문을 받지 못함"), "{n}");
+
+    let (g, _, n) = lost(
+        "typhoon_meeting_202608011200",
+        &[NOTICE],
+        |ctx, env, out| jaenan_reports::typhoon::meeting(ctx, env, &typhoon_args(), out),
+    );
+    assert_eq!(g["전망1"], NO_NOTICE);
+    assert_eq!(
+        g["예상강수량"],
+        "예상강우량 확인 못 함 — 기상청 통보문을 받지 못함"
+    );
+    assert!(n.contains("통보문을 받지 못함"), "{n}");
+}
+
+/// 상황판단회의 — 특보 이력 · 하천 수위 · 통보문을 못 받으면 '특보 없음' · 까닭 없는 '-' 가 아니라 못 받았다고.
+/// 못 받았다는 글은 기상 글 다듬기(AI)로 가지 않는다
+#[test]
+fn 회의_자료를_못_받으면_그렇게_적는다() {
+    fn ai(
+        g: &std::collections::BTreeMap<String, String>,
+    ) -> Option<std::collections::BTreeMap<String, String>> {
+        panic!("못 받은 글을 다듬기로 보냈다 — {g:?}")
+    }
+    let a = jaenan_reports::nature::MeetingArgs {
+        river_url: Some("http://172.17.0.1:8000/api/river".into()),
+        polish: Some(ai),
+        ..Default::default()
+    };
+    let mut basis = vec![];
+    let (g, all, n) = lost(
+        "meeting_202611261700",
+        &[NOTICE, "/wrn_met_data.php", "/api/river"],
+        |ctx, env, out| {
+            basis = jaenan_reports::nature::meeting(ctx, env, &a, out)?;
+            Ok(())
+        },
+    );
+    assert_eq!(g["특보지역"], "특보 이력을 받지 못함 — 직접 확인");
+    assert!(!all.contains("특보 없음"), "{all}");
+    assert!(
+        all.contains("* 특보 이력을 받지 못함"),
+        "개최 사유 아래 줄: {all}"
+    );
+    assert_eq!(g["종합"], NO_NOTICE);
+    assert!(
+        g["예상강수량"].contains("확인 못 함"),
+        "{}",
+        g["예상강수량"]
+    );
+    assert_eq!(g["현수위1"], "-");
+    assert!(
+        all.contains("※ 홍수통제소 수위를 받지 못함"),
+        "수위 각주: {all}"
+    );
+    for k in ["특보 이력", "통보문", "하천 수위"] {
+        assert!(
+            n.contains(&format!("{k}을 받지 못함")) || n.contains(&format!("{k}를 받지 못함")),
+            "{k}: {n}"
+        );
+    }
+    assert!(basis[0].at.contains("받지 못함"), "{basis:?}");
+    assert!(basis[1].at.contains("받지 못함"), "{basis:?}");
+
+    // 수위를 묻지 않는 회의(주소 없음)는 지금처럼 각주 없이 비운다
+    let (_, all, n) = lost("meeting_202611261700", &[], |ctx, env, out| {
+        jaenan_reports::nature::meeting(ctx, env, &Default::default(), out).map(|_| ())
+    });
+    assert!(
+        !all.contains("수위를 받지 못함") && !n.contains("수위"),
+        "{n}"
+    );
+}
+
+/// 강우예상 — 강수 표까지 하나도 못 받으면 '강우 없음' 이 아니라 못 받았다고
+#[test]
+fn 강수를_하나도_못_받으면_강우_없음이_아니다() {
+    let (g, all, n) = lost("rainfc_202611261700", &["awsh.php"], |ctx, env, out| {
+        climate::rainfc(ctx, env, &rainfc_args(), out)
+    });
+    assert_eq!(g["다우시군"], format!("다우 시군 : {}", climate::LOST_RAIN));
+    assert_eq!(g["표_강수량"], climate::LOST_RAIN);
+    assert!(!all.contains("강우 없음"), "{all}");
+    assert!(n.contains("하나도 받지 못함"), "{n}");
+}
+
+/// 시군별 강우량 표 — 전날 총량(다음 날 00시) 하나를 못 받으면 그 열 · 총계 · 평균이 '결측' 이고 맨 아래에 한 줄. 오늘 칸은 그대로
+#[test]
+fn 전날_강수를_못_받으면_표에_결측() {
+    let make = |ctx: &mut Ctx, env: &climate::Env, out: &std::path::Path| {
+        jaenan_reports::nature::nature(ctx, env, &Default::default(), out).map(|_| ())
+    };
+    let (_, all, n) = lost("nature_202611261700", &["var=RN&tm=202611260000&"], make);
+    assert!(all.contains("결측"), "{all}");
+    assert!(
+        all.contains("※ 강수 자료 일부(11.25.)를 받지 못함 — '결측' 칸은 직접 확인"),
+        "{all}"
+    );
+    assert!(n.contains("강수 자료 일부(11.25.)를 받지 못함"), "{n}");
+    // 다 받은 날에는 '결측' · 그 줄이 없다
+    let (_, all, n) = lost("nature_202611261700", &[], make);
+    assert!(!all.contains("결측") && !n.contains("강수 자료"), "{n}");
 }

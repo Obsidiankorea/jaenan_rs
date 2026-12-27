@@ -2426,7 +2426,7 @@ async function tbCheck(r) {
     return;
   }
   $("dgo").disabled = false;
-  말.textContent = d?.ok ? `진행 중: ${d.list.map(x => `제${x.typ}호 ${x.name}`).join(", ")}` : "기상청에 묻지 못했습니다 — 만들어 보면 태풍이 있는지 확인합니다";
+  말.textContent = d?.ok ? `진행 중: ${d.list.map(x => `제${x.typ}호 ${x.name}`).join(", ")}` : "진행 중인 태풍은 만들 때 확인합니다";
 }
 document.addEventListener("click", async e => {
   const b = e.target.closest("#tb-view, #tb-save"); if (!b) return;

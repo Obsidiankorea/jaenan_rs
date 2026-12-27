@@ -6,7 +6,7 @@
 //!    (2026.10.7. 17시 보고의 글피가 11시 발표로 들어갔다).
 
 use crate::{Ctx, Values, kma};
-use chrono::{Duration, NaiveDate};
+use chrono::{Duration, NaiveDate, NaiveDateTime};
 use regex::Regex;
 use std::sync::LazyLock;
 
@@ -125,6 +125,60 @@ pub fn url_for(tf10: &str) -> String {
     )
 }
 
+/// 지금(now)까지 나왔을 단기예보 발표 — 늦은 것부터. late 분 뒤에야 올라온 것으로 본다
+fn due(now: NaiveDateTime, late: i64) -> Vec<NaiveDateTime> {
+    (0..3)
+        .flat_map(|d| {
+            let day = now.date() - Duration::days(d);
+            ISSUES
+                .iter()
+                .rev()
+                .filter_map(move |h| day.and_hms_opt(*h, 0, 0))
+        })
+        .filter(|t| *t + Duration::minutes(late) <= now)
+        .collect()
+}
+
+/// 최신 발표를 묻는 데 실패한 때 — 시각에서 셈한 발표 둘(05 · 11 · 17시)을 늦은 것부터 짚어 보고, 그래도 없으면
+/// 기상청이 고르는 것(옛 발표일 수 있다)을 받아 받은 줄의 발표 시각을 읽는다. → (발표 'YYYYMMDDHHMM', 주소, 원문).
+/// 이미 나왔어야 할 발표보다 옛것이면 알림 한 줄
+pub fn guess(ctx: &mut Ctx) -> Option<(String, String, String)> {
+    let tries: Vec<String> = due(ctx.now, 10)
+        .iter()
+        .take(2)
+        .map(|t| t.format("%Y%m%d%H").to_string())
+        .chain([String::new()])
+        .collect();
+    let (url, text) = tries.iter().find_map(|tf| {
+        let url = url_for(tf);
+        let t = kma::get_text(ctx.fetch, &url)?;
+        (!parse(&t).is_empty()).then_some((url, t))
+    })?;
+    let issue = text
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| l.split_whitespace().nth(1))
+        .max()?
+        .to_string();
+    if let Some(want) = due(ctx.now, 40).first()
+        && issue < want.format("%Y%m%d%H%M").to_string()
+    {
+        let n = |a: usize, b: usize| {
+            issue
+                .get(a..b)
+                .and_then(|x| x.parse::<u32>().ok())
+                .unwrap_or(0)
+        };
+        crate::temps::push_note(format!(
+            "단기예보 최신 발표를 받지 못해 {}.{}. {}시 발표로 채웠습니다 — 새 발표가 있는지 확인해 주세요",
+            n(4, 6),
+            n(6, 8),
+            n(8, 10)
+        ));
+    }
+    Some((issue, url, text))
+}
+
 fn rows(ctx: &mut Ctx, url: &str) -> Vec<Row> {
     kma::get_text(ctx.fetch, url)
         .map(|t| parse(&t))
@@ -184,13 +238,20 @@ pub fn run(ctx: &mut Ctx) -> Short {
         plus4: Default::default(),
         issue: String::new(),
     };
-    let issue = latest_issue(ctx).unwrap_or_default();
+    let (issue, url) = match latest_issue(ctx) {
+        Some(i) => {
+            let tf10: String = i.chars().take(10).collect();
+            (i, url_for(&tf10))
+        }
+        None => guess(ctx)
+            .map(|(i, u, _)| (i, u))
+            .unwrap_or_else(|| (String::new(), url_for(""))),
+    };
     s.issue = issue.clone();
-    let tf10: String = issue.chars().take(10).collect();
     let Some(base) = base_day(ctx) else { return s };
 
     // ── 기온 ──
-    let all = rows(ctx, &url_for(&tf10));
+    let all = rows(ctx, &url);
     let valid: Vec<&Row> = all
         .iter()
         .filter(|r| r.ta.is_some_and(|t| (-50.0..=50.0).contains(&t)))
@@ -232,7 +293,7 @@ pub fn run(ctx: &mut Ctx) -> Short {
     }
 
     // ── 날씨 · 강수확률(+1~+3) — 같은 발표를 다시 받는다(파이썬도 따로 부른다) ──
-    let fc = rows(ctx, &url_for(&tf10));
+    let fc = rows(ctx, &url);
     let wf_summary = |rs: &[&Row]| -> Option<String> {
         let mut order: Vec<(String, usize)> = vec![];
         for r in rs {
@@ -357,5 +418,84 @@ mod tests {
         assert_eq!(py_round(3.5), 4);
         assert_eq!(py_round(44.4), 44);
         assert_eq!(py_round(-0.5), 0);
+    }
+
+    /// 주소에 든 글이 맞는 첫 답 — 맞는 것이 없으면 실패
+    struct Has(Vec<(&'static str, String)>, Vec<String>);
+    impl crate::Fetch for Has {
+        fn get(&mut self, url: &str) -> Result<Vec<u8>, String> {
+            self.1.push(url.into());
+            self.0
+                .iter()
+                .find(|(k, _)| url.contains(k))
+                .map(|(_, t)| t.clone().into_bytes())
+                .ok_or("받지 못함".into())
+        }
+    }
+    /// 창원 하나짜리 발표 — 오늘 낮 · 내일 아침 기온
+    fn sheet(fc: &str, noon: Option<i32>, next: i32) -> String {
+        let row = |ef: &str, ta: i32| {
+            format!("11H20301 {fc} {ef} A02 0 159 1 1 N 1 {ta} 20 DB01 0 \"맑음\"\n")
+        };
+        let mut t = "#START7777\n# REG_ID TM_FC TM_EF MOD NE STN C MAN_ID W1 W2 TA ST SKY PRE WF\n"
+            .to_string();
+        if let Some(n) = noon {
+            t += &row("202612261200", n);
+        }
+        t + &row("202612270000", next) + "#7777END\n"
+    }
+    fn run_at(f: &mut Has, hm: (u32, u32)) -> (Short, Vec<String>) {
+        crate::temps::take_notes();
+        let now = NaiveDate::from_ymd_opt(2026, 12, 26)
+            .unwrap()
+            .and_hms_opt(hm.0, hm.1, 0)
+            .unwrap();
+        let mut ctx = Ctx {
+            tm: now.format("%Y%m%d%H%M").to_string(),
+            now,
+            kind: crate::Kind::Weather,
+            fetch: f,
+        };
+        (run(&mut ctx), crate::temps::take_notes())
+    }
+
+    /// 발표 찾기만 실패하면 시각에서 셈한 발표를 짚는다 — 옛 발표로 채우지 않고 발표 시각도 적힌다
+    #[test]
+    fn 발표를_못_찾으면_시각에서_셈해_짚는다() {
+        let mut f = Has(
+            vec![
+                ("tmfc1=2026122617&", sheet("202612261700", None, 3)),
+                ("tmfc1=2026122611&", sheet("202612261100", Some(9), 1)),
+                ("dl2.php?reg=&disp", sheet("202612260500", Some(8), 0)),
+            ],
+            vec![],
+        );
+        let (s, notes) = run_at(&mut f, (17, 45));
+        assert_eq!(s.issue, "202612261700");
+        assert_eq!(s.c[1][0], "3", "17시 발표의 내일 아침");
+        assert_eq!(s.c[0][2], "9", "오늘 낮은 바로 앞 11시 발표에서");
+        assert!(notes.is_empty(), "{notes:?}");
+        assert!(!f.1.iter().any(|u| u.contains("reg=&disp")), "{:?}", f.1);
+    }
+
+    /// 짚은 발표도 없으면 기상청이 고르는 것 — 받은 줄의 발표 시각을 적고, 옛것이면 알린다
+    #[test]
+    fn 옛_발표로_채우면_그_시각을_적고_알린다() {
+        let mut f = Has(
+            vec![("dl2.php?reg=&disp", sheet("202612260500", Some(8), 0))],
+            vec![],
+        );
+        let (s, notes) = run_at(&mut f, (17, 45));
+        assert_eq!(s.issue, "202612260500");
+        assert_eq!((s.c[0][2].as_str(), s.c[1][0].as_str()), ("8", "0"));
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("12.26. 5시 발표"), "{notes:?}");
+        // 05시 발표가 제때 것인 아침에는 알리지 않는다
+        let (_, notes) = run_at(&mut f, (9, 0));
+        assert!(notes.is_empty(), "{notes:?}");
+        // 통째로 못 받으면 지금처럼 빈 칸 · '못 받음'
+        let (s, notes) = run_at(&mut Has(vec![], vec![]), (17, 45));
+        assert_eq!((s.issue.as_str(), s.c[0][2].as_str()), ("", "none"));
+        assert!(notes.is_empty(), "{notes:?}");
     }
 }

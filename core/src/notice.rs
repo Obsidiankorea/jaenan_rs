@@ -295,6 +295,48 @@ pub struct DayParts {
     pub issue: String,
 }
 
+/// 'YYYYMMDDHHMM' 의 날짜 — 읽을 수 없으면 None
+fn day_of(s: &str) -> Option<chrono::NaiveDate> {
+    chrono::NaiveDate::parse_from_str(s.get(..8)?, "%Y%m%d").ok()
+}
+
+/// 알림에 쓰는 발표 시각 — '12.26. 17시'
+fn issue_short(s: &str) -> String {
+    let n = |a: usize, b: usize| s.get(a..b).and_then(|x| x.parse::<u32>().ok()).unwrap_or(0);
+    format!("{}.{}. {}시", n(4, 6), n(6, 8), n(8, 10))
+}
+
+/// 하루 전 통보문 글을 오늘 기준으로 — 때말을 하루씩 당긴다('내일' → '오늘', '모레~글피' → '내일~모레').
+/// 머리표도 함께 바뀌므로 어제의 '(내일, 27일)' 글이 오늘 칸에, '(글피~그글피)' 글이 모레 · 글피 칸에 들어간다
+fn day_words_back(t: &str) -> String {
+    static W: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"그글피|글피|모레|내일|오늘").unwrap());
+    W.replace_all(t, |c: &regex::Captures| match &c[0] {
+        "그글피" => "글피",
+        "글피" => "모레",
+        "모레" => "내일",
+        "내일" => "오늘",
+        _ => "어제",
+    })
+    .into_owned()
+}
+
+/// 강수 줄의 괄호 속 날짜가 그 날(d일) 하루뿐인가 — 이미 지난 날의 예상 강수량
+fn only_day(line: &str, d: u32) -> bool {
+    let mut days = vec![];
+    for m in PAREN.captures_iter(line) {
+        if RANGE.is_match(&m[1]) {
+            return false;
+        }
+        days.extend(
+            DAYNUM
+                .captures_iter(&m[1])
+                .filter_map(|c| c[1].parse::<u32>().ok()),
+        );
+    }
+    !days.is_empty() && days.iter().all(|x| *x == d)
+}
+
 pub fn fill(ctx: &mut Ctx, v: &mut Values) -> DayParts {
     let none = || "none".to_string();
     let url = format!(
@@ -312,6 +354,35 @@ pub fn fill(ctx: &mut Ctx, v: &mut Values) -> DayParts {
         .and_then(|x| xml_tag(x, "wfSv1"))
         .map(|t| t.trim().to_string())
         .filter(|t| !t.is_empty());
+    // 통보문의 '오늘 · 내일' 은 발표일 기준 — 보고 날짜와 며칠 차이인지(0 = 같은 날)
+    let issued = day_of(&issue);
+    let late = issued
+        .zip(day_of(&ctx.tm))
+        .map_or(0, |(a, b)| (b - a).num_days());
+    let parsed = match (parsed, late) {
+        (Some(t), 1) => {
+            crate::temps::push_note(format!(
+                "통보문이 어제({}) 발표 것 — 그 글의 '내일'을 오늘 칸에 넣었습니다. 새 통보문이 나왔는지 확인해 주세요",
+                issue_short(&issue)
+            ));
+            Some(day_words_back(&t))
+        }
+        (Some(_), 2..) => {
+            crate::temps::push_note(format!(
+                "통보문이 {late}일 전({}) 발표 것이라 넣지 않았습니다 — 기상청 통보문을 직접 확인해 주세요",
+                issue_short(&issue)
+            ));
+            None
+        }
+        (Some(t), ..=-1) => {
+            crate::temps::push_note(format!(
+                "통보문이 기준일보다 뒤({}) 발표 것 — 글의 '오늘 · 내일'이 보고 날짜와 다릅니다. 직접 확인해 주세요",
+                issue_short(&issue)
+            ));
+            Some(t)
+        }
+        (t, _) => t,
+    };
     let Some(text) = parsed else {
         for k in ["종합", "동네예보 통보문"] {
             v.insert(k.into(), none());
@@ -341,7 +412,12 @@ pub fn fill(ctx: &mut Ctx, v: &mut Values) -> DayParts {
         detail = detail[..i].trim().to_string();
     }
     let days = split_by_day(&detail);
-    let lines = precip_by_day(&precip, &detail);
+    let mut lines = precip_by_day(&precip, &detail);
+    if let (1, Some(d)) = (late, issued) {
+        // 어제 하루뿐인 예상 강수량은 오늘 칸에 넣지 않는다([강수량] 칸에는 날짜와 함께 남는다)
+        use chrono::Datelike;
+        lines[0].retain(|l| !only_day(l, d.day()));
+    }
     v.insert("종합".into(), summary);
     v.insert("동네예보 통보문".into(), clean_detail(&detail));
     for i in 0..DAYS {
@@ -384,6 +460,23 @@ pub struct Outlook {
     /// ['(종합) …', '(오늘~내일, 10~11일) 대체로 맑음', …] — 원문 차례 그대로 다
     pub lines: Vec<String>,
     pub precip: String,
+}
+impl Outlook {
+    /// 통보문을 못 받았나 — 비 예보가 없는 날과 다르다
+    pub fn lost(&self) -> bool {
+        self.lines.is_empty()
+    }
+}
+
+/// 통보문을 못 받은 기상전망 칸에 넣는 글(빨간 글씨 자리) — 모든 보고서가 같은 글
+pub const LOST: &str = "통보문을 받지 못함 — 직접 확인";
+/// 통보문을 못 받은 예상 강수량
+pub const LOST_PRECIP: &str = "예상강수량 확인 못 함 — 기상청 통보문을 받지 못함";
+/// 통보문을 못 받았다는 알림 한 줄
+pub fn note_lost() {
+    crate::temps::push_note(
+        "기상청 통보문을 받지 못함 — 기상전망 · 예상 강수량을 직접 확인해 주세요".into(),
+    );
 }
 
 /// '부울경' → '도내', '부산, ' '울산, ' 털기(_다듬기)
@@ -447,6 +540,7 @@ pub fn outlook(ctx: &mut Ctx, base: chrono::NaiveDate) -> Outlook {
         kma::HOST
     );
     let Some(xml) = kma::get_text(ctx.fetch, &url) else {
+        note_lost();
         return Outlook::default();
     };
     let issue = xml_tag(&xml, "tmFc")
@@ -456,6 +550,7 @@ pub fn outlook(ctx: &mut Ctx, base: chrono::NaiveDate) -> Outlook {
         .map(|t| t.trim().to_string())
         .filter(|t| !t.is_empty())
     else {
+        note_lost();
         return Outlook {
             issue,
             ..Default::default()
@@ -506,6 +601,15 @@ pub fn outlook(ctx: &mut Ctx, base: chrono::NaiveDate) -> Outlook {
         issue,
         lines,
         precip,
+    }
+}
+
+/// 예상 강수량 한 문장 — 통보문을 못 받았으면 '예상강수량 없음'(비 예보 없음) 이 아니라 못 받았다고
+pub fn precip_text(o: &Outlook) -> String {
+    if o.lost() {
+        LOST_PRECIP.into()
+    } else {
+        precip_sentence(&o.precip)
     }
 }
 
@@ -594,6 +698,129 @@ mod tests {
         assert_eq!(fcst_replace("부산·울산·경남남해안"), "부산·울산·경남남해안");
         assert_eq!(first_day("예상 강수량(28~29일)"), Some(28));
         assert_eq!(first_day("(13일/14~15일)"), Some(13));
+    }
+
+    /// 늘 같은 답(Err 면 못 받음)
+    struct Fixed(Option<String>);
+    impl crate::Fetch for Fixed {
+        fn get(&mut self, _url: &str) -> Result<Vec<u8>, String> {
+            self.0
+                .clone()
+                .map(String::into_bytes)
+                .ok_or("받지 못함".into())
+        }
+    }
+    fn at(tm: &str, f: &mut Fixed) -> (Values, DayParts, Vec<String>) {
+        crate::temps::take_notes();
+        let mut ctx = Ctx {
+            tm: tm.into(),
+            now: chrono::NaiveDateTime::parse_from_str(tm, "%Y%m%d%H%M").unwrap(),
+            kind: crate::Kind::Weather,
+            fetch: f,
+        };
+        let mut v = Values::new();
+        let d = fill(&mut ctx, &mut v);
+        (v, d, crate::temps::take_notes())
+    }
+    fn notice(issue: &str) -> Fixed {
+        Fixed(Some(format!(
+            "<r><tmFc>{issue}</tmFc><wfSv1>□ (종합) 내일까지 기온차 큼. 모레 비\n\
+             ○ (오늘, 26일) 구름많음\n\
+             ○ (내일, 27일) 맑음. 모레 새벽부터 흐려짐\n\
+             ○ (모레, 28일) 흐리고 비\n\
+             ○ (글피~그글피, 29~30일) 맑음\n\n\
+             * 예상 강수량(26일)\n- 경상남도: 1mm 안팎\n\
+             * 예상 강수량(28일)\n- 경상남도: 5~10mm</wfSv1></r>"
+        )))
+    }
+
+    /// 어제 17시 통보문이면 하루 당긴다 — 어제의 '내일' 이 오늘 칸에, 어제 하루의 강수 줄은 뺀다
+    #[test]
+    fn 어제_통보문은_하루_당겨_넣는다() {
+        let (v, d, notes) = at("202612270300", &mut notice("202612261700"));
+        assert_eq!(
+            d.days,
+            ["맑음. 내일 새벽부터 흐려짐", "흐리고 비", "맑음", "맑음"]
+        );
+        assert_eq!(v["종합"], "오늘까지 기온차 큼. 내일 비");
+        assert!(v["동네예보 통보문"].contains("○ (어제, 26일) 구름많음"));
+        assert!(v["동네예보 통보문"].contains("○ (모레~글피, 29~30일) 맑음"));
+        assert!(d.precip[0].is_empty(), "{:?}", d.precip);
+        assert_eq!(
+            d.precip[1],
+            ["* 예상 강수량(28일)- 경상남도: 5~10mm".to_string()]
+        );
+        assert!(v["강수량"].contains("(26일)"), "전체 글에는 날짜와 함께");
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("어제(12.26. 17시)"), "{notes:?}");
+        // 이틀 치 강수(26~27일)는 오늘도 들어 있으니 남긴다
+        assert!(only_day("* 예상 강수량(26일)- 도내: 1mm", 26));
+        assert!(!only_day("* 예상 강수량(26~27일)- 도내: 1mm", 26));
+        assert!(!only_day("* 예상 강수량(26일~27일 새벽)- 도내: 1mm", 26));
+        assert!(!only_day("* 예상 강수량- 도내: 1mm", 26));
+    }
+
+    /// 같은 날 발표면 글자 하나 바뀌지 않고 알림도 없다 · 지난 날짜로 다시 만들면 당기지 않고 알림만 · 이틀 넘은 것은 넣지 않는다
+    #[test]
+    fn 통보문_발표일을_보고일과_견준다() {
+        let (v, d, notes) = at("202612261800", &mut notice("202612261700"));
+        assert_eq!(
+            d.days,
+            [
+                "구름많음",
+                "맑음. 모레 새벽부터 흐려짐",
+                "흐리고 비",
+                "맑음"
+            ]
+        );
+        assert_eq!(v["종합"], "내일까지 기온차 큼. 모레 비");
+        assert_eq!(d.precip[0].len(), 1);
+        assert_eq!(d.issue, "202612261700");
+        assert!(notes.is_empty(), "{notes:?}");
+
+        let (v2, d2, notes) = at("202612200600", &mut notice("202612261700"));
+        assert_eq!((v2, d2.days), (v, d.days), "뒤에 나온 통보문은 그대로");
+        assert!(notes[0].contains("기준일보다 뒤"), "{notes:?}");
+
+        let (v, d, notes) = at("202612280300", &mut notice("202612261700"));
+        assert_eq!(v["종합"], "none");
+        assert!(d.issue.is_empty());
+        assert!(notes[0].contains("2일 전(12.26. 17시)"), "{notes:?}");
+    }
+
+    /// 통보문을 못 받으면 '예상강수량 없음' 이 아니다 — 받았는데 경남 줄이 없을 때만 '없음'
+    #[test]
+    fn 못_받은_통보문은_강수_없음이_아니다() {
+        crate::temps::take_notes();
+        let now = chrono::NaiveDate::from_ymd_opt(2026, 12, 26).unwrap();
+        let look = |f: &mut Fixed| {
+            let mut ctx = Ctx {
+                tm: "202612261800".into(),
+                now: now.and_hms_opt(18, 0, 0).unwrap(),
+                kind: crate::Kind::Weather,
+                fetch: f,
+            };
+            outlook(&mut ctx, now)
+        };
+        for mut f in [
+            Fixed(None),
+            Fixed(Some("<r><tmFc>202612261700</tmFc></r>".into())),
+        ] {
+            let o = look(&mut f);
+            assert!(o.lost());
+            assert_eq!(
+                precip_text(&o),
+                "예상강수량 확인 못 함 — 기상청 통보문을 받지 못함"
+            );
+            assert_eq!(crate::temps::take_notes().len(), 1);
+        }
+        let o = look(&mut Fixed(Some(
+            "<r><tmFc>202612261700</tmFc><wfSv1>□ (종합) 맑음\n○ (오늘, 26일) 맑음</wfSv1></r>"
+                .into(),
+        )));
+        assert!(!o.lost());
+        assert_eq!(precip_text(&o), "예상강수량 없음");
+        assert!(crate::temps::take_notes().is_empty());
     }
 }
 

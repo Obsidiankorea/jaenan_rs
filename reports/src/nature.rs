@@ -342,6 +342,9 @@ pub fn history(
             return h;
         }
     }
+    jaenan_core::temps::push_note(
+        "특보 이력을 받지 못함 — 특보 발표 · 발효 · 해제를 날씨누리에서 직접 확인해 주세요".into(),
+    );
     History {
         lines: vec![],
         now: None,
@@ -659,6 +662,7 @@ fn nature_basis(
     ctx: &Ctx,
     (start, end): (NaiveDateTime, NaiveDateTime),
     groups: &[Group],
+    fail: i32,
     issue: Option<NaiveDateTime>,
     dist: Option<NaiveDateTime>,
     rain: Option<&Option<rtable::Table>>,
@@ -668,19 +672,26 @@ fn nature_basis(
     let mut out = vec![
         crate::Basis::new(
             "특보",
-            format!(
-                "{} ~ {} 훑음{}",
-                m(start),
-                m(now_min(ctx, end)),
-                match last {
-                    Some(t) => format!(" · 마지막 발표 {}", natural::short_time(t)),
-                    None => " · 기간 중 발표 없음".into(),
-                }
-            ),
+            if fail == -1 {
+                "특보 이력을 받지 못함 — 직접 확인".into()
+            } else {
+                format!(
+                    "{} ~ {} 훑음{}",
+                    m(start),
+                    m(now_min(ctx, end)),
+                    match last {
+                        Some(t) => format!(" · 마지막 발표 {}", natural::short_time(t)),
+                        None => " · 기간 중 발표 없음".into(),
+                    }
+                )
+            },
         ),
         crate::Basis::new(
             "동네예보 통보문",
-            issue.map_or_else(|| "발표 시각 모름".into(), |t| format!("{} 발표", m(t))),
+            issue.map_or_else(
+                || "발표 시각을 받지 못함 — 직접 확인".into(),
+                |t| format!("{} 발표", m(t)),
+            ),
         ),
     ];
     if let Some(t) = dist {
@@ -708,11 +719,8 @@ fn outlook_lines(
     end: NaiveDateTime,
 ) -> (Vec<String>, String, Option<NaiveDateTime>) {
     let o = jaenan_core::notice::outlook(ctx, end.date());
-    (
-        o.lines,
-        jaenan_core::notice::precip_sentence(&o.precip),
-        natural::parse_time(&o.issue),
-    )
+    let precip = jaenan_core::notice::precip_text(&o);
+    (o.lines, precip, natural::parse_time(&o.issue))
 }
 
 // ── 호우 대처상황 보고 ─────────────────────────────────────────────────────
@@ -912,6 +920,7 @@ pub fn nature(
         ctx,
         (start, end),
         &group_history(&hist.lines),
+        hist.fail,
         issue,
         dist.is_some().then_some(dist_issue),
         Some(&tb),
@@ -943,11 +952,27 @@ pub fn nature(
     if lines.len() > 2 {
         rich.push(("기상전망2".into(), vec![plain(&lines[1..].join("\n"))]));
     }
+    if lines.is_empty() {
+        rich.push(("기상전망1".into(), table::red(jaenan_core::notice::LOST)));
+        rich.push(("예상강수량".into(), table::red(&g["예상강수량"])));
+    }
     let picked = daw_pick(&a.daw_mode, &tb, &vals);
     let dr = daw_runs(&picked);
+    // 받지 못한 것 — 고르는 데 쓴 값이 하나도 없거나(시군), 표의 총계가 결측(지점)
+    let daw_lost = if a.daw_mode == "sigun" {
+        vals.iter().all(|v| v.parse::<f64>().is_err())
+    } else {
+        tb.as_ref().is_none_or(|t| t.avg.total.is_nan())
+    };
     rich.push((
         "다우지점".into(),
-        if dr.is_empty() { vec![plain("-")] } else { dr },
+        if !dr.is_empty() {
+            dr
+        } else if daw_lost {
+            table::red(climate::LOST_RAIN)
+        } else {
+            vec![plain("-")]
+        },
     ));
 
     let pics: Vec<Pic> = pics
@@ -998,7 +1023,7 @@ pub fn nature(
             g.insert("표_강수량".into(), String::new());
         }
         None => {
-            g.insert("표_강수량".into(), "강수량 자료 없음".into());
+            doc.rich("표_강수량", &table::red(climate::LOST_RAIN))?;
         }
     }
     fill_text(&mut doc, &g)?;
@@ -1739,22 +1764,29 @@ pub fn meeting(
             None => format!("({}.{}. {}시 기준)", end.month(), end.day(), end.hour()),
         },
     );
+    let no_notice = lines.is_empty(); // 통보문을 못 받음 — 그 글은 다듬기(AI) 뒤에 넣는다
     g.insert(
         "예상강수량".into(),
-        if precip.is_empty() {
+        if precip.is_empty() || no_notice {
             BLANK.into()
         } else {
-            precip
+            precip.clone()
         },
     );
     g.extend(outlook_cells(&lines));
     step("기상 글 다듬기");
     wx_polish(&mut g, a.polish);
+    let mut rich: Vec<(String, Vec<Run>)> = vec![];
+    if no_notice {
+        rich.push(("종합".into(), table::red(jaenan_core::notice::LOST)));
+        rich.push(("예상강수량".into(), table::red(precip)));
+    }
     let groups = group_history(&hist.lines);
     let basis = nature_basis(
         ctx,
         (start, end),
         &groups,
+        hist.fail,
         issue,
         dist.is_some().then_some(dist_issue),
         None,
@@ -1779,6 +1811,12 @@ pub fn meeting(
         None => {
             for k in ["특보종류", "특보수준", "특보발표", "특보발효"] {
                 g.insert(k.into(), "-".into());
+            }
+            if hist.fail != 0 {
+                rich.push((
+                    "특보지역".into(),
+                    table::red("특보 이력을 받지 못함 — 직접 확인"),
+                ));
             }
             g.insert(
                 "특보지역".into(),
@@ -1812,12 +1850,23 @@ pub fn meeting(
         }
     }
     step("하천 수위");
-    let river = if names.iter().any(|k| k.starts_with("현수위")) {
-        a.river_url.as_deref().and_then(|u| river_rows(ctx, u))
-    } else {
-        None
-    };
+    let river_url = a
+        .river_url
+        .as_deref()
+        .filter(|_| names.iter().any(|k| k.starts_with("현수위")));
+    let river = river_url.and_then(|u| river_rows(ctx, u));
     g.extend(river_fields(&river));
+    // 물었는데 한 곳도 못 받음 — 표가 모두 '-' 인 까닭을 각주로(수위를 묻지 않는 회의는 지금처럼 비운다)
+    let river_lost = river_url.is_some() && g["수위기준"] == BLANK;
+    if river_lost {
+        jaenan_core::temps::push_note(
+            "홍수통제소 하천 수위를 받지 못함 — 수위 표가 비었습니다. 직접 확인해 주세요".into(),
+        );
+        g.insert(
+            "수위각주".into(),
+            "※ 홍수통제소 수위를 받지 못함 — 낙동강홍수통제소 누리집에서 직접 확인".into(),
+        );
+    }
 
     let mut pics = vec![];
     step("한글 채우기");
@@ -1865,10 +1914,16 @@ pub fn meeting(
         g.insert("조위현황".into(), crate::tide::title(end)); // 표는 아래에서 이 칸 뒤에
     }
     if names.contains("회의개최") {
-        paras.push((
-            "회의개최".into(),
-            meeting_open_lines(a, &groups, &kinds, end),
-        ));
+        let mut open = meeting_open_lines(a, &groups, &kinds, end);
+        if groups.is_empty() && hist.fail != 0 {
+            // 사유에 특보 줄이 없는 까닭 — '특보 없음' 으로 읽히지 않게
+            let mut l = open[0][0].clone();
+            l.text = "    * 특보 이력을 받지 못함 — 직접 확인".into();
+            l.pt = Some(12.0);
+            l.color = Some("#ff0000".into());
+            open.insert(1, vec![l]);
+        }
+        paras.push(("회의개최".into(), open));
     }
     for k in ["특보지역현황", "과거사례", "조위현황", "적설현황"] {
         if !names.contains(k) || (k == "조위현황" && !tide_peaks.is_empty()) {
@@ -1902,12 +1957,11 @@ pub fn meeting(
                     pt: Some(11.0),
                     spacing: 0,
                     font: Some("맑은 고딕".into()),
-                    color: None,
+                    color: river_lost.then(|| "#ff0000".into()),
                 }]],
             ));
         }
     }
-    let mut rich: Vec<(String, Vec<Run>)> = vec![];
     if g["기상전망3"].contains('\n') {
         rich.push(("기상전망3".into(), vec![plain(&g["기상전망3"])]));
     }
