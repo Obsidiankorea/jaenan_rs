@@ -381,6 +381,15 @@ impl Bot {
         }
     }
 
+    /// 시험용 — 가짜 텔레그램 서버(loopback)로 보내는 봇
+    #[cfg(test)]
+    pub fn with_api(api: &str) -> Self {
+        Bot {
+            api: api.into(),
+            ..Self::new()
+        }
+    }
+
     /// /api/bot · /health 의 봇 상태
     pub fn status(&self, app: &App) -> Value {
         let s = self.state.lock().map(|s| s.clone()).unwrap_or_default();
@@ -522,7 +531,7 @@ impl Bot {
     }
 
     /// 원본 파일(문서) — 형식 알아보기를 끈다
-    async fn original(&self, cid: i64, files: &[PathBuf], caption: &str) -> Value {
+    pub(crate) async fn original(&self, cid: i64, files: &[PathBuf], caption: &str) -> Value {
         let r = if files.len() == 1 {
             self.call("sendDocument", json!({"chat_id": cid.to_string(), "caption": caption, "disable_content_type_detection": true}), &[("document".into(), files[0].clone())], 120).await
         } else {
