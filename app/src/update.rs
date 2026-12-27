@@ -6,6 +6,7 @@
 //! 설치 폴더(%LOCALAPPDATA%\JaenanGisang)
 //!   current\   앱(기상보고서.exe = 이 Rust 판, template\ …) — ⚠️ 업데이트 때 **통째로 새 판으로 바뀐다**
 //!   _carry\    업데이트 동안 잠깐 맡겨 두는 곳 — 새 판이 뜨면 도로 가져가고 지운다
+//!   .gisang\   키 파일 api_keys.txt 를 두는 자리(home::keys_dir). current 밖이라 업데이트에 끼지 않고, 덮어쓰기 설치 때는 새 폴더로 옮긴다
 //!   state\     PC 대시보드 자료(DB · 수집 — dashlocal). current 밖이라 업데이트 · 덮어쓰기에 끼지 않는다.
 //!              옛 자리(current\dashboard\state)의 실제 폴더는 처음 한 번 이리로 옮긴다(이름만 — dash_state_dir · move_state_out)
 //!
@@ -43,6 +44,14 @@ pub fn installed() -> bool {
     a.file_name()
         .is_some_and(|n| n.eq_ignore_ascii_case("current"))
         && a.parent().is_some_and(|p| p.join("Update.exe").is_file())
+}
+
+/// 윈도 설치판의 설치 폴더(`%LOCALAPPDATA%\JaenanGisang` — current 의 부모). 설치판이 아니면 None
+pub fn install_root() -> Option<PathBuf> {
+    if !cfg!(windows) || !installed() {
+        return None;
+    }
+    app_dir().parent().map(Path::to_path_buf)
 }
 
 fn carry_dir(app: &Path) -> PathBuf {
@@ -608,6 +617,7 @@ mod tests {
         w(oapp.join("main_prefs.json"), "prefs");
         w(oapp.join("dashboard/state/gnweather.db"), "db");
         w(old.join("notes/x.txt"), "note");
+        w(old.join(".gisang/api_keys.txt"), "keys");
         w(oapp.join("보고서/2026-12-11.hwpx"), "rep");
         w(old.join("Update.exe"), "velo");
         w(old.join("packages/x.nupkg"), "velo");
@@ -627,6 +637,7 @@ mod tests {
         assert_eq!(r(app.join("보고서/2026-12-11.hwpx")), "rep");
         assert_eq!(r(app.join("template/a.template")), "new", "실린 것은 새 판");
         assert_eq!(r(app.join("기상보고서.exe")), "new");
+        assert_eq!(r(new_root.join(".gisang/api_keys.txt")), "keys", "키 파일");
         assert_eq!(
             r(new_root.join("notes/x.txt")),
             "note",

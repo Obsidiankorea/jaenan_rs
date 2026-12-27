@@ -271,7 +271,7 @@ pub async fn open(mode: &str, server: &str) -> Result<(), String> {
             }
             let kma = "https://apihub-pub.kma.go.kr";
             c.env("GN_STATE", &state)
-                .env("GN_KEYS_FILE", home::key_file())
+                .env("GN_KEYS_FILE", home::key_file_now())
                 .env("GN_UPSTREAM", "http://127.0.0.1:9")
                 .env("GN_NO_PYTHON", "1")
                 .env("GN_WRITE", "1")

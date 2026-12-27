@@ -66,7 +66,7 @@ rust/                       cargo 작업공간(이 저장소 안)
 | holidays | 공휴일 표(직접) | 1개 파일 |
 | rhwp.exe · node · `*.mjs` | **`rhwp` 크레이트** | node(71MB) · rhwp.exe(78MB) 가 빠진다 |
 | velopack(파이썬) | `velopack` 크레이트 | 넘겨받기 규칙(`shipped.txt` · `_carry`)은 그대로 |
-| json · zip | serde_json · zip | 설정 파일(`main_prefs.json` · `emergency_prefs.json` · `~/.gisang/api_keys.txt`)은 **꼴 그대로** — 업데이트해도 설정이 산다 |
+| json · zip | serde_json · zip | 설정 파일(`main_prefs.json` · `emergency_prefs.json` · `api_keys.txt` — 자리는 docs/WINDOWS.md "키 파일")은 **꼴 그대로** — 업데이트해도 설정이 산다 |
 
 ## 단계
 

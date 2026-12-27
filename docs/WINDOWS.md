@@ -18,6 +18,7 @@ PC 앱은 `app/`(상자 `jaenan-app`, 실행 파일 `JaenanGisang`) — Tauri 2 
 | 설치 자리 | `%LOCALAPPDATA%\JaenanGisang\current\`(관리자 권한 없이) · 바탕화면 · 시작 메뉴 바로가기 |
 | 업데이트 | 공개 배포 저장소 `Obsidiankorea/jaenan-report-release` 릴리즈(`app/src/update.rs` `RELEASE_REPO`) — 업데이트 때 `shipped.txt` 에 없는 파일(설정 · 로그 …)과 `api_keys.txt` · `main_prefs.json` · `emergency_prefs.json` 은 넘겨받는다 |
 | 실리는 것 | exe · `template/`(깃에 있는 것, `template/samples` 빼고) · `samples/index.json`(사례 녹화 `.json.gz` 는 처음 누를 때 릴리즈 `samples` 에서 받는다 — `app/src/sample.rs`) · `shipped.txt` |
+| 키 파일 | 새로 깐 PC 는 `%LOCALAPPDATA%\JaenanGisang\.gisang\api_keys.txt`(앱이 폴더를 미리 만든다 — `current` 밖이라 업데이트에 끼지 않고, 덮어쓰기 설치 때는 새 폴더로 옮긴다. 제거하면 같이 지워진다). 이미 `~/.gisang` 이나 `current\` 에 두고 쓰던 PC 는 그대로. 설정 › API 키 '키 파일 위치'에서 아무 파일 · 폴더나 고를 수 있다(`main_prefs.json` 의 `keys_file`, 차례는 `app/src/home.rs` `key_order`) |
 | 빼는 것 | `api_keys.txt` · `wiki_seed.zip` — `vpk --exclude` 로 빼고, 묶은 뒤 nupkg · zip · Setup.exe 를 한 번 더 뒤져 있으면 멈춘다 |
 | 그림 | `deploy/installer/icon.ico` · `splash.png`(다 만든 것 — 원본 `art.html`. 그리던 `build_art.py` 는 파이썬이라 옛 저장소에 남았다) |
 

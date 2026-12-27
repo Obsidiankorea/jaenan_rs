@@ -32,6 +32,7 @@ fn main() {
         std::process::exit(code); // 한글 조판 일꾼(--hwp-job) — 창 없이 한글 일만 하고 끝난다
     }
     update::startup(); // Velopack 신호(설치 · 업데이트 · 제거)면 여기서 끝난다 · 넘겨받은 설정 되가져오기
+    home::make_keys_dir(); // 키 파일을 넣을 설치 폴더 .gisang\
     home::sync_bundle(); // 맥 설치판 — 앱 묶음에 실린 서식 · 견본을 쓰는 자리(~/Library/Application Support)로
     jaenan_core::rtable::set_prefs_dir(home::root()); // 실측 매분 창(min_window) · logs/매분지연.csv
     tauri::Builder::default()

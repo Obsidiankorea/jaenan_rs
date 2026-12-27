@@ -2,7 +2,8 @@
 //!
 //! - 앱 폴더: `JAENAN_HOME` → (개발 빌드) 저장소 뿌리 → exe 옆. 파이썬 `emergency/config._base_dir` 와 같은 뜻
 //! - `main_prefs.json` · `emergency_prefs.json` · `template/save_config.json` · `output/` · `logs/jobs/`
-//! - 키: `~/.gisang/api_keys.txt`(또는 `GISANG_KEYS`) > 앱 폴더 `api_keys.txt` > 환경변수 — `config.py` 와 같은 차례
+//! - 키 `api_keys.txt`: 설정 › API 키에서 고른 자리. 안 골랐으면 `GISANG_KEYS` > 설치 폴더 `.gisang\` > 내 폴더 `~/.gisang/` > 앱 폴더 —
+//!   있는 것을 쓴다(뒤의 둘은 옛 자리 — 쓰던 PC 는 그대로). 하나도 없으면 설치 폴더 `.gisang\` 에 새로. 파일에 없으면 환경변수
 
 use serde_json::{Map, Value};
 use std::path::PathBuf;
@@ -168,45 +169,213 @@ pub fn save_config() -> Map<String, Value> {
     read_json(root().join("template").join("save_config.json"))
 }
 
-fn key_files() -> Vec<PathBuf> {
-    let mut files = vec![];
-    if let Ok(p) = std::env::var("GISANG_KEYS") {
-        files.push(PathBuf::from(p));
-    }
-    if let Some(h) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
-        files.push(PathBuf::from(h).join(".gisang").join("api_keys.txt"));
-    }
-    files.push(root().join("api_keys.txt"));
-    files
+/// 키 파일 이름
+const KEYS_NAME: &str = "api_keys.txt";
+/// 설정 › API 키에서 고른 키 파일 자리 — main_prefs.json 의 이 이름(비었으면 안 고름)
+pub const KEYS_PREF: &str = "keys_file";
+
+/// 키를 어디서 읽고 어디에 쓰나
+#[derive(Debug, Clone, PartialEq)]
+pub struct KeyPlace {
+    /// 읽는 차례 — 앞 파일에 없는 이름은 다음 파일에서
+    pub read: Vec<PathBuf>,
+    /// 저장하는 파일(아직 없을 수 있다)
+    pub write: PathBuf,
+    /// 설정에서 고른 자리인가
+    pub chosen: bool,
 }
 
-/// 실제로 읽고 쓸 api_keys.txt — 있는 것 중 첫째(공용 → 앱 폴더), 아무것도 없으면 앱 폴더에 새로(config.api_keys_path)
+impl KeyPlace {
+    /// 지금 실제로 읽는 파일
+    pub fn now(&self) -> Option<&PathBuf> {
+        self.read.iter().find(|p| p.is_file())
+    }
+}
+
+/// 새 키 자리 `.gisang\` — 윈도 설치판은 설치 폴더 바로 아래(`%LOCALAPPDATA%\JaenanGisang\.gisang`, 업데이트 때 통째로 바뀌는
+/// current 밖), 아니면 앱 폴더 안. 내 폴더(`~/.gisang`)는 윈도에서 찾아 들어가기 번거롭다(사용자 2026-12-27)
+pub fn keys_dir() -> PathBuf {
+    crate::update::install_root()
+        .unwrap_or_else(root)
+        .join(".gisang")
+}
+
+/// (윈도 설치판) 키 파일을 넣을 폴더를 미리 만들어 둔다 — 파일은 만들지 않는다(빈 파일이 옛 자리를 가리지 않게)
+pub fn make_keys_dir() {
+    if crate::update::install_root().is_some() {
+        let _ = std::fs::create_dir_all(keys_dir());
+    }
+}
+
+/// 고르지 않았을 때 찾는 차례 — `GISANG_KEYS` → 설치 폴더 `.gisang` → 앱 폴더 `.gisang` → 내 폴더 `~/.gisang` → 앱 폴더.
+/// 뒤의 둘이 옛 자리다 — 이미 거기 두고 쓰던 PC 는 앞자리에 파일이 없으니 그대로 읽고 그대로 저장한다
+fn key_order(
+    env: Option<PathBuf>,
+    keys_dir: &std::path::Path,
+    root: &std::path::Path,
+    home: Option<PathBuf>,
+) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = vec![];
+    for p in [
+        env,
+        Some(keys_dir.join(KEYS_NAME)),
+        Some(root.join(".gisang").join(KEYS_NAME)),
+        home.map(|h| h.join(".gisang").join(KEYS_NAME)),
+        Some(root.join(KEYS_NAME)),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if !v.contains(&p) {
+            v.push(p);
+        }
+    }
+    v
+}
+
+/// 고른 파일이 있으면 그것 하나만. 고른 자리에 아직 없으면(처음 · 꺼진 드라이브) 읽기는 찾는 차례대로, 저장은 고른 자리에.
+/// 안 골랐으면 있는 것 중 첫째, 하나도 없으면 새 자리
+fn key_plan(chosen: Option<PathBuf>, order: Vec<PathBuf>, fresh: PathBuf) -> KeyPlace {
+    match chosen {
+        Some(p) if there(&p) => KeyPlace {
+            read: vec![p.clone()],
+            write: p,
+            chosen: true,
+        },
+        Some(p) => KeyPlace {
+            read: order,
+            write: p,
+            chosen: true,
+        },
+        None => KeyPlace {
+            write: order.iter().find(|p| p.is_file()).cloned().unwrap_or(fresh),
+            read: order,
+            chosen: false,
+        },
+    }
+}
+
+/// 고른 파일이 지금 있나 — 꺼진 공용 폴더(네트워크 드라이브)는 없다는 답이 몇 초 걸린다. 키는 자주 읽으니, 늦게 실패하면 1분 동안 다시 묻지 않는다
+fn there(p: &std::path::Path) -> bool {
+    use std::time::{Duration, Instant};
+    static GONE: std::sync::Mutex<Option<(PathBuf, Instant)>> = std::sync::Mutex::new(None);
+    let mut gone = GONE.lock().unwrap_or_else(|e| e.into_inner());
+    if gone
+        .as_ref()
+        .is_some_and(|(q, at)| q == p && at.elapsed() < Duration::from_secs(60))
+    {
+        return false;
+    }
+    let t0 = Instant::now();
+    let ok = p.is_file();
+    *gone =
+        (!ok && t0.elapsed() > Duration::from_millis(800)).then(|| (p.to_owned(), Instant::now()));
+    ok
+}
+
+pub fn key_place() -> KeyPlace {
+    let chosen = read_json(root().join("main_prefs.json"))
+        .get(KEYS_PREF)
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from);
+    let dir = keys_dir();
+    let order = key_order(
+        std::env::var_os("GISANG_KEYS")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from),
+        &dir,
+        &root(),
+        std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(PathBuf::from),
+    );
+    key_plan(chosen, order, dir.join(KEYS_NAME))
+}
+
+/// 저장할 키 파일
 pub fn key_file() -> PathBuf {
-    key_files()
-        .into_iter()
-        .find(|p| p.exists())
-        .unwrap_or_else(|| root().join("api_keys.txt"))
+    key_place().write
+}
+
+/// 지금 읽는 키 파일 — 하나도 없으면 저장할 자리(PC 대시보드에 넘긴다)
+pub fn key_file_now() -> PathBuf {
+    let p = key_place();
+    p.now().cloned().unwrap_or(p.write)
+}
+
+/// 키 파일 글 — 메모장이 앞에 붙이는 BOM 을 떼고, UTF-8 이 아니어도(옛 메모장 ANSI 의 한글 주석) 키 줄은 읽는다
+fn key_text(b: &[u8]) -> String {
+    let b = b.strip_prefix(b"\xef\xbb\xbf").unwrap_or(b);
+    String::from_utf8_lossy(b).into_owned()
+}
+
+fn key_in(text: &str, name: &str) -> Option<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| l.split_once('='))
+        .find(|(k, v)| k.trim() == name && !v.trim().is_empty())
+        .map(|(_, v)| v.trim().trim_matches('"').to_string())
+}
+
+/// 키 파일처럼 생겼나 — `대문자이름=값` 줄이 하나라도 있다
+fn looks_like_keys(text: &str) -> bool {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| l.split_once('='))
+        .any(|(k, _)| {
+            let k = k.trim();
+            k.len() >= 3
+                && k.bytes()
+                    .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+        })
+}
+
+/// 사용자가 고르거나 적은 자리 → 쓸 키 파일. 폴더면 그 안의 api_keys.txt. 엉뚱한 파일은 받지 않는다([키 저장]이 덮어쓴다)
+pub fn check_key_path(raw: &str) -> Result<PathBuf, String> {
+    let t = raw.trim().trim_matches('"').trim(); // 탐색기 '경로로 복사'는 따옴표가 붙는다
+    let mut p = PathBuf::from(t);
+    if !p.is_absolute() {
+        return Err("전체 경로로 적어 주세요 — 예: C:\\키\\api_keys.txt".into());
+    }
+    if p.is_dir() {
+        p = p.join(KEYS_NAME);
+    }
+    match std::fs::metadata(&p) {
+        Ok(m) => {
+            let not = || "키 파일이 아닌 것 같습니다 — '이름=값' 줄이 없습니다".to_string();
+            if !m.is_file() || m.len() > 256 * 1024 {
+                return Err(not());
+            }
+            let b = std::fs::read(&p).map_err(|e| format!("파일을 읽지 못했습니다 — {e}"))?;
+            let t = key_text(&b);
+            if !t.trim().is_empty() && !looks_like_keys(&t) {
+                return Err(not());
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if !p.parent().is_some_and(|d| d.is_dir()) {
+                return Err("그런 폴더가 없습니다".into());
+            }
+            if p.extension().is_none() {
+                return Err("그런 파일이나 폴더가 없습니다".into());
+            }
+        }
+        Err(e) => return Err(format!("파일을 읽지 못했습니다 — {e}")),
+    }
+    Ok(p)
 }
 
 /// 키 하나 — 파일에서 `이름=값` 줄. 없으면 환경변수
 pub fn key(name: &str) -> String {
-    for f in key_files() {
-        if let Ok(t) = std::fs::read_to_string(&f) {
-            for line in t.lines() {
-                let line = line.trim();
-                if line.starts_with('#') {
-                    continue;
-                }
-                if let Some((k, v)) = line.split_once('=')
-                    && k.trim() == name
-                    && !v.trim().is_empty()
-                {
-                    return v.trim().trim_matches('"').to_string();
-                }
-            }
-        }
-    }
-    std::env::var(name).unwrap_or_default()
+    key_place()
+        .read
+        .iter()
+        .filter_map(|f| std::fs::read(f).ok())
+        .find_map(|b| key_in(&key_text(&b), name))
+        .unwrap_or_else(|| std::env::var(name).unwrap_or_default())
 }
 
 /// 보고서 서버 주소 — 설정 `weather_server_url`, 없으면 바깥 주소(server_sync.기본주소)
@@ -217,6 +386,100 @@ pub fn server_url() -> String {
         .map(|s| s.trim().trim_end_matches('/').to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "https://report.gisang.day".into())
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::*;
+
+    /// 새로 깐 PC 는 설치 폴더 .gisang, 쓰던 PC 는 쓰던 자리 그대로
+    #[test]
+    fn 키_파일을_찾는_차례() {
+        let d = std::env::temp_dir().join(format!("jaenan_keyplan_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (inst, cur, me) = (
+            d.join("JaenanGisang"),
+            d.join("JaenanGisang/current"),
+            d.join("me"),
+        );
+        let dir = inst.join(".gisang");
+        let fresh = dir.join(KEYS_NAME);
+        let order = key_order(None, &dir, &cur, Some(me.clone()));
+        assert_eq!(
+            order,
+            [
+                fresh.clone(),
+                cur.join(".gisang/api_keys.txt"),
+                me.join(".gisang/api_keys.txt"),
+                cur.join("api_keys.txt"),
+            ]
+        );
+        let plan = |c: Option<&PathBuf>| key_plan(c.cloned(), order.clone(), fresh.clone());
+        let put = |p: &PathBuf| {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, "ORG_API_KEY=1\n").unwrap();
+        };
+        // 하나도 없으면(새로 깐 PC) 설치 폴더 .gisang
+        assert_eq!(plan(None).write, fresh);
+        assert_eq!(plan(None).now(), None);
+        // 앱 폴더(AppData … current)에 두고 쓰던 PC, 내 폴더에 두고 쓰던 PC — 그대로
+        put(&order[3]);
+        assert_eq!(plan(None).write, order[3]);
+        put(&order[2]);
+        assert_eq!(plan(None).write, order[2]);
+        assert!(!plan(None).chosen);
+        // 설치 폴더 .gisang 에 직접 넣으면 그것이 먼저
+        put(&fresh);
+        assert_eq!(plan(None).now(), Some(&fresh));
+        // 고른 파일이 있으면 그것 하나만, 아직 없으면 읽기는 찾는 차례 · 저장은 고른 자리
+        let mine = d.join("내 키/keys.txt");
+        let p = plan(Some(&mine));
+        assert_eq!((p.now(), &p.write, p.chosen), (Some(&fresh), &mine, true));
+        put(&mine);
+        assert_eq!(plan(Some(&mine)).read, std::slice::from_ref(&mine));
+        // 개발 빌드 · 맥 — 설치 폴더 = 앱 폴더면 한 번만
+        assert_eq!(key_order(None, &cur.join(".gisang"), &cur, None).len(), 2);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn 고른_자리를_가린다() {
+        let d = std::env::temp_dir().join(format!("jaenan_keychk_{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let ask = |p: PathBuf| check_key_path(p.to_str().unwrap());
+        assert_eq!(ask(d.clone()).unwrap(), d.join(KEYS_NAME), "폴더");
+        assert_eq!(
+            ask(d.join("새 키.txt")).unwrap(),
+            d.join("새 키.txt"),
+            "아직 없는 파일"
+        );
+        assert!(
+            check_key_path("api_keys.txt")
+                .unwrap_err()
+                .contains("전체 경로")
+        );
+        assert!(
+            ask(d.join("없는 폴더/a.txt"))
+                .unwrap_err()
+                .contains("그런 폴더")
+        );
+        assert!(ask(d.join("없는것")).unwrap_err().contains("그런 파일이나"));
+        std::fs::write(d.join("빈.txt"), "").unwrap();
+        assert!(ask(d.join("빈.txt")).is_ok(), "빈 파일은 새 키 파일");
+        std::fs::write(d.join("큰.txt"), vec![b'A'; 300 * 1024]).unwrap();
+        assert!(ask(d.join("큰.txt")).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn 키_줄을_읽는다() {
+        let t = key_text(b"\xef\xbb\xbfORG_API_KEY = \"a=b\"\r\n#GN_URL=x\r\nEMPTY=\r\n");
+        assert_eq!(key_in(&t, "ORG_API_KEY").as_deref(), Some("a=b"));
+        assert_eq!(key_in(&t, "GN_URL"), None);
+        assert_eq!(key_in(&t, "EMPTY"), None);
+        assert!(looks_like_keys(&t));
+        assert!(!looks_like_keys("제목=보고서\nname=kim\n# ORG_API_KEY=1"));
+    }
 }
 
 #[cfg(test)]

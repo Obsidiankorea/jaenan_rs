@@ -87,6 +87,9 @@ pub async fn call(app: &tauri::AppHandle, ns: &str, f: &str, a: &[Value]) -> Res
         ("set_keys", "읽기") => Ok(keys_read()),
         ("set_keys", "저장") => keys_save(&arg(0)),
         ("set_keys", "확인") => Ok(keys_check(&s(&arg(0))).await),
+        ("set_keys", "자리") => Ok(keys_place()),
+        ("set_keys", "자리바꾸기") => keys_move(&s(&arg(0))),
+        ("set_keys", "폴더열기") => keys_open(app),
         ("set_source", "읽기") => Ok(source_read()),
         // 일일상황보고 2쪽 — 고른 행안부 일일상황 파일의 대처상황 묶음 · 주요 사고(옵션 창 고르기 목록)
         // 행안부 — 인자는 보고일 'yymmdd'(옛 꼴) 또는 'yyyymmdd'
@@ -559,6 +562,58 @@ fn keys_read() -> Value {
     )
 }
 
+/// 키 파일 자리 — {path 저장할 파일, exists, chosen 고른 자리인가, reading 고른 자리에 아직 없어 대신 읽는 파일, fresh 기본 자리, is_fresh}
+fn keys_place() -> Value {
+    let p = home::key_place();
+    let fresh = home::keys_dir().join("api_keys.txt");
+    let exists = p.write.is_file();
+    let reading = (p.chosen && !exists)
+        .then(|| p.now().map(|x| x.to_string_lossy().into_owned()))
+        .flatten();
+    json!({
+        "path": p.write.to_string_lossy(),
+        "exists": exists,
+        "chosen": p.chosen,
+        "reading": reading,
+        "fresh": fresh.to_string_lossy(),
+        "is_fresh": p.write == fresh,
+    })
+}
+
+/// 키 파일 자리 바꾸기 — 빈 글이면 고른 것을 풀어 찾는 차례대로. 파일은 만들거나 옮기지 않는다([키 저장]이 만든다)
+fn keys_move(raw: &str) -> Result<Value, String> {
+    let to = if raw.trim().is_empty() {
+        String::new()
+    } else {
+        let fresh = home::keys_dir();
+        if std::path::Path::new(raw.trim()).starts_with(&fresh) {
+            let _ = std::fs::create_dir_all(&fresh); // 기본 위치는 폴더가 없으면 만들어 준다
+        }
+        home::check_key_path(raw)?.to_string_lossy().into_owned()
+    };
+    let mut ch = Map::new();
+    ch.insert(home::KEYS_PREF.into(), json!(to));
+    save(ch)?;
+    Ok(keys_place())
+}
+
+/// 키 파일이 있는(있을) 폴더를 탐색기로
+fn keys_open(app: &tauri::AppHandle) -> Result<Value, String> {
+    use tauri_plugin_opener::OpenerExt;
+    let f = home::key_file();
+    let d = f.parent().ok_or("폴더를 모르겠습니다")?;
+    if d == home::keys_dir() {
+        std::fs::create_dir_all(d).map_err(|e| format!("폴더를 못 만들었습니다 — {e}"))?;
+    }
+    if !d.is_dir() {
+        return Err("그 폴더가 지금 없습니다".into());
+    }
+    app.opener()
+        .open_path(d.to_string_lossy(), None::<&str>)
+        .map_err(|e| e.to_string())?;
+    Ok(json!(true))
+}
+
 fn keys_save(v: &Value) -> Result<Value, String> {
     let names: Vec<String> = SCHEMA["keys"]
         .as_array()
@@ -580,11 +635,37 @@ fn keys_save(v: &Value) -> Result<Value, String> {
     write_keys(&vals)
 }
 
-/// api_keys.txt 에 `이름=값` 줄을 바꿔 넣는다(없으면 끝에 더하고, 다른 줄 · 주석은 그대로) — 임시 파일에 다 쓴 뒤 바꿔 넣는다
+/// api_keys.txt 에 `이름=값` 줄을 바꿔 넣는다(없으면 끝에 더하고, 다른 줄 · 주석은 그대로) — 임시 파일에 다 쓴 뒤 바꿔 넣는다.
+/// 저장할 자리에 아직 없으면(새로 고른 자리) 지금 읽던 파일을 바탕으로 만든다 — 화면에 없는 키도 따라온다. 읽던 파일은 그대로 둔다
 fn write_keys(vals: &[(String, String)]) -> Result<Value, String> {
-    let path = home::key_file();
-    let text =
-        std::fs::read_to_string(&path).unwrap_or_else(|_| "# 기상청 API 키 설정 파일".into());
+    let place = home::key_place();
+    let path = place.write.clone();
+    let from = if path.is_file() {
+        Some(path.clone())
+    } else {
+        place.now().cloned()
+    };
+    let text = match from {
+        None => "# 기상청 API 키 설정 파일".to_string(),
+        Some(f) => {
+            let b = std::fs::read(&f).map_err(|e| {
+                format!(
+                    "키 파일을 읽지 못해 저장하지 않았습니다 — {} ({e})",
+                    f.display()
+                )
+            })?;
+            // 못 읽는 글자를 버리고 덮어쓰면 주석이 깨진다
+            String::from_utf8(b).map_err(|_| {
+                format!(
+                    "키 파일이 UTF-8 이 아니라 저장하지 않았습니다 — 메모장에서 {} 을(를) 열어 '다른 이름으로 저장 › 인코딩 UTF-8' 로 바꿔 주세요",
+                    f.display()
+                )
+            })?
+        }
+    };
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d).map_err(|e| format!("폴더를 못 만들었습니다 — {e}"))?;
+    }
     let text = text.trim_start_matches('\u{feff}');
     let mut left: Vec<(String, String)> = vals.to_vec();
     let mut out = vec![];
@@ -607,12 +688,7 @@ fn write_keys(vals: &[(String, String)]) -> Result<Value, String> {
     std::fs::write(&tmp, out.join("\n").trim_end().to_string() + "\n")
         .map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
-    Ok(json!(format!(
-        "저장됨 ({})",
-        path.file_name()
-            .map(|x| x.to_string_lossy())
-            .unwrap_or_default()
-    )))
+    Ok(json!(format!("저장됨 ({})", path.display())))
 }
 
 // ── 설정 › 자료 받는 곳 ──
@@ -774,6 +850,79 @@ mod tests {
 
     fn obj(v: Value) -> Map<String, Value> {
         v.as_object().cloned().unwrap()
+    }
+
+    /// 새 자리를 고르면 [키 저장]이 거기 만들고, 화면에 없는 키 · 주석도 따라온다. 읽던 파일은 그대로 남는다
+    #[test]
+    fn 고른_자리에_키_파일을_만든다() {
+        let d = std::env::temp_dir().join(format!("jaenan_keys_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (app, other) = (d.join("app"), d.join("다른 곳"));
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        home::set_test_root(Some(app.clone()));
+        // 기본 위치(앱 폴더 .gisang)에 두고 쓰던 파일 — 이 시험 PC 의 ~/.gisang 보다 앞이라 다른 파일은 안 본다
+        let old = home::keys_dir().join("api_keys.txt");
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        let before = "\u{feff}# 내 키\nORG_API_KEY=aaa\nGN_URL=http://x\n";
+        std::fs::write(&old, before).unwrap();
+        assert_eq!(home::key("ORG_API_KEY"), "aaa");
+        let at = keys_place();
+        assert_eq!(
+            (&at["exists"], &at["chosen"], &at["is_fresh"]),
+            (&json!(true), &json!(false), &json!(true))
+        );
+
+        // 폴더를 고르면 그 안의 api_keys.txt — 아직 없으니 쓰던 것을 읽는다
+        let at = keys_move(other.to_str().unwrap()).unwrap();
+        let new = other.join("api_keys.txt");
+        assert_eq!(at["path"], json!(new.to_string_lossy()));
+        assert_eq!(
+            (&at["exists"], &at["chosen"]),
+            (&json!(false), &json!(true))
+        );
+        assert_eq!(at["reading"], json!(old.to_string_lossy()));
+        assert_eq!(home::key("ORG_API_KEY"), "aaa");
+        keys_save(&json!({"ORG_API_KEY": "bbb", "HRFCO_KEY": "ccc"})).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&new).unwrap(),
+            "# 내 키\nORG_API_KEY=bbb\nGN_URL=http://x\nHRFCO_KEY=ccc\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&old).unwrap(),
+            before,
+            "읽던 파일은 그대로"
+        );
+        assert_eq!(home::key("ORG_API_KEY"), "bbb");
+        assert_eq!(home::key_file_now(), new);
+
+        // 풀면 쓰던 자리로
+        let at = keys_move("").unwrap();
+        assert_eq!(at["path"], json!(old.to_string_lossy()));
+        assert_eq!(home::key("ORG_API_KEY"), "aaa");
+
+        // 엉뚱한 파일은 고를 수 없고, UTF-8 이 아닌 키 파일은 덮어쓰지 않는다
+        let doc = other.join("메모.txt");
+        std::fs::write(&doc, "오늘 할 일 = 보고서").unwrap();
+        assert!(
+            keys_move(doc.to_str().unwrap())
+                .unwrap_err()
+                .contains("키 파일이 아닌")
+        );
+        assert!(!home::key_place().chosen, "거절하면 그대로");
+        let ansi = other.join("옛 메모장.txt");
+        let raw = b"# \xb1\xe2\xbb\xf3\r\nORG_API_KEY=ddd\r\n"; // CP949 '기상'
+        std::fs::write(&ansi, raw).unwrap();
+        keys_move(&format!("\"{}\"", ansi.display())).unwrap(); // 탐색기 '경로로 복사'의 따옴표
+        assert_eq!(home::key("ORG_API_KEY"), "ddd");
+        assert!(
+            keys_save(&json!({"ORG_API_KEY": "eee"}))
+                .unwrap_err()
+                .contains("UTF-8")
+        );
+        assert_eq!(std::fs::read(&ansi).unwrap(), raw);
+        home::set_test_root(None);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// 2026-12-04 — 판은 파일 그대로(스방 선택을 가리지 않는다), 가린 값은 실행용 사본에만
