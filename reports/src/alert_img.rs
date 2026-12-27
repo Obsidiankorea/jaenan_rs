@@ -293,6 +293,8 @@ pub enum Style {
     PreCount,
     PreRegion,
     PreSup,
+    /// 받지 못한 것(빨강)
+    Miss,
 }
 pub type Line = Vec<(String, Style)>;
 
@@ -636,6 +638,7 @@ impl Pen<'_> {
 
 const BLUE: [u8; 3] = [0, 90, 200];
 const BLUE_LT: [u8; 3] = [95, 150, 220];
+const RED: [u8; 3] = [214, 40, 40];
 
 /// 스타일 → (굵게, 크기, 글자색, 위로)
 fn style(s: Style) -> (bool, f32, [u8; 3], f32) {
@@ -653,6 +656,7 @@ fn style(s: Style) -> (bool, f32, [u8; 3], f32) {
         PreTime => (false, 15.0, [110, 140, 190], 0.0),
         PreRegion => (false, 15.0, BLUE, 0.0),
         PreSup => (false, 10.0, BLUE, -3.0),
+        Miss => (false, 15.0, RED, 0.0),
     }
 }
 
@@ -828,11 +832,11 @@ pub fn make(
     }
     let tmef = if a.valid_only { 0 } else { 1 };
     let mut tiles: Vec<(String, image::RgbImage)> = vec![];
+    let mut lost: Vec<String> = vec![]; // 지도를 못 받은 특보 종류
     for c in &codes {
-        if let Some(b) = map_of(ctx, &now_tm, c, tmef)
-            && let Ok(im) = image::load_from_memory(&b)
-        {
-            tiles.push((c.clone(), im.to_rgb8()));
+        match map_of(ctx, &now_tm, c, tmef).and_then(|b| image::load_from_memory(&b).ok()) {
+            Some(im) => tiles.push((c.clone(), im.to_rgb8())),
+            None => lost.push(code_name(c)),
         }
     }
     if a.prelim && a.base.is_none() {
@@ -849,20 +853,35 @@ pub fn make(
     let cap_h = 30u32;
     let (reg, bold) = font_pair().ok_or("한글 글꼴을 찾지 못했습니다")?;
     let fonts = Fonts { reg, bold };
-    let al = gather(ctx, &now_tm).unwrap_or_else(|| {
-        log.push("[모자이크] 특보 지역목록 수집 실패(목록 생략)".into());
-        vec![]
-    });
+    // 지역 목록을 못 받은 것(None)과 특보가 없는 것(빈 목록)은 다르다 — 못 받았으면 '없음' 이라고 쓰지 않는다
+    let al = gather(ctx, &now_tm);
+    if al.is_none() {
+        log.push("[모자이크] 특보 지역목록 수집 실패".into());
+        jaenan_core::temps::push_note(
+            "특보 지역 목록을 받지 못함 — 특보 지도 아래에 그렇게 적음. 날씨누리에서 직접 확인"
+                .into(),
+        );
+    }
+    if !lost.is_empty() {
+        log.push(format!("[모자이크] 못 받은 지도: {}", lost.join(", ")));
+        jaenan_core::temps::push_note(format!(
+            "특보 지도를 받지 못함({}) — 그림에서 빠짐. 날씨누리에서 직접 확인",
+            lost.join(" · ")
+        ));
+    }
     let pad = 6u32;
     let line_h = 20u32;
     let text_w = (tw - 2 * pad) as f32;
     let tile_lines: Vec<Vec<Line>> = tiles
         .iter()
         .map(|(code, _)| {
-            let src = if code == "PRE" {
-                prelim_lines(&al, false, a.show_places)
-            } else {
-                region_lines(code, &al, &args, &now_tm)
+            let src = match &al {
+                None => vec![vec![(
+                    "(지역 목록을 받지 못함 — 직접 확인)".into(),
+                    Style::Miss,
+                )]],
+                Some(al) if code == "PRE" => prelim_lines(al, false, a.show_places),
+                Some(al) => region_lines(code, al, &args, &now_tm),
             };
             src.iter().flat_map(|r| wrap(&fonts, r, text_w)).collect()
         })
@@ -875,7 +894,7 @@ pub fn make(
     let pre: Vec<Line> = if tiles.iter().any(|t| t.0 == "PRE") {
         vec![]
     } else {
-        prelim_lines(&al, true, a.show_places)
+        prelim_lines(al.as_ref().unwrap_or(&vec![]), true, a.show_places)
             .iter()
             .flat_map(|r| wrap(&fonts, r, (canvas_w - 2 * pad) as f32))
             .collect()
@@ -885,8 +904,30 @@ pub fn make(
     } else {
         pre.len() as u32 * line_h + 2 * pad
     };
-    let mut img =
-        RgbImage::from_pixel(canvas_w, rows as u32 * cell_h + pre_h, Rgb([255, 255, 255]));
+    // 못 받은 지도 — 빠진 것이 있을 때만 맨 아래에 한 줄(그 특보가 없는 것처럼 보이지 않게)
+    let miss: Vec<Line> = if lost.is_empty() {
+        vec![]
+    } else {
+        let mut l: Line = vec![("받지 못한 지도: ".into(), Style::Miss)];
+        for (i, n) in lost.iter().enumerate() {
+            l.push((
+                format!("{}{n}", if i > 0 { " · " } else { "" }),
+                Style::Miss,
+            ));
+        }
+        l.push((" — 날씨누리에서 직접 확인".into(), Style::Miss));
+        wrap(&fonts, &l, (canvas_w - 2 * pad) as f32)
+    };
+    let miss_h = if miss.is_empty() {
+        0
+    } else {
+        miss.len() as u32 * line_h + 2 * pad
+    };
+    let mut img = RgbImage::from_pixel(
+        canvas_w,
+        rows as u32 * cell_h + pre_h + miss_h,
+        Rgb([255, 255, 255]),
+    );
     let title = Pen {
         font: &fonts.reg,
         em: 20.0,
@@ -922,6 +963,10 @@ pub fn make(
             draw_line(&mut img, &fonts, pad as f32, ty as f32, l);
             ty += line_h;
         }
+    }
+    for (i, l) in miss.iter().enumerate() {
+        let y = rows as u32 * cell_h + pre_h + pad + i as u32 * line_h;
+        draw_line(&mut img, &fonts, pad as f32, y as f32, l);
     }
     log.push(format!("특보 모자이크 이미지 저장 완료 ({cols}x{rows})"));
     let mut out = vec![];
