@@ -5,7 +5,7 @@
 //! - 둘 다 받으면(또는 07:40 이 지나면 있는 것만으로) **06:20 이후** 보고서를 만든다 — 기준 일시 06:00
 //!   (머리는 07시 보고, 기온 · 강수량 · 다우지점은 06시 자료). 기상청 06시 현재기온이 아직 없으면 보내지 않고 5분 뒤 다시 만든다.
 //! - 만든 한글 파일을 **문서**로, 요약(못 받은 자료 · 📢 알림 먼저, 넣은 사건 · AI 까닭)을 그 설명 글로 텔레그램 `daily_chats`(없으면 `allowed_chats`)에 보낸다.
-//!   텔레그램이 ok 라고 해야 '보냄' 이다 — 아니면 한 번 더, 그래도 안 되면 글만 보내고 기록에 '보내지 못함 — 까닭' 을 남긴다.
+//!   텔레그램이 ok 라고 해야 '보냄' 이다 — 아니면 다시(가지 않은 것이 분명할 때만), 그래도 안 되면 글만 보내고 기록에 '보내지 못함 — 까닭' 을 남긴다.
 //! - 한 날 한 번 — `done` 표지로 다시 켜져도(배포) 거듭 보내지 않는다. 끄기: `AUTO_DAILY=0`.
 //! - 시각 바꾸기: `AUTO_DAILY_FROM`(기본 06:15) · `AUTO_DAILY_BUILD`(06:20) · `AUTO_DAILY_UNTIL`(07:40).
 use std::path::{Path, PathBuf};
@@ -185,34 +185,58 @@ fn chats(app: &App) -> Vec<i64> {
     }
 }
 
-/// 한 번 더 보내 보기 전에 쉬는 시간
-const AGAIN: Duration = Duration::from_millis(if cfg!(test) { 10 } else { 15_000 });
+/// 다시 보내 보기 전에 쉬는 시간 — 거절이면 첫째만, 텔레그램에 아예 닿지 않으면(나스의 바깥 연결이 잠깐 끊긴 아침) 셋 다
+const AGAIN: [Duration; 3] = if cfg!(test) {
+    [Duration::from_millis(10); 3]
+} else {
+    [
+        Duration::from_secs(15),
+        Duration::from_secs(120),
+        Duration::from_secs(600),
+    ]
+};
 
-/// 보내고, 텔레그램이 ok 라고 하지 않으면 잠시 뒤 한 번 더. Err = 까닭(토큰 · 키는 가린 것)
-async fn twice<F: Future<Output = Value>>(app: &App, send: impl Fn() -> F) -> Result<(), String> {
-    let mut why = String::new();
-    for i in 0..2 {
-        if i > 0 {
-            tokio::time::sleep(AGAIN).await;
-        }
-        let r = send().await;
+/// 못 보낸 까닭(토큰 · 키는 가린 것)
+enum Miss {
+    /// 가지 않았다 — 텔레그램이 거절했거나 닿지 않았다
+    No(String),
+    /// 보냈는데 답이 끊겼다 — 갔을 수도 있으니 다시 보내지 않는다(같은 보고서가 두 번 간다)
+    Unsure(String),
+}
+
+/// 보내기 — 가지 않은 것이 분명할 때만 다시 보낸다
+async fn send<F: Future<Output = Value>>(app: &App, go: impl Fn() -> F) -> Result<(), Miss> {
+    let mut i = 0;
+    loop {
+        let r = go().await;
         if r["ok"] == true {
             return Ok(());
         }
-        why = app.mask(
+        let why = app.mask(
             r["description"]
                 .as_str()
                 .unwrap_or("텔레그램이 까닭을 적지 않음"),
         );
+        let off = why.ends_with("ConnectionError");
+        // 거절은 error_code 가 있는 답이거나 문 앞(HTTP 4xx · 5xx)에서 돌아온 것. 504 는 안에서 늦은 것이라 갔을 수도 있다
+        let refused = !r["error_code"].is_null() || (why.starts_with("HTTP ") && why != "HTTP 504");
+        if !off && !refused {
+            return Err(Miss::Unsure(why));
+        }
+        if i >= if off { AGAIN.len() } else { 1 } {
+            return Err(Miss::No(why));
+        }
+        tokio::time::sleep(AGAIN[i]).await;
+        i += 1;
     }
-    Err(why)
 }
 
-/// 보낸 결과 — 파일까지 닿은 곳 · 글만 닿은 곳 · 못 보낸 까닭
+/// 보낸 결과 — 파일까지 닿은 곳 · 글만 닿은 곳 · 갔는지 모르는 곳 · 까닭
 #[derive(Debug, Default, PartialEq)]
 pub struct Sent {
     file: usize,
     text: usize,
+    unsure: usize,
     why: Vec<String>,
 }
 
@@ -227,6 +251,10 @@ impl Sent {
     fn line(&self) -> String {
         let why = self.why.join(" · ");
         match (self.file, self.text) {
+            (f, t) if self.unsure > 0 => format!(
+                "일일상황보고 {f}곳 보냄 · {}곳은 답이 끊겨 갔는지 모름(글 {t}곳) — {why}",
+                self.unsure
+            ),
             (0, 0) => format!("일일상황보고 보내지 못함 — {why}"),
             (0, t) => format!("일일상황보고 파일은 보내지 못함(글만 {t}곳) — {why}"),
             (f, _) if why.is_empty() => format!("일일상황보고 보냄 — {f}곳"),
@@ -245,20 +273,26 @@ async fn tell(app: &Arc<App>, text: &str, files: &[PathBuf]) -> Sent {
     for cid in to {
         let mut body = text.to_string();
         if !files.is_empty() {
-            match twice(app, || app.bot.original(cid, files, text)).await {
+            let head = match send(app, || app.bot.original(cid, files, text)).await {
                 Ok(()) => {
                     s.file += 1;
                     continue;
                 }
-                Err(e) => s.failed(e),
-            }
-            body = format!(
-                "⚠️ 보고서 파일을 보내지 못해 글만 보냅니다 — PC 앱에서 [만들기]로 만들어 주세요\n{text}"
-            );
+                Err(Miss::No(e)) => {
+                    s.failed(e);
+                    "⚠️ 보고서 파일을 보내지 못해 글만 보냅니다 — PC 앱에서 [만들기]로 만들어 주세요"
+                }
+                Err(Miss::Unsure(e)) => {
+                    s.unsure += 1;
+                    s.failed(e);
+                    "⚠️ 보고서 파일이 갔는지 확인하지 못했습니다 — 바로 위에 파일이 없으면 PC 앱에서 [만들기]로 만들어 주세요"
+                }
+            };
+            body = format!("{head}\n{text}");
         }
-        match twice(app, || app.bot.say(cid, &body)).await {
+        match send(app, || app.bot.say(cid, &body)).await {
             Ok(()) => s.text += 1,
-            Err(e) => s.failed(e),
+            Err(Miss::No(e) | Miss::Unsure(e)) => s.failed(e),
         }
     }
     s
@@ -279,7 +313,19 @@ fn caption(day: NaiveDate, r: &Value, miss: &[Src], ai_note: &[String]) -> Strin
     };
     let (facts, mut notes): (Vec<&str>, Vec<&str>) =
         lines("marks").into_iter().partition(|l| l.starts_with('['));
-    for l in lines("notice") {
+    let gone = |l: &str| l.starts_with("받지 못한 자료");
+    let all = lines("notice");
+    for l in all
+        .iter()
+        .filter(|l| gone(l))
+        .chain(all.iter().filter(|l| !gone(l)))
+    {
+        // '… 칸이 비었다 — 기상청 fct_afs_wc 열: …' — 뒤의 열 이름은 고치는 사람 몫이라 글에는 앞말만. 통째로 못 받은 날은 '받지 못한 자료' 에 있다
+        let l = match l.split_once(" — 기상청 fct_") {
+            Some(_) if all.iter().any(|x| gone(x) && x.contains("중기예보")) => continue,
+            Some((a, _)) => a,
+            None => l,
+        };
         if !notes.contains(&l) {
             notes.push(l);
         }
@@ -302,8 +348,8 @@ fn caption(day: NaiveDate, r: &Value, miss: &[Src], ai_note: &[String]) -> Strin
         v.push("⚠️ 행안부 자료가 없어 2쪽 예방활동은 뺐습니다".into());
     }
     for l in notes.iter().take(6) {
-        // 한 줄이 길면(시군 이름이 늘어선 알림) 줄인다 — 여섯 줄이 1000자를 다 차지하지 않게
-        let mut s: String = l.chars().take(110).collect();
+        // 한 줄이 길면(시군 이름이 늘어선 알림) 줄인다 — 여섯 줄이 1000자를 다 차지하지 않게. 못 받은 자료 줄은 끝의 '직접 확인하세요' 까지
+        let mut s: String = l.chars().take(if gone(l) { 240 } else { 110 }).collect();
         if s.len() < l.len() {
             s.push('…');
         }
@@ -461,6 +507,8 @@ pub async fn run(app: Arc<App>) {
                 tokio::time::sleep(Duration::from_secs(300)).await;
             }
             Step::Build => {
+                // 만들기부터 보내기까지 /health 의 busy 에 센다 — 보내는(다시 보내기를 기다리는) 사이에 배포가 서버를 갈아 끼우지 않게
+                let held = app.queue.hold();
                 // 표지를 먼저 — 만들다 실패해도 같은 날 거듭 보내지 않는다(실패는 알린다)
                 let _ = tokio::fs::create_dir_all(dir(&conf, day)).await;
                 let _ = tokio::fs::write(done_mark(&conf, day), now.to_string()).await;
@@ -470,6 +518,7 @@ pub async fn run(app: Arc<App>) {
                     Err(e) if e.starts_with(RETRY) => {
                         tracing::info!("[아침 자동] {} — 5분 뒤 다시", &e[RETRY.len()..]);
                         let _ = tokio::fs::remove_file(done_mark(&conf, day)).await;
+                        drop(held);
                         tokio::time::sleep(Duration::from_secs(300)).await;
                     }
                     Err(e) => {
@@ -549,7 +598,7 @@ mod telegram {
         NaiveDate::from_ymd_opt(2026, 12, 14).unwrap()
     }
 
-    /// 가짜 서버 — 받은 것(메서드, 본문)을 적고, `bad` 에 든 메서드는 거절한다
+    /// 가짜 서버 — 받은 것(메서드, 본문)을 적고, `bad` 에 든 메서드는 거절한다('!메서드' 는 받고 나서 답 없이 끊는다)
     struct Fake {
         got: Mutex<Vec<(String, String)>>,
         bad: Vec<&'static str>,
@@ -578,6 +627,12 @@ mod telegram {
             .lock()
             .unwrap()
             .push((method.clone(), String::from_utf8_lossy(&b).to_string()));
+        assert!(
+            !f.bad
+                .iter()
+                .any(|m| m.strip_prefix('!') == Some(method.as_str())),
+            "(시험) 받고 나서 답 없이 끊는다"
+        );
         if bad {
             // 실제 꼴 + 주소가 섞여 오더라도 토큰이 기록에 남지 않는지 보려고
             let tok = format!("123456789:{}", "A".repeat(35));
@@ -657,6 +712,77 @@ mod telegram {
             "{}",
             s.line()
         );
+    }
+
+    /// 텔레그램이 받았는데 답만 끊긴 것 — 다시 보내면 같은 보고서가 두 번 간다
+    #[tokio::test(flavor = "multi_thread")]
+    async fn 답만_끊기면_다시_보내지_않는다() {
+        let (a, f) = app("tg-cut", json!([5]), &["!sendDocument"]).await;
+        let s = tell(&a, "요약 글", &hwpx(&a)).await;
+        assert_eq!(
+            f.methods(),
+            ["sendDocument", "sendMessage"],
+            "파일은 한 번만"
+        );
+        let b = f.body(1);
+        assert!(
+            b.contains("갔는지 확인하지 못했습니다") && !b.contains("글만 보냅니다"),
+            "{b}"
+        );
+        assert!(
+            s.line()
+                .starts_with("일일상황보고 0곳 보냄 · 1곳은 답이 끊겨 갔는지 모름(글 1곳) — "),
+            "{}",
+            s.line()
+        );
+    }
+
+    /// 아예 닿지 않으면 가지 않은 것이 분명하다 — 늦게라도 몇 번 더
+    #[tokio::test(flavor = "multi_thread")]
+    async fn 닿지_않으면_여러_번_다시_보낸다() {
+        let (a, _) = app("tg-off", json!([5]), &[]).await;
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let api = format!("http://{}", l.local_addr().unwrap());
+        drop(l); // 듣는 것이 없는 자리
+        let bot = crate::telegram::Bot::with_api(&api);
+        let n = std::sync::atomic::AtomicUsize::new(0);
+        let r = send(&a, || {
+            n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            bot.say(5, "글")
+        })
+        .await;
+        assert!(matches!(r, Err(Miss::No(w)) if w.ends_with("ConnectionError")));
+        assert_eq!(n.into_inner(), 1 + AGAIN.len());
+    }
+
+    #[test]
+    fn 보내는_동안은_바쁘다고_센다() {
+        let q = |a: &App| a.queue.busy.load(std::sync::atomic::Ordering::SeqCst);
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let a = App::new(
+            crate::store::tests::conf("tg-busy"),
+            crate::keys::Keys::default(),
+            rt.handle().clone(),
+        );
+        let held = a.queue.hold();
+        assert_eq!(q(&a), 1);
+        drop(held);
+        assert_eq!(q(&a), 0);
+    }
+
+    /// 기상청이 통째로 안 되는 날 — 못 받은 자료 줄은 끝까지, 기상청 열 이름은 싣지 않는다
+    #[test]
+    fn 못_받은_자료_줄은_알림_맨_앞에_끝까지() {
+        let gone = "받지 못한 자료 — 기상특보 · 통보문 · 예상 강수량 · 현재기온 · 오늘 기온 · 내일 기온 · 오늘 파고 · 내일 파고 · 단기예보 날씨 · 중기예보 날씨 · 4일째 날씨 · 행안부 일일상황 · 강수량. 보고서의 빨간 글씨 칸을 직접 확인하세요";
+        let col = "중기예보 기온 칸이 비었다 — 기상청 fct_afs_wc 열: 11H20301 응답 없음";
+        let r = json!({"warn": [], "notice": [col, gone], "marks": []});
+        let c = caption(day(), &r, &[], &[]);
+        assert_eq!(c.lines().next().unwrap(), format!("📢 {gone}"));
+        assert!(!c.contains("fct_afs") && !c.contains("칸이 비었다"), "{c}");
+        // 그 칸만 빈 날(기상청이 열을 바꾼 날)은 앞말만
+        let r = json!({"warn": [], "notice": [col], "marks": []});
+        let c = caption(day(), &r, &[], &[]);
+        assert_eq!(c.lines().next().unwrap(), "📢 중기예보 기온 칸이 비었다");
     }
 
     #[test]

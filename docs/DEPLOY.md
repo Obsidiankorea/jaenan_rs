@@ -33,7 +33,7 @@ export PY=/mnt/user/appdata/jaenan-weather       # 파이썬 판 폴더(키 · �
 > 봇 · 감시는 갈아탄 뒤에 파이썬 판 설정으로 Rust 판이 이어받는다.
 
 `deploy.sh` 가 하는 일: 받기(ff-only) → 이미지 빌드(`jaenan-weather-rs:<해시>`, 빌드 문맥 = 저장소 뿌리) → 만들던 보고서가 끝나길(`/health` 의 `busy`, 최대 20분) 기다림 →
-컨테이너 갈아 끼움(`--restart always` · `--memory 6g` (환경변수 MEMORY 로 바꿈)) → 30초 안에 `/health` 가 `"engine":"rust"` 로 답하는지 → **켜지지 않거나 답이 없으면 앞 이미지로 스스로 되돌린다**
+컨테이너 갈아 끼움(`--restart always` · `--memory 6g` (환경변수 MEMORY 로 바꿈) · 보고서 하나의 시간 예산 20분(`GN_REPORT_TIMEOUT`)) → 30초 안에 `/health` 가 `"engine":"rust"` 로 답하는지 → **켜지지 않거나 답이 없으면 앞 이미지로 스스로 되돌린다**
 (되돌린 판도 답하는지 보고, 안 되면 세 번까지 켜 본다). 되돌릴 판은 그때 돌고 있던 것, 돌고 있지 않았으면 마지막으로 잘 뜬 판(`$D/deploy.good`)이다.
 `updater.sh` 는 1분마다 GitHub `main` 을 보고 바뀌었으면 `deploy.sh`(글 · `.github` · 윈도 묶음만 바뀌면 건너뛴다, 같은 판은 한 번만 해 본다. 빌드부터 실패한 판은 글만 바뀐 push 로도 다시 해 본다).
 이미지는 지금 판 · 바로 앞 판에 더해 셋을 남긴다. 두 스크립트의 시험은 `bash deploy/unraid/test.sh`(가짜 docker — `cargo test` 도 부른다).

@@ -132,7 +132,7 @@ WIKI_V=()
 run() {
   docker rm -f "$NAME" >/dev/null 2>&1 || true
   docker run -d --name "$NAME" --restart always --memory "${MEMORY:-6g}" -p "$PORT:8765" \
-    -e TZ=Asia/Seoul \
+    -e TZ=Asia/Seoul -e GN_REPORT_TIMEOUT="${GN_REPORT_TIMEOUT:-20}" \
     --add-host host.docker.internal:host-gateway \
     -e GN_MONITOR_URL="${GN_MONITOR_URL:-http://host.docker.internal:8002}" \
     -v "$CONF:/config" -v "$OUT:/output" \

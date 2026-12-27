@@ -205,14 +205,19 @@ impl Queue {
         v
     }
 
+    /// 만들기 밖의 일(아침 자동의 보내기)도 busy 에 센다 — 배포는 busy 가 0 일 때 서버를 갈아 끼운다. 쥐고 있는 동안만
+    pub(crate) fn hold(&self) -> impl Drop + '_ {
+        self.busy.fetch_add(1, Ordering::SeqCst);
+        Busy(&self.busy)
+    }
+
     /// 작업 하나(캐시 · 합치기 · 차례 포함) → 결과 JSON(`cached` 포함)
     pub async fn make(
         self: &Arc<Self>,
         job: &str,
         args: Map<String, Value>,
     ) -> Result<Value, RunError> {
-        self.busy.fetch_add(1, Ordering::SeqCst);
-        let _b = Busy(&self.busy);
+        let _b = self.hold();
         // 일일상황보고는 캐시 없이 늘 새로(손으로 바꾼 원자료 · 옵션 · 서식이 인자에 다 드러나지 않는다 — 사용자 2026-12-13)
         let key = if job == "daily" {
             format!(

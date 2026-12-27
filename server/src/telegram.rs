@@ -417,10 +417,10 @@ impl Bot {
         let fail = |e: reqwest::Error| {
             format!(
                 "텔레그램 {method} 호출 실패: {}",
-                if e.is_timeout() {
+                if e.is_connect() {
+                    "ConnectionError" // 닿지도 못했다(연결 시간 초과도) — 가지 않은 것이 분명하다
+                } else if e.is_timeout() {
                     "Timeout"
-                } else if e.is_connect() {
-                    "ConnectionError"
                 } else {
                     "RequestError"
                 }
