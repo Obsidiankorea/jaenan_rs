@@ -25,7 +25,7 @@
 | `samples/` | PC 앱 실제 사례 녹화(`index.json` + `.json.gz`) |
 | `golden/` · `fixtures/` | 기준 시험 자료(기준 값 · 녹화한 HTTP 응답) |
 | `Dockerfile` | 서버 이미지(빌드 문맥 = 저장소 뿌리) |
-| `deploy/unraid/` | `deploy.sh`(받기 · 빌드 · 기다렸다 갈아끼우기 · 되돌리기) · `updater.sh`(1분 갱신) |
+| `deploy/unraid/` | `deploy.sh`(받기 · 빌드 · 기다렸다 갈아끼우기 · 안 뜨면 되돌리기, `--to <해시>` 앞 판으로) · `updater.sh`(1분 갱신) · `test.sh`(가짜 docker 시험) |
 | `deploy/windows/` · `deploy/installer/` | 윈도 설치 묶음 스크립트(`pack.ps1`) · 설치파일 그림 |
 | `docs/` | 배포 · 윈도 · 서버 이관 · PC 앱 계획 · 검증 · 서식 |
 

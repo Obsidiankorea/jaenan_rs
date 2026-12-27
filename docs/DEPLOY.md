@@ -1,6 +1,6 @@
 ---
 title: 배포 — 언레이드(Tower) 보고서 서버 Rust 판
-updated: 2026-12-08
+updated: 2026-12-27
 tags: [jaenan_rs, 배포, 언레이드, 갱신, 갈아타기]
 aliases: [DEPLOY, 서버 배포]
 ---
@@ -10,6 +10,8 @@ aliases: [DEPLOY, 서버 배포]
 보고서 서버 Rust 판(`gn-report-server`)을 언레이드에 컨테이너 **`jaenan-weather-rs`** 로 올린다. 처음에는 파이썬 판(`jaenan-weather` :8765) **옆에 나란히**
 :8766 으로 띄워 견주고, 다 보면 :8765 를 Rust 판으로 갈아 끼운다. 서버가 무엇을 하는지는 [[서버 Rust 이관]].
 아래 명령은 언레이드 터미널(root)에서 사람이 한다.
+
+> [!tip] 새 판이 이상해 급히 되돌릴 때는 [[#되돌리기 — 바로 앞 판으로]] 의 두 줄
 
 ```sh
 export D=/mnt/user/appdata/jaenan-weather-rs     # Rust 판 폴더(repo · config · output · 기록)
@@ -31,8 +33,10 @@ export PY=/mnt/user/appdata/jaenan-weather       # 파이썬 판 폴더(키 · �
 > 봇 · 감시는 갈아탄 뒤에 파이썬 판 설정으로 Rust 판이 이어받는다.
 
 `deploy.sh` 가 하는 일: 받기(ff-only) → 이미지 빌드(`jaenan-weather-rs:<해시>`, 빌드 문맥 = 저장소 뿌리) → 만들던 보고서가 끝나길(`/health` 의 `busy`, 최대 20분) 기다림 →
-컨테이너 갈아 끼움(`--restart always` · `--memory 6g` (환경변수 MEMORY 로 바꿈)) → 30초 안에 `/health` 가 `"engine":"rust"` 로 답하는지 → **안 되면 앞 이미지로 스스로 되돌린다**.
+컨테이너 갈아 끼움(`--restart always` · `--memory 6g` (환경변수 MEMORY 로 바꿈)) → 30초 안에 `/health` 가 `"engine":"rust"` 로 답하는지 → **켜지지 않거나 답이 없으면 앞 이미지로 스스로 되돌린다**
+(되돌린 판도 답하는지 보고, 안 되면 세 번까지 켜 본다). 되돌릴 판은 그때 돌고 있던 것, 돌고 있지 않았으면 마지막으로 잘 뜬 판(`$D/deploy.good`)이다.
 `updater.sh` 는 1분마다 GitHub `main` 을 보고 바뀌었으면 `deploy.sh`(글 · `.github` · 윈도 묶음만 바뀌면 건너뛴다, 같은 판은 한 번만 해 본다).
+이미지는 지금 판 · 바로 앞 판에 더해 셋을 남긴다. 두 스크립트의 시험은 `bash deploy/unraid/test.sh`(가짜 docker — `cargo test` 도 부른다).
 
 ## 0. 먼저(개발 PC — claude-dev)
 
@@ -103,20 +107,26 @@ docker ps -a --filter name=jaenan-weather              # jaenan-weather-rs Up(:8
 
 - 텔레그램 봇 · 감시 · 위키 · 기능개선요청 · 로고 · 설정은 파이썬 판 `config/` 그대로 이어받는다(파일 꼴이 같다 — [[서버 Rust 이관#배포 메모 (Dockerfile)]] '같은 config 파일').
 - PC 앱 · 텔레그램 · `report.gisang.day`(:8765 를 보는 것)는 그대로 둔다 — 주소가 같다.
-- 안 뜨면 deploy.sh 가 앞 Rust 이미지로, 앞 Rust 판이 없으면 파이썬 판을 다시 켠다.
+- 안 뜨면 deploy.sh 가 앞 Rust 이미지로, 앞 Rust 판이 없으면 파이썬 판(남아 있을 때)을 다시 켠다.
 - 나란히 쓰던 `$D/config` · `$D/output` 은 그대로 남는다(지워도 된다).
 
-### 되돌리기(파이썬 판으로)
+### 되돌리기 — 바로 앞 판으로
+
+새 판이 떴는데 보고서가 이상할 때. 나스에 남아 있는 이미지를 켜므로 받기 · 빌드가 없고 몇 초면 된다(만들던 보고서가 있으면 끝나길 기다린다).
 
 ```sh
-rm -f $D/cutover.on
-docker rm -f jaenan-weather-rs
-docker update --restart always jaenan-weather && docker start jaenan-weather
-curl -s http://127.0.0.1:8765/health                    # 파이썬 판(engine 없음)
-bash $D/repo/deploy/unraid/deploy.sh                    # (골라서) Rust 판을 다시 나란히 :8766 으로
+bash /mnt/user/appdata/jaenan-weather-rs/repo/deploy/unraid/deploy.sh --to           # 남아 있는 판(새것부터) — 보기만
+bash /mnt/user/appdata/jaenan-weather-rs/repo/deploy/unraid/deploy.sh --to <해시>    # 그 판으로 켠다
+docker ps --filter name=jaenan-weather-rs                                            # 이미지 해시가 고른 것인지
 ```
 
-설정 파일은 두 판이 같은 꼴이라 오가도 산다. 다만 1분 갱신이 걸려 있으면 다음 push 때 표지가 없으니 나란히(:8766)로 띄운다 — 갈아탄 채 두려면 표지를 지우지 않는다.
+- 고른 판이 뜨지 않으면 지금 판으로 스스로 돌아온다. 설정 · 출력 폴더는 그대로다.
+- **1분 갱신은 덮지 않는다** — 코드가 바뀐 다음 push 때 그 새 판을 올린다(글만 바뀐 push 는 건너뛴다). 그 뒤에도 묶어 두려면 `updater.sh --uninstall`, 풀 때 `--install`.
+- 다시 최신 판으로: `bash …/deploy.sh`(해시 없이).
+- 목록에 없는 더 옛 판은 `main` 에서 그 커밋을 되돌려(`git revert`) 올린다 — 1분 갱신이 다시 만든다.
+
+> [!warning] 파이썬 판으로는 돌아갈 수 없다
+> 파이썬 판 컨테이너(`jaenan-weather`)와 이미지는 지웠다(2026-12-27 에 없는 것을 확인). 표지 `$D/cutover.on` 을 지우면 다음 배포가 :8765 가 아니라 나란히(:8766)로 뜨므로 **지우지 않는다**.
 
 ### 며칠 뒤 정리(갈아탄 채 문제 없으면)
 
@@ -133,6 +143,7 @@ docker rmi $(docker images jaenan-weather -q) 2>/dev/null
 |---|---|
 | `[deploy] ✗ … 가 이 저장소(jaenan_rs)가 아니다` | `$D/repo` 에 옛 저장소를 받았다 — `mv $D/repo $D/repo.old` 뒤 2 를 다시 |
 | `$PY/config/api_keys.txt 가 없다` | 키 자리가 다르면 `KEYS=/경로/api_keys.txt bash $D/repo/deploy/unraid/deploy.sh` |
-| `/health 가 30초 안에 답하지 않았다` | `docker logs jaenan-weather-rs` — 앞 판으로 되돌아가 있다 |
+| `/health 가 30초 안에 답하지 않았다` · `켜기 실패` | 앞 판으로 되돌아가 있다 — 까닭은 `$D/updater.log` 의 그 자리(새 컨테이너의 로그 30줄 · docker 글) |
+| `앞 판도 뜨지 않는다 — 지금 서버가 없다` | `docker logs jaenan-weather-rs` 로 까닭을 고친 뒤 [[#되돌리기 — 바로 앞 판으로]] |
 | 1분 갱신이 안 돈다 | `tail $D/updater.log` · `cat $D/updater.tried`(같은 판은 한 번만) |
 | :8766 이 다른 것과 겹친다 | `PORT=8767 bash $D/repo/deploy/unraid/deploy.sh`(1분 갱신은 기본 포트를 쓴다 — 바꾸려면 deploy.sh 의 기본값을 고친다) |

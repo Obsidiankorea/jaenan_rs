@@ -1223,11 +1223,6 @@ pub fn situation(
                 if !ndms {
                     doc.drop_paras("NDMS날짜", 0, false)?;
                 }
-                if names.contains("NDMS내용")
-                    && let Some(n) = mois::guess_note(p)
-                {
-                    jaenan_core::temps::push_note(n);
-                }
                 for (k, v) in &train {
                     if names.contains(*k) && (ndms || !k.starts_with("NDMS")) {
                         if *k == "NDMS내용" && mois::odd_season(p) {

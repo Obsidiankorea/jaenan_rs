@@ -141,6 +141,7 @@ pub(crate) fn page2(
         etc: s("p2_etc", ""),
         ..Default::default()
     };
+    log.extend(mois::guess_note(&pg).map(|n| format!("[행안부] {n}")));
     // 그날 고른 파일이 아니면(고르지 않았거나 어제 것) — 이 PC 에서 찾고 없으면 홈페이지에서 받아 항목을 다 넣는다
     let saved = s("p2_mois", "");
     let (path, keep) = match day {

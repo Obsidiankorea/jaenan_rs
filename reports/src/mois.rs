@@ -651,13 +651,13 @@ fn marks(s: &str, bold: bool) -> Vec<ParaRun> {
     out
 }
 
-/// 훈련 시군을 적지 않아 요일 차례로 짐작해 넣었으면 만든 뒤 알릴 한 줄 — 문서 글은 그대로
+/// 훈련 시군을 적지 않아 요일 차례로 짐작해 넣었으면 로그에 남길 한 줄 — 문서 글은 그대로.
+/// 날마다 나오는 말이라 팝업(push_note)으로 띄우지 않는다. 아침 자동은 '[행안부]' 줄이라 텔레그램 글에 실린다
 pub fn guess_note(p: &Page2) -> Option<String> {
     let (v, ndms) = train_fields(p);
     let what = &v.iter().find(|x| x.0 == "NDMS내용")?.1;
-    (ndms && p.ndms_sigun.trim().is_empty()).then(|| {
-        format!("어제 훈련 {what} — 요일 차례로 넣은 값입니다. 실제 훈련과 맞는지 확인하세요")
-    })
+    (ndms && p.ndms_sigun.trim().is_empty())
+        .then(|| format!("어제 훈련 {what} — 요일 차례로 넣은 값(맞는지 확인)"))
 }
 
 /// 5~10월 훈련인데 종류가 '한파'(기본값이 남은 것) — 그 칸을 빨간 글씨로

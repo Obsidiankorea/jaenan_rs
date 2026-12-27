@@ -733,6 +733,8 @@ pub(crate) fn daily_page2(
         etc: s("p2_etc", ""),
         ..Default::default()
     };
+    o.log
+        .extend(mois::guess_note(&pg).map(|n| format!("[행안부] {n}")));
     match mois::read(std::path::Path::new(path)) {
         Ok(mut m) => {
             if let Some(ai) = lp.get("p2_ai").filter(|v| v.is_object()) {

@@ -395,11 +395,12 @@ impl Queue {
             .chain(out.notice.iter())
             .map(|l| self.mask(l))
             .collect();
+        let marks = marks(&log);
         let tail = log.len().saturating_sub(15);
         let took = (t0.elapsed().as_secs_f64() * 10.0).round() / 10.0;
         let res = json!({
             "ok": !names.is_empty(), "job": job, "names": names, "took": took, "base": out.base, "basis": basis, "steps": steps,
-            "warn": warn, "notice": out.notice.iter().map(|l| self.mask(l)).collect::<Vec<_>>(), "log": log[tail..].to_vec(),
+            "warn": warn, "notice": out.notice.iter().map(|l| self.mask(l)).collect::<Vec<_>>(), "marks": marks, "log": log[tail..].to_vec(),
         });
         tracing::info!(
             "[서버] {job} 끝 {took}초 · 파일 {} · 단계 {steps_line}",
@@ -444,6 +445,16 @@ impl Queue {
         }
         names
     }
+}
+
+/// 로그 전체에서 사람에게 알릴 줄 — 소방 · 행안부에서 넣은 것과 📢 · ⚠ 알림.
+/// `log` 는 끝 15줄만 실어 알림이 많은 날 앞쪽의 이 줄들이 잘리므로 따로 싣는다(아침 자동의 텔레그램 글이 쓴다)
+fn marks(log: &[String]) -> Vec<String> {
+    let head = ["[소방]", "[행안부]", "📢", "⚠"];
+    log.iter()
+        .filter(|l| head.iter().any(|h| l.starts_with(h)))
+        .cloned()
+        .collect()
 }
 
 fn with_cached(mut v: Value, cached: bool) -> Value {
@@ -572,6 +583,23 @@ mod tests {
             5
         );
         assert_eq!(q.set_parallel(99).unwrap()["value"], 6);
+    }
+
+    /// 알림이 많아 `log` 가 끝 15줄로 잘려도 소방 · 행안부 줄은 `marks` 에 남는다
+    #[test]
+    fn marks_survive_long_log() {
+        let mut log = vec!["[소방] a.hwpx — 상황처리 9건".to_string()];
+        log.push("⚠️ [행안부] b.hwpx 을 읽지 못했습니다: x".into());
+        log.extend((0..20).map(|i| format!("알림 {i}")));
+        log.push("📢 [소방] 못 찾은 갈래".into());
+        assert_eq!(
+            marks(&log),
+            [
+                "[소방] a.hwpx — 상황처리 9건",
+                "⚠️ [행안부] b.hwpx 을 읽지 못했습니다: x",
+                "📢 [소방] 못 찾은 갈래"
+            ]
+        );
     }
 
     #[test]
