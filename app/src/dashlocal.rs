@@ -222,6 +222,9 @@ pub async fn open(mode: &str, server: &str, nas_dead: bool) -> Result<(), String
     if alive().as_deref() == Some(mode) && answers().await {
         return Ok(());
     }
+    if alive().is_none() {
+        leftover(PORT)?;
+    }
     ensure().await?;
     stop();
     let mut c = Command::new(exe());
@@ -444,6 +447,19 @@ async fn answers() -> bool {
         .is_ok()
 }
 
+/// 우리가 띄운 것이 없는데 그 자리가 차 있으면 — 앱이 갑자기 꺼질 때 남은 지도 프로그램이다. 그 위에 띄우면 새것은 자리가 없어
+/// 죽고, 남은 것의 답을 '됐다'로 보게 된다(자체 수집으로 남았으면 나스가 돌아와도 계속 기상청을 부른다)
+fn leftover(port: u16) -> Result<(), String> {
+    let at = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    if std::net::TcpStream::connect_timeout(&at, Duration::from_secs(1)).is_err() {
+        return Ok(());
+    }
+    Err(format!(
+        "이 PC 의 {port} 자리를 다른 프로그램이 쓰고 있습니다 — 앱이 갑자기 꺼지며 남은 지도 프로그램({})이면 작업 관리자(맥은 활성 상태 보기)에서 끝낸 뒤 다시 누르세요",
+        exe().file_name().unwrap_or_default().to_string_lossy()
+    ))
+}
+
 /// 판에 보일 상태
 pub fn state() -> Value {
     let mode = alive();
@@ -474,6 +490,17 @@ mod tests {
         assert_eq!(mode_for("kma", true, true), "kma");
         assert_eq!(mode_for("server", true, true), "server");
         assert_eq!(mode_for("kma", false, false), "kma");
+    }
+
+    /// 남은 지도 프로그램이 자리를 쥐고 있으면 띄우지 않고 까닭을 — 비어 있으면 그냥 띄운다
+    #[test]
+    fn 남은_프로그램이_있으면_알린다() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let e = leftover(port).unwrap_err();
+        assert!(e.contains("남은") && e.contains("gn-server"), "{e}");
+        drop(l);
+        assert!(leftover(port).is_ok());
     }
 
     #[test]

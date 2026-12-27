@@ -39,6 +39,10 @@ const AGAIN: Duration = Duration::from_secs(4);
 /// 살아 있나 물음(`/healthz`)도 안 될 때 — 배포로 다시 뜨는 중이면 대개 30초 안에 돌아온다. 10초씩 두 번 더 보고 멈춘 것으로 본다
 const GRACE: Duration = Duration::from_secs(10);
 const GRACE_N: u32 = 2;
+/// 멈춘 2분([`AUTO`]) 안에서도 이만큼마다 한 번은 살아 있나 본다
+const PROBE: Duration = Duration::from_secs(15);
+/// 2분이 지난 뒤 이만큼까지는 '조금 전에 멈춰 있었다'로 본다([`Health::was_dead`])
+const DEAD_KEEP: Duration = Duration::from_secs(300);
 /// 지도 서버의 가벼운 살아 있나 물음 — gngsmap_rs `server/src/cutover.rs`(200 `{"ok":true,…}` · DB 를 못 열면 503)
 pub const HEALTHZ: &str = "/healthz";
 /// 지도 서버에 자료를 물을 때 늘 붙이는 머리 — 기한 지난 특보는 주지 말고 실패(502 + `X-GN-Kma-Fail`)로 답하라
@@ -161,7 +165,7 @@ impl Track {
 
 /// 자료 이름 — 세기 · 요약 · 로그에 쓴다(파이썬 kma_guard.라벨, 없으면 주소 끝 조각)
 pub fn item(url: &str) -> String {
-    const NAMES: [(&str, &str); 21] = [
+    const NAMES: [(&str, &str); 26] = [
         ("surveyTideLevel", "조위(해양조사원)"),
         ("vworld", "브이월드 지도"),
         ("sansatai", "산림청 산사태"),
@@ -176,10 +180,15 @@ pub fn item(url: &str) -> String {
         ("aws", "AWS 관측"),
         ("fct_afs_do", "파고"),
         ("fct_afs_dl", "단기 · 중기예보"),
-        ("fct_afs_wc", "단기예보(강수 · 날씨)"),
+        ("fct_afs_wc", "중기기온"),
         ("fct_afs_wl", "중기육상예보"),
         ("getWthrSituation", "기상전망"),
         ("fct_afs_ds", "통보문"),
+        ("typ_lst", "태풍 목록"),
+        ("typ_data", "태풍 발표"),
+        ("kma_snow", "적설"),
+        ("rdr", "레이더"),
+        ("sat_file", "위성영상"),
         ("qpf", "초단기예측"),
         ("vsrt", "초단기예보"),
         ("dfs_", "동네예보"),
@@ -478,8 +487,10 @@ pub struct Health {
 
 /// 지도 서버가 멈춘 것을 확인함([`server_dead`]) — 서버가 다시 답하면 지운다
 struct Dead {
-    /// 이때까지 묻지 않고 직접(그 뒤 다시 물어본다)
+    /// 이때까지 직접(그 뒤 다시 물어본다)
     until: Instant,
+    /// 그 안에서도 이때가 되면 한 요청이 살아 있나 묻는다([`still_dead`])
+    probe: Instant,
     since: SystemTime,
     /// 사람에게 보이는 글('나스가 멈춰 기상청에서 직접 받는 중')
     note: String,
@@ -527,7 +538,7 @@ impl Health {
         h.server_err = Some((why.to_string(), SystemTime::now()));
     }
 
-    /// 지도 서버가 멈춘 것을 확인한 지 2분 안인가 — 묻지 않고 직접 받는다
+    /// 지도 서버가 멈춘 것을 확인한 지 2분 안인가
     pub fn dead(&self) -> bool {
         self.dead_note().is_some()
     }
@@ -541,19 +552,41 @@ impl Health {
             .map(|d| d.note.clone())
     }
 
-    /// 멈춘 것을 확인한 뒤 아직 돌아온 것을 보지 못했나(2분이 지났어도)
+    /// 멈춘 것을 확인한 뒤 아직 돌아온 것을 보지 못했나(2분이 지났어도 [`DEAD_KEEP`] 동안).
+    /// 그보다 오래 아무도 묻지 않았으면 모르는 일이다 — 몇 시간 뒤의 3초짜리 배포를 멈춤으로 보지 않게 처음부터 다시 본다
     fn was_dead(&self) -> bool {
-        self.lock().dead.is_some()
+        self.lock()
+            .dead
+            .as_ref()
+            .is_some_and(|d| Instant::now() < d.until + DEAD_KEEP)
     }
 
     fn set_dead(&self, note: String) {
+        let since = self.was_dead();
         let mut h = self.lock();
-        let since = h.dead.as_ref().map_or_else(SystemTime::now, |d| d.since);
+        let since = h
+            .dead
+            .as_ref()
+            .filter(|_| since)
+            .map_or_else(SystemTime::now, |d| d.since);
         h.dead = Some(Dead {
             until: Instant::now() + AUTO,
+            probe: Instant::now() + PROBE,
             since,
             note,
         });
+    }
+
+    /// 멈춘 2분 안에서 살아 있나 물어볼 차례인가 — [`PROBE`] 마다 한 요청만 참
+    fn probe_due(&self) -> bool {
+        let now = Instant::now();
+        match self.lock().dead.as_mut() {
+            Some(d) if now >= d.probe => {
+                d.probe = now + PROBE;
+                true
+            }
+            _ => false,
+        }
     }
 
     /// 이 주소를 받은 답이 기한 지난 자료였으면 그 받은 때를 적어 둔다(새 답이면 지운다) — 같이 도는 보고서가 나눠 받아도 알 수 있게
@@ -793,6 +826,21 @@ async fn life<T: Transport>(t: &T, health: &Health) -> Life {
     Life::Dead
 }
 
+/// 멈춘 것을 확인한 지 2분 안인가 — 그 안에서도 [`PROBE`] 마다 한 번은 살아 있나 먼저 묻고, 답하면 바로 서버로 돌아간다
+/// (배포를 되돌리느라 잠깐 내려간 것이면 남은 시간 내내 직접 부르지 않게)
+pub async fn still_dead<T: Transport>(t: &T, health: &Health) -> bool {
+    if !health.dead() {
+        return false;
+    }
+    if health.probe_due() && alive(t).await {
+        let mut h = health.lock();
+        h.dead = None;
+        h.down_until = None;
+        return false;
+    }
+    true
+}
+
 fn dead_text<T: Transport>(t: &T) -> String {
     if t.kma_ready() {
         format!("{}가 멈춰 기상청에서 직접 받는 중", T::PEER)
@@ -804,7 +852,7 @@ fn dead_text<T: Transport>(t: &T) -> String {
 /// 지도 서버가 정말 멈췄나 — 이 고르기를 거치지 않는 길(보고서 서버의 중계 · 하천 수위)이 지도 서버에서 못 받은 뒤 묻는다.
 /// 멈췄을 때만 직접 받는다(열쇠가 없어 물을 수 없으면 false)
 pub async fn server_dead<T: Transport>(t: &T, health: &Health) -> bool {
-    t.server_ready() && (health.dead() || life(t, health).await == Life::Dead)
+    t.server_ready() && (still_dead(t, health).await || life(t, health).await == Life::Dead)
 }
 
 /// `2026-12-26T18:40` → `12.26. 18:40`(읽지 못하면 그대로)
@@ -857,7 +905,7 @@ pub(crate) fn take_old() -> Option<String> {
 /// 닿지 않음 · 5xx · 열쇠 거절이면 `auto` 는 2분 동안 직접 길만, `server` 는 실패.
 ///
 /// 당분간 서버 경유([`VIA_SERVER`]) 동안은 키로 부르는 바깥([`keyed`])을 직접 묻지 않는다 — 서버로 못 받으면 안내와 함께 실패.
-/// 지도 서버가 정말 멈췄을 때만(4초 뒤 다시까지 안 되고 살아 있나 물음도 안 됨 — [`server_dead`] 와 같은 판단) 2분씩 직접.
+/// 지도 서버가 정말 멈췄을 때만(4초 뒤 다시까지 안 되고 살아 있나 물음도 안 됨 — [`server_dead`] 와 같은 판단) 2분씩 직접(그 안에서도 살아 있나는 15초마다).
 /// 키 없는 바깥(날씨누리 · 태풍 지도 · 산림청)은 '기상청 직접만'이어도 서버 먼저, 안 되면 직접.
 pub async fn fetch<T: Transport>(
     t: &T,
@@ -934,8 +982,8 @@ async fn fetch_in<T: Transport>(
     let hold = via && keyed(url);
     let mode = via_mode(mode, via);
     let alert = is_alert(url);
-    if hold && health.dead() {
-        return while_dead(t, health, &it, url, slow, None).await; // 멈춘 것을 확인한 지 2분 안 — 서버에 묻지 않는다
+    if hold && still_dead(t, health).await {
+        return while_dead(t, health, &it, url, slow, None).await; // 멈춘 것을 확인한 지 2분 안 — 자료는 서버에 묻지 않는다
     }
     if hold {
         let miss = if !t.server_ready() {
@@ -1268,6 +1316,13 @@ mod tests {
             item(&format!("{h}/api/typ01/url/fct_afs_dl.php?reg=&authKey=")),
             "단기 · 중기예보"
         );
+        for (p, n) in [
+            ("fct_afs_wc", "중기기온"),
+            ("typ_lst", "태풍 목록"),
+            ("kma_snow1", "적설"),
+        ] {
+            assert_eq!(item(&format!("{h}/api/typ01/url/{p}.php?a=1")), n);
+        }
         assert_eq!(
             item(&format!("{h}/api/typ01/url/unknown.php?a=aws")),
             "unknown.php"
@@ -1687,6 +1742,50 @@ mod tests {
         t.clock.store(1000, Ordering::SeqCst);
         assert_eq!(ask(&t, &h, U).track, Some(Track::Server));
         assert_eq!((t.seen().1, h.dead(), h.was_dead()), (5, false, false));
+    }
+
+    /// 멈춤을 본 뒤 2분 안에 돌아옴 — 15초에 한 번 살아 있나 물어 바로 서버로. 그 사이에는 묻지 않는다
+    #[test]
+    fn 직접_받는_동안에도_돌아온_것을_안다() {
+        let (t, h) = (Nas::new(|s| s >= 1000, ok, true), Health::default());
+        ask(&t, &h, U);
+        t.clock.store(1000, Ordering::SeqCst); // 돌아왔다
+        assert_eq!(
+            ask(&t, &h, U).track,
+            Some(Track::Kma),
+            "아직 물을 때가 아니다"
+        );
+        let due = |h: &Health| h.lock().dead.as_mut().unwrap().probe = Instant::now();
+        due(&h);
+        assert_eq!(ask(&t, &h, U).track, Some(Track::Server));
+        assert_eq!((h.dead(), h.down(), t.seen().1), (false, false, 2));
+        // 물어도 답이 없으면 그대로 직접 — 한 번 묻고 다시 15초
+        let (t, h) = (Nas::new(|_| false, ok, true), Health::default());
+        ask(&t, &h, U);
+        let n = t.seen().0;
+        due(&h);
+        for _ in 0..3 {
+            assert_eq!(ask(&t, &h, U).track, Some(Track::Kma));
+        }
+        assert_eq!(t.seen().0, n + 1);
+    }
+
+    /// 멈춘 것을 본 지 오래됐으면 처음처럼 본다 — 몇 시간 뒤의 짧은 배포에 직접 부르지 않는다
+    #[test]
+    fn 오래전_멈춤은_잊는다() {
+        let old = Instant::now().checked_sub(DEAD_KEEP + Duration::from_secs(1));
+        let Some(old) = old else { return }; // 막 켠 기계
+        let (t, h) = (Nas::new(|s| s >= 40, ok, true), Health::default());
+        ask(&t, &h, U);
+        assert_eq!(t.seen().1, 1);
+        {
+            let mut x = h.lock();
+            x.dead.as_mut().unwrap().until = old;
+            x.down_until = None;
+        }
+        t.clock.store(37, Ordering::SeqCst); // 3초 뒤 뜨는 배포 중
+        assert_eq!(ask(&t, &h, U).track, Some(Track::Server));
+        assert_eq!(t.seen().1, 1, "직접 부르지 않는다");
     }
 
     /// 배포로 잠깐 끊겼다 돌아옴 — 4초 뒤든 그 뒤 20초 안이든 직접 부르지 않고 서버에서 받는다

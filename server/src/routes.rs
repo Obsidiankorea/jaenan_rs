@@ -752,7 +752,7 @@ async fn kma_relay(
     let (mode, _) = app.net.mode();
     let it = jaenan_core::source::item(p);
     let strict = headers.contains_key(source::STRICT.0); // 새 앱 — 기한 지난 특보는 받지 않는다. 옛 앱에는 지금처럼 준다
-    let dead = VIA_SERVER && app.net.health.dead();
+    let dead = VIA_SERVER && source::still_dead(&*app.net, &app.net.health).await;
     if app.net.has_gn()
         && !dead
         && (VIA_SERVER || (mode != DataSource::KmaOnly && !app.net.health.down()))
