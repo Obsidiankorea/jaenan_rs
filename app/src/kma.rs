@@ -440,20 +440,15 @@ impl jaenan_core::Fetch for JobFetch {
 }
 
 /// 설정 파일(main_prefs.json)에서 칸 값 옵션 — 없는 키는 파이썬 기본값
-pub fn opts() -> jaenan_core::Opts {
-    opts_from(&home::prefs())
+pub fn opts(tm12: &str) -> jaenan_core::Opts {
+    opts_from(&home::prefs(), tm12)
 }
 
-/// [`opts`] 를 주어진 설정으로(실시간 미리보기 — 저장 전 옵션)
-pub fn opts_from(p: &serde_json::Map<String, serde_json::Value>) -> jaenan_core::Opts {
+/// [`opts`] 를 주어진 설정으로(실시간 미리보기 — 저장 전 옵션). `tm12` 는 보고 기준 일시 — 강수 시작은 그날 적은 것만 쓴다
+pub fn opts_from(p: &serde_json::Map<String, serde_json::Value>, tm12: &str) -> jaenan_core::Opts {
     let b = |k: &str, d: bool| p.get(k).and_then(|v| v.as_bool()).unwrap_or(d);
     jaenan_core::Opts {
-        precip_start: p
-            .get("precip_start")
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(String::from),
+        precip_start: jaenan_ui::opts::daily_start(p, tm12),
         alerts: jaenan_core::alerts::TextOpts {
             valid_only: b("alert_valid_only", true),
             soon_hours: p
@@ -485,7 +480,7 @@ pub fn opts_from(p: &serde_json::Map<String, serde_json::Value>) -> jaenan_core:
 /// 보고서 칸 값을 이 PC 에서 — (칸 값, 실패 요약). 보고서 만들기는 local.rs(core::full)로 가고, 이것은 실제로 받기 시험(live_values)이 쓴다
 #[cfg_attr(not(test), allow(dead_code))]
 pub async fn values(tm: String, kind: jaenan_core::Kind) -> (jaenan_core::Values, Vec<String>) {
-    let o = opts();
+    let o = opts(&tm);
     tauri::async_runtime::spawn_blocking(move || {
         let mut f = JobFetch::default();
         let mut ctx = jaenan_core::Ctx {

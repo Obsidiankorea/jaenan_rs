@@ -62,6 +62,7 @@ pub const KEYS_DAILY: &[&str] = &[
     "wicon_mm",
     "do_precip",
     "precip_start",
+    "precip_day", // 기간 시작을 적은 보고일(YYYYMMDD) — 그날 보고에만 쓴다(day_value)
     "precip_days",
     "rain1",
     "rain2",
@@ -77,6 +78,7 @@ pub const KEYS_DAILY: &[&str] = &[
     "p2_ndms_kind",
     "p2_ndms_time",
     "p2_ndms_sigun",
+    "p2_ndms_day", // 훈련 시군을 적은 보고일 — 그날 보고에만 쓴다
     "p2_etc",
     "p2_mois",
     "p2_pick_b",
@@ -105,7 +107,8 @@ pub const KEYS_DAILY: &[&str] = &[
 pub const KEYS_KAKAO: &[&str] = &[
     "do_precip",
     "kakao_pre_no_fc", // 예비특보 줄 발표 시각 빼기
-    "precip_start",
+    "kk_start",        // 강수 기간 시작 — 일일상황보고(precip_start)와 따로
+    "kk_start_day",    // 그것을 적은 날(YYYYMMDD) — 그날 카톡에만 쓴다
     "precip_src",
     "wait_0500",
     // 카톡보고 창 — 그날 다듬은 기상 글(kkw_*: 종합 now · 전망 d1 · 예상 강수 prc) · 다듬기 프롬프트(일일 · 기상상황보고와 함께 씀)
@@ -185,6 +188,31 @@ pub fn part_on(p: &Map<String, Value>, feat: &str, part: &str) -> bool {
     !p.get("parts_off")
         .and_then(|v| v.as_array())
         .is_some_and(|a| a.iter().any(|x| s(x) == k))
+}
+
+/// 적은 그날에만 쓰는 값 — 함께 저장한 날(`day_key`, YYYYMMDD)이 보고일(`tm` 앞 8자리)일 때만.
+/// 날짜가 박힌 강수 시작 · 그날의 훈련 시군이 다음 날 보고에 그대로 나가지 않게(2026-12-27). 날이 없는 옛 저장값도 버린다
+pub fn day_value(p: &Map<String, Value>, key: &str, day_key: &str, tm: &str) -> Option<String> {
+    let day = p.get(day_key).and_then(|v| v.as_str())?;
+    if day.len() != 8 || tm.get(..8) != Some(day) {
+        return None;
+    }
+    p.get(key)
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+}
+
+/// 일일상황보고 강수 기간 시작 — 그날 판에서 정한 것, 없으면 '빠른 설정' 날수를 보고일에서 다시 센다
+/// (1 = 오늘 00시 · 3 = 그제 00시. 2 와 직접 입력은 None — 기본인 전일 00시)
+pub fn daily_start(p: &Map<String, Value>, tm: &str) -> Option<String> {
+    day_value(p, "precip_start", "precip_day", tm).or_else(|| {
+        let n: u32 = p.get("precip_days").map(s)?.trim().parse().ok()?;
+        (n == 1 || n > 2)
+            .then(|| jaenan_core::rain::days_start(tm, n - 1))
+            .flatten()
+    })
 }
 
 /// 판 값 → 저장할 키들. **판이 보내지 않은 키는 넣지 않는다** — 스방에 못 닿아 판이 스방 칸을 숨기면(window.BJ false)
@@ -311,6 +339,56 @@ pub fn form(ns: &str, v: &Value) -> Option<Map<String, Value>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn 그날_적은_값은_그날에만() {
+        let m = |v: Value| v.as_object().unwrap().clone();
+        let p = m(
+            json!({"precip_start": "2026-12-25 00", "precip_day": "20261226", "precip_days": 0,
+            "p2_ndms_sigun": "창원, 진주", "p2_ndms_day": "20261226"}),
+        );
+        let sigun = |tm| day_value(&p, "p2_ndms_sigun", "p2_ndms_day", tm);
+        assert_eq!(sigun("202612260600").as_deref(), Some("창원, 진주"));
+        assert_eq!(sigun("202612270600"), None, "어제 적은 훈련 시군");
+        // 강수 시작 — 그날은 적은 그대로, 다음 날은 기본(전일 00시)
+        assert_eq!(
+            daily_start(&p, "202612260600").as_deref(),
+            Some("2026-12-25 00")
+        );
+        assert_eq!(daily_start(&p, "202612270600"), None);
+        // '빠른 설정' 은 보고일에서 다시 센다
+        let days = |n: Value| {
+            daily_start(
+                &m(
+                    json!({"precip_start": "2026-12-20 00", "precip_day": "20261221", "precip_days": n}),
+                ),
+                "202612270600",
+            )
+        };
+        assert_eq!(days(json!(1)).as_deref(), Some("2026122700"));
+        assert_eq!(days(json!("3")).as_deref(), Some("2026122500"));
+        assert_eq!(days(json!(2)), None);
+        // 날이 적히지 않은 옛 저장값은 쓰지 않는다
+        assert_eq!(
+            daily_start(&m(json!({"precip_start": "2026-12-20 00"})), "202612270600"),
+            None
+        );
+        // 판이 보낸 것이 저장된다 — 카톡 시작은 일일상황보고 것과 다른 칸
+        let v = json!({"precip_start": "2026-12-25 00", "precip_day": "20261226", "p2_ndms_day": "20261226",
+            "kk_start": "2026-12-26 00", "kk_start_day": "20261226"});
+        let d = form("opt_daily", &v).unwrap();
+        assert!(
+            d.contains_key("precip_day")
+                && d.contains_key("p2_ndms_day")
+                && !d.contains_key("kk_start")
+        );
+        let k = form("opt_kakao", &v).unwrap();
+        assert!(
+            k.contains_key("kk_start")
+                && k.contains_key("kk_start_day")
+                && !k.contains_key("precip_start")
+        );
+    }
+
     #[test]
     fn 판_읽기와_저장_꼴() {
         let p = merged(Map::new());

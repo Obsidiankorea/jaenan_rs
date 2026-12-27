@@ -15,6 +15,7 @@ use std::time::Instant;
 /// 나머지 옵션(날씨 칸 · 1 · 2쪽 고르기 · 문구)은 채우기만 다시
 const WEATHER_KEYS: &[&str] = &[
     "precip_start",
+    "precip_day",
     "precip_days",
     "do_precip",
     "rain_report_basis",

@@ -169,13 +169,8 @@ fn preview(conf: &crate::conf::Conf, p: &Map<String, Value>, tm: &str) -> Result
         None
     } else {
         let mut lp = crate::store::launcher(conf);
-        for k in ["p2_ndms_kind", "p2_ndms_time", "p2_ndms_sigun", "p2_etc"] {
-            if let Some(v) = p
-                .get(k)
-                .filter(|v| v.as_str().is_some_and(|x| !x.trim().is_empty()))
-            {
-                lp.insert(k.into(), v.clone());
-            }
+        for (k, v) in train(p, tm) {
+            lp.insert(k.into(), v);
         }
         if let Some(x) = p.get("p2_ai").filter(|x| x.is_object()) {
             lp.insert("p2_ai".into(), x.clone());
@@ -244,6 +239,20 @@ fn upload(config: &Path, a: &[Value]) -> Result<Value, String> {
     Ok(json!({"done": true, "path": path_s(&p), "name": autodaily::orig_name(&p)}))
 }
 
+/// 2쪽 훈련 줄 · 기타(옵션 판) — 빈 칸은 빼고. 훈련 시군은 적은 그날 보고에만(다음 날은 요일 차례로)
+fn train(p: &Map<String, Value>, tm: &str) -> Vec<(&'static str, Value)> {
+    let t6 = jaenan_core::dates::daily_tm(tm);
+    let mut out: Vec<(&str, Value)> = ["p2_ndms_kind", "p2_ndms_time", "p2_etc"]
+        .into_iter()
+        .filter_map(|k| p.get(k).map(|v| (k, v.clone())))
+        .filter(|(_, v)| v.as_str().is_some_and(|x| !x.trim().is_empty()))
+        .collect();
+    if let Some(v) = jaenan_ui::opts::day_value(p, "p2_ndms_sigun", "p2_ndms_day", &t6) {
+        out.push(("p2_ndms_sigun", v.into()));
+    }
+    out
+}
+
 /// [만들기] 작업 인자 — 그날 고른 것(옵션)이 있으면 그것, 없으면 받아 둔 파일(+ 아침 자동 AI 줄). 무엇을 썼나 한 줄
 pub fn args(config: &Path, p: &Map<String, Value>, dt: &str, a: &mut Map<String, Value>) -> String {
     let t6 = jaenan_core::dates::daily_tm(dt);
@@ -290,7 +299,7 @@ pub fn args(config: &Path, p: &Map<String, Value>, dt: &str, a: &mut Map<String,
             said.push("소방 받아 둔 것(점수 고르기)".into());
         }
     } else {
-        said.push("소방 없음(1쪽 견본)".into());
+        said.push("소방 없음(1쪽은 서식 예시 — 빨간 글씨)".into());
     }
     // 2쪽 행안부
     {
@@ -312,13 +321,8 @@ pub fn args(config: &Path, p: &Map<String, Value>, dt: &str, a: &mut Map<String,
         } else {
             said.push("행안부 없음(2쪽 지움)".into());
         }
-        for k in ["p2_ndms_kind", "p2_ndms_time", "p2_ndms_sigun", "p2_etc"] {
-            if let Some(v) = p
-                .get(k)
-                .filter(|v| v.as_str().is_some_and(|x| !x.trim().is_empty()))
-            {
-                a.insert(k.into(), v.clone());
-            }
+        for (k, v) in train(p, dt) {
+            a.insert(k.into(), v);
         }
     }
     format!(
@@ -332,6 +336,24 @@ pub fn args(config: &Path, p: &Map<String, Value>, dt: &str, a: &mut Map<String,
 mod tests {
     use super::*;
     use base64::Engine;
+
+    #[test]
+    fn 훈련_시군은_적은_그날에만_넘긴다() {
+        let p: Map<String, Value> = serde_json::from_value(json!({
+            "p2_ndms_kind": "대설", "p2_ndms_time": "14:00", "p2_etc": " ",
+            "p2_ndms_sigun": "창원, 진주", "p2_ndms_day": "20261226"
+        }))
+        .unwrap();
+        let a = |tm| {
+            train(&p, tm)
+                .into_iter()
+                .collect::<std::collections::HashMap<_, _>>()
+        };
+        assert_eq!(a("202612260650")["p2_ndms_sigun"], "창원, 진주");
+        let next = a("202612270650");
+        assert!(!next.contains_key("p2_ndms_sigun") && !next.contains_key("p2_etc"));
+        assert_eq!(next["p2_ndms_kind"], "대설", "종류 · 시각은 계속 기억한다");
+    }
 
     fn tmp(n: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("dailyweb_{n}_{}", std::process::id()));

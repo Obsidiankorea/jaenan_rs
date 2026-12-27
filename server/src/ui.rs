@@ -554,6 +554,7 @@ async fn run_job(
         &p,
         &crate::store::read_json(&app.conf.emergency_prefs),
         &key,
+        &dt,
     );
     if let Some(o) = opts.as_object().filter(|o| !o.is_empty()) {
         if let Some(all) = jaenan_ui::cards::remember(&p, &key, o) {

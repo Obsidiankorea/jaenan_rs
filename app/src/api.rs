@@ -486,8 +486,8 @@ fn remember_opts(key: &str, args: &Map<String, Value>) {
     }
 }
 
-fn prefs_args(key: &str) -> Map<String, Value> {
-    jaenan_ui::cards::prefs_args(&home::prefs(), &home::emergency_prefs(), key)
+fn prefs_args(key: &str, tm: &str) -> Map<String, Value> {
+    jaenan_ui::cards::prefs_args(&home::prefs(), &home::emergency_prefs(), key, tm)
 }
 
 // ── 실행 ────────────────────────────────────────────────────────────
@@ -729,7 +729,7 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
             return Ok((vec![file], json!({"basis": [], "warn": [], "base": dt})));
         }
         // 옵션 판(⚙)에 저장된 것 위에 옵션 창 칸을 얹는다 — 호우 대처상황 보고처럼 판(기간 · 이름)과 창(제목)이 같이 있는 카드
-        let mut args = prefs_args(&key);
+        let mut args = prefs_args(&key, &dt);
         if let Some(o) = opts.as_object().filter(|o| !o.is_empty()) {
             if smp.is_none() {
                 remember_opts(&key, o); // 샘플 인자(지난 태풍 번호 등)는 기억하지 않는다

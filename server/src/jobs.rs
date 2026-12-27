@@ -604,7 +604,7 @@ pub(crate) fn daily_page1(
     use jaenan_reports::fire;
     if path.starts_with("skip:") {
         o.log
-            .push("[소방] 1쪽은 견본 그대로(소방 없이 — 고르기 창)".into());
+            .push("[소방] 1쪽은 서식 예시로 둡니다(빨간 글씨 · 소방 없이 — 고르기 창)".into());
         return None;
     }
     if !daily_src_ok(path) {
@@ -765,9 +765,11 @@ pub(crate) fn daily_page2(
                 pg.accidents.len()
             ));
         }
-        Err(e) => o
-            .log
-            .push(format!("⚠️ [행안부] {name} 을 읽지 못했습니다: {e}")),
+        Err(e) => {
+            pg.missing = true; // '특이사항 없음' 으로 적지 않게
+            o.log
+                .push(format!("⚠️ [행안부] {name} 을 읽지 못했습니다: {e}"));
+        }
     }
     Some(pg)
 }

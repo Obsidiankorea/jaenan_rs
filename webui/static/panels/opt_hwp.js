@@ -19,12 +19,16 @@
         + OPT.chk("hwp_alert_compact", !!v.hwp_alert_compact, "특보 지역 축약", { title: "제외가 그 수 이하면 '전 시군(제외:…)'", tail: `${OPT.inp("hwp_alert_compact_threshold", v.hwp_alert_compact_threshold ?? 5, { type: "number", w: 52, min: 0, label: "제외 개수" })}<span class="otxt">개 이하 제외</span>` })
         + `<label class="ochk"><span>특보 해제 표시</span>${OPT.sel("alert_end", endSel, [["plain", "지금처럼(시각만 작게)"], ["sup", "해제 일시 전체 위첨자"], ["ruby", "덧말 — 위"], ["ruby_below", "덧말 — 아래"]], 190, "특보 해제 표시")}</label>`
         + `</section>`;
+      // 날짜가 박힌 칸(기간 시작 · 훈련 시군)은 적은 그날 것만 보인다 — 어제 것이 오늘 보고에 나가지 않게(숨은 칸에 보고일을 함께 저장)
+      const 보고일 = (typeof dailyT === "function" ? dailyT() : OPT.ymdh(OPT.base6()).replace(/\D/g, "")).slice(0, 8);
+      const 날칸 = k => `<input type="hidden" data-k="${k}" value="${보고일}">`;
       if (강수) {
+        if (v.precip_day !== 보고일) { v.precip_start = ""; if (String(v.precip_days) === "0") v.precip_days = 2; }   // 직접 적은 시작은 그날만, 다음 날은 기본(이틀)
         const 기본시작 = OPT.daysStart(2);
         h += OPT.fold("강수량", "rain",
           OPT.sw("do_precip", v.do_precip !== false, "강수량 입력")
           + OPT.line(OPT.txt("자료"), `<div class="rads">${OPT.radio("daily_rain_src", v.daily_rain_src || (v.rain_report_basis === false ? "kma" : "bangjae"), [["bangjae", "스방"], ["kma", "기상청 AWS"]])}</div>`)
-          + OPT.line(OPT.txt("기간 시작"), OPT.dt("precip_start", v.precip_start || 기본시작, { hh: true, label: "기간 시작" }), OPT.txt(`~ ${OPT.ymdh(OPT.base6())}시`))
+          + OPT.line(OPT.txt("기간 시작"), OPT.dt("precip_start", v.precip_start || 기본시작, { hh: true, label: "기간 시작" }), 날칸("precip_day"), OPT.txt(`~ ${OPT.ymdh(OPT.base6())}시`))
           + OPT.line(OPT.txt("빠른 설정"), OPT.sel("precip_days", String(v.precip_days ?? 2), [["1", "하루(오늘 00시~)"], ["2", "이틀(전일 00시~)"], ["3", "3일(그제 00시~)"], ["0", "직접 입력"]], 170, "강수 기간 빠른 설정"))
           + (BJ ? OPT.warn(W.basis) : OPT.hint("지금 이 PC 는 스방에 닿지 않아 기상청 AWS 로 들어갑니다(행망에서는 스방)."))
           + `<div class="ogrp-src">${OPT.radio("precip_src", v.precip_src || "aws", [["aws", "AWS 기준 강수량", "기상청 대표지점"], ["avg", "평균강수량", "스마트 통합 방재시스템"], ["both", "둘 다 병기", "HWP 는 평균값"]])}</div>`);
@@ -39,7 +43,7 @@
         h += OPT.fold("2쪽", "p2",
           OPT.line(OPT.txt("① NDMS 훈련"), OPT.inp("p2_ndms_kind", v.p2_ndms_kind || "한파", { w: 90, label: "훈련 종류" }),
             OPT.inp("p2_ndms_time", v.p2_ndms_time || "11:00", { type: "time", w: 110, label: "훈련 시각" }),
-            OPT.inp("p2_ndms_sigun", v.p2_ndms_sigun || "", { w: 150, ph: "비우면 요일 차례", label: "훈련 시군" }))
+            OPT.inp("p2_ndms_sigun", v.p2_ndms_day === 보고일 ? v.p2_ndms_sigun || "" : "", { w: 180, ph: "오늘만 · 비우면 요일 차례", label: "훈련 시군" }), 날칸("p2_ndms_day"))
           + OPT.line(OPT.txt("② 기타"), OPT.inp("p2_etc", v.p2_etc || "", { w: 340, ph: "예) 도로 결빙 관련 교통안전 모니터링 철저 …", label: "기타 조치사항" }))
           + OPT.line(OPT.txt("③④ 행안부"), pick("p2-name")));
       }
@@ -47,7 +51,7 @@
         h += OPT.fold("17시 대기", "w17", OPT.sw("wait_1700", !!v.wait_1700, "17시 발표 자료를 기다린 뒤 작성", "최대 60분, 1분마다 확인"));
       el.innerHTML = h;
       /* 1쪽 소방 · ③④ 행안부 — 고르기 창(app.js dailyDlg). 고른 파일 이름만 보인다 */
-      const nm = x => x && !x.startsWith("skip:") ? x.split(/[\\/]/).pop() : x ? "소방 없이(견본 그대로)" : "고른 파일 없음 — 만들 때 그날 파일을 찾거나 받습니다";
+      const nm = x => x && !x.startsWith("skip:") ? x.split(/[\\/]/).pop() : x ? "소방 없이(서식 예시 — 빨간 글씨)" : "고른 파일 없음 — 만들 때 그날 파일을 찾거나 받습니다";
       const names = () => { const a = el.querySelector("#p1-name"), b = el.querySelector("#p2-name"); if (a) a.textContent = nm(v.p1_fire); if (b) b.textContent = nm(v.p2_mois); };
       names();
       el.querySelectorAll("[data-dpick]").forEach(b => b.addEventListener("click", async () => {

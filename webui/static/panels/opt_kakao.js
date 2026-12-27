@@ -4,10 +4,11 @@ PANELS.opt_kakao = {
   title: "카톡보고 옵션",
   async render(el, call) {
     const d = await call("읽기"), v = d.v;
+    const 오늘 = OPT.ymdh(OPT.base()).replace(/\D/g, "").slice(0, 8);   // 기간 시작은 적은 그날 카톡에만 — 숨은 칸에 날을 함께 저장한다
     let h = OPT.card("강수량", "",
       OPT.sw("do_precip", v.do_precip !== false, "시군별 누적강수량 넣기")
-      + OPT.line(OPT.txt("기간 시작"), OPT.dt("precip_start", v.precip_start || OPT.daysStart(2), { hh: true, label: "기간 시작" }), OPT.txt(`~ ${OPT.ymdh(OPT.base())}시(기준 일시)`))
-      + OPT.hint("비우면 전일 00시부터. 끝은 왼쪽 위 기준 일시입니다."));
+      + OPT.line(OPT.txt("기간 시작"), OPT.dt("kk_start", v.kk_start_day === 오늘 ? v.kk_start : "", { def: OPT.daysStart(2), hh: true, label: "기간 시작" }), `<input type="hidden" data-k="kk_start_day" value="${오늘}">`, OPT.txt(`~ ${OPT.ymdh(OPT.base())}시(기준 일시)`))
+      + OPT.hint("비우면 전일 00시부터. 끝은 왼쪽 위 기준 일시입니다. 바꾼 시작은 오늘만 쓰고 내일은 다시 전일 00시부터입니다."));
     // 예비특보 줄 — 발표 · 발효 시각이 둘 다 붙어 보고서에 옮기기엔 길다(사용자 2026-12-20). 켜면 발효 시각만
     h += OPT.card("특보", "", OPT.sw("kakao_pre_no_fc", !!v.kakao_pre_no_fc, "예비특보 발표 시각 빼기", "켜면 예비특보 줄은 발효 시각만 — 예) (발효: 12/17 05:58)"));
     if (BJ) h += OPT.card("강수량 기준", "", OPT.radio("precip_src", v.precip_src || "aws", [

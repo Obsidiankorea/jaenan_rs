@@ -168,11 +168,12 @@ pub fn remember(
 }
 
 /// 기능 ⚙ 에 저장된 런처 설정 → 서버판 인자(파이썬 webui/app.py `_rhwp인자` 와 같은 표).
-/// 카드 ▶ 도 지난번 고른 그대로. `emergency` 는 긴급보고서 판 설정(PC `emergency_prefs.json`)
+/// 카드 ▶ 도 지난번 고른 그대로. `emergency` 는 긴급보고서 판 설정(PC `emergency_prefs.json`), `tm` 은 만들 기준 일시(YYYYMMDDHHMM)
 pub fn prefs_args(
     prefs: &Map<String, Value>,
     emergency: &Map<String, Value>,
     key: &str,
+    tm: &str,
 ) -> Map<String, Value> {
     let p = prefs;
     let mut out = saved_opts(p, key);
@@ -217,7 +218,10 @@ pub fn prefs_args(
         }
         "kakao" => {
             take("do_precip", "do_precip", p);
-            take("precip_start", "precip_start", p);
+            // 기간 시작은 날짜가 박힌 값 — 그날 적은 것만(어제 적은 시작이 오늘 ▶ 에 쓰여 이틀이 사흘 누적이 됐다)
+            if let Some(v) = crate::opts::day_value(p, "kk_start", "kk_start_day", tm) {
+                out.insert("precip_start".into(), v.into());
+            }
         }
         "emergency" => {
             for k in [
@@ -252,6 +256,21 @@ mod tests {
         assert!(job_of("daily", "temponly").is_none());
         assert_eq!(job_of("kakao", "kakao").unwrap().0, "kakao");
         assert_eq!(job_of("snow", "snow").unwrap().0, "snow");
+    }
+
+    #[test]
+    fn 카톡_강수_시작은_그날_적은_것만() {
+        let p: Map<String, Value> = serde_json::from_value(
+            json!({"do_precip": true, "precip_start": "2026-12-20 00", "kk_start": "2026-12-25 00", "kk_start_day": "20261226"}),
+        )
+        .unwrap();
+        let a = |tm| prefs_args(&p, &Map::new(), "kakao", tm);
+        assert_eq!(a("202612261700")["precip_start"], "2026-12-25 00");
+        assert!(
+            a("202612270500").get("precip_start").is_none(),
+            "어제 적은 시작"
+        );
+        assert_eq!(a("202612270500")["do_precip"], true);
     }
 
     #[test]

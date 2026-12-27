@@ -685,7 +685,7 @@ async function dailyWait() {
         <div class="hint" style="font-size:12px">확인하면 1분마다 게시판을 보고, 하나라도 올라오면 고르기 창으로 갈 수 있습니다. 파일이 있으면 직접 올려도 됩니다.</div></div>
       <div class="dw2" hidden style="display:grid;gap:8px">${need.map(k => `<div class="row p2i" data-w="${k}" style="cursor:default"><span style="flex:1;min-width:0"><b>${esc(이름[k])}</b><small class="dws">확인 중…</small></span><button class="btn sm" data-q="up" data-s="${k}">파일 올리기</button></div>`).join("")}
         <div class="row"><small class="hint dwn"></small><span style="flex:1"></span><button class="btn sm" data-q="now2">지금 확인</button></div></div>
-      <div class="row"><span style="flex:1"></span><button class="btn" data-q="x">취소</button><button class="btn" data-q="now" title="기다리지 않고 받아 둔 것으로(없으면 1쪽 견본 · 2쪽 지움)">바로 만들기</button><button class="btn pri" data-q="ok">확인하고 만들기</button></div></div>`;
+      <div class="row"><span style="flex:1"></span><button class="btn" data-q="x">취소</button><button class="btn" data-q="now" title="기다리지 않고 받아 둔 것으로(없으면 1쪽은 서식 예시 · 2쪽 지움)">바로 만들기</button><button class="btn pri" data-q="ok">확인하고 만들기</button></div></div>`;
     document.body.append(ov);
     const $q = s => ov.querySelector(s), st = {}, okBtn = $q('[data-q="ok"]');
     let next = 0, tick = 0, busy = false, step = 1;
@@ -778,7 +778,7 @@ async function dailyDlg(force, peek) {
     const 요일 = "일월화수목금토"[new Date(+t.slice(0, 4), M - 1, D).getDay()];
     /* 원자료 칸 — 제목 옆 작은 회색 파일 이름(누르면 열기) · [파일] [홈페이지] 🔗 · AI */
     const sec = (k, 제목, pg) => `<section data-src="${k}" data-pg="${pg}" data-hl="${k}"><h3 class="dh">${제목}<a class="dnm" href="#" title="받은 파일 열기"></a></h3>
-      <div class="row dsb"><button class="btn sm" data-q="pick" data-s="${k}">${window.__TAURI__ ? "파일" : "파일 올리기"}</button><button class="btn sm" data-q="get" data-s="${k}" title="홈페이지 게시판에서 그날 파일을 받습니다">홈페이지</button><a class="dgo" href="#" data-url="${BOARD[k]}" title="홈페이지 게시판을 직접 열어 보기">🔗</a><span style="flex:1"></span>${k === "fire" ? `<label class="dskl" title="1쪽 「상황관리 현황」을 서식 견본 그대로 둡니다"><input type="checkbox" class="dskip"${S2.fire.skip ? " checked" : ""}> 견본 그대로</label><button class="btn sm dai" data-q="ai" title="보고서 서버의 AI 가 4~5개를 고르고 내용 칸 글을 다듬습니다(10초쯤)">✨ AI로 고르기</button>` : ""}</div>
+      <div class="row dsb"><button class="btn sm" data-q="pick" data-s="${k}">${window.__TAURI__ ? "파일" : "파일 올리기"}</button><button class="btn sm" data-q="get" data-s="${k}" title="홈페이지 게시판에서 그날 파일을 받습니다">홈페이지</button><a class="dgo" href="#" data-url="${BOARD[k]}" title="홈페이지 게시판을 직접 열어 보기">🔗</a><span style="flex:1"></span>${k === "fire" ? `<label class="dskl" title="1쪽 「상황관리 현황」을 서식 예시(빨간 글씨)로 둡니다"><input type="checkbox" class="dskip"${S2.fire.skip ? " checked" : ""}> 예시로 두기</label><button class="btn sm dai" data-q="ai" title="보고서 서버의 AI 가 4~5개를 고르고 내용 칸 글을 다듬습니다(10초쯤)">✨ AI로 고르기</button>` : ""}</div>
       <div class="dsum"></div><div class="dls"></div></section>`;
     ov.innerHTML = `<div class="crop-box ddlg dv3" role="dialog" aria-label="일일상황보고 ${esc(날)}">
       <div class="dl"><div class="dls2">
@@ -1918,7 +1918,7 @@ async function quickMake(k) {
       const rows = ["fire", "mois"].map(x => `<div class="row p2i" style="cursor:default"><span style="flex:1;min-width:0"><b>${이름[x]}</b><small>${r?.[x]?.ok ? `✅ ${esc(r[x].name || "")}` : `⏳ ${esc(String(r?.[x]?.wait || "아직 올라오지 않았습니다").replace(/^⚠️\s*/, ""))}`}</small></span></div>`).join("");
       const a = await askBox(`일일상황보고 (${+ymd.slice(4, 6)}. ${+ymd.slice(6, 8)}.) — 소방 · 행안부 보고서가 아직 없습니다`,
         `<div style="display:grid;gap:8px;margin-bottom:10px">${rows}</div><p style="margin:4px 0 6px">소방 · 행안부 보고서가 올라올 때까지 기다리겠습니까? 아니면 기상청 데이터로만 바로 만들겠습니까?</p>
-         <div class="hint" style="font-size:12px">기다리면 1분마다 게시판을 보고, 둘 다 올라오면 바로 만듭니다(창은 닫혀도 됩니다). 기상청 데이터로만 만들면 ${got.length ? "받은 것만 넣고 " : ""}없는 쪽은 1쪽 서식 견본 · 2쪽 빠짐입니다.</div>`,
+         <div class="hint" style="font-size:12px">기다리면 1분마다 게시판을 보고, 둘 다 올라오면 바로 만듭니다(창은 닫혀도 됩니다). 기상청 데이터로만 만들면 ${got.length ? "받은 것만 넣고 " : ""}없는 자료는 1쪽은 서식 예시(빨간 글씨), 2쪽은 '받지 못함'으로 들어갑니다.</div>`,
         [["x", "취소"], ["now", got.length ? "받은 것으로 바로 만들기" : "기상청 데이터로만 바로 만들기"], ["wait", "올라오면 만들기", 1]], true);
       if (a === "wait") return waitDaily(ymd, got.length);
       if (a !== "now") return;

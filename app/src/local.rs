@@ -135,7 +135,9 @@ pub(crate) fn page2(
         day,
         ndms_kind: s("p2_ndms_kind", "한파"),
         ndms_time: s("p2_ndms_time", "11:00"),
-        ndms_sigun: s("p2_ndms_sigun", ""),
+        // 시군은 그날 훈련 것 — 적은 그날에만 쓰고 다음 날은 요일 차례로
+        ndms_sigun: jaenan_ui::opts::day_value(p, "p2_ndms_sigun", "p2_ndms_day", tm12)
+            .unwrap_or_default(),
         etc: s("p2_etc", ""),
         ..Default::default()
     };
@@ -151,7 +153,11 @@ pub(crate) fn page2(
         _ => (saved, true),
     };
     if path.is_empty() {
-        log.push("[행안부] 일일상황 파일이 없어 대처상황 · 주요 사고는 비웠습니다".into());
+        log.push(
+            "[행안부] 일일상황 파일이 없어 대처상황 · 주요 사고 자리에 '받지 못함'을 빨갛게 적었습니다"
+                .into(),
+        );
+        pg.missing = true;
         return Some(pg);
     }
     let f = std::path::Path::new(&path);
@@ -208,7 +214,10 @@ pub(crate) fn page2(
                 ));
             }
         }
-        Err(e) => log.push(format!("⚠️ [행안부] {name} 을 읽지 못했습니다: {e}")),
+        Err(e) => {
+            pg.missing = true;
+            log.push(format!("⚠️ [행안부] {name} 을 읽지 못했습니다: {e}"));
+        }
     }
     Some(pg)
 }
@@ -483,6 +492,15 @@ fn preload_wx(tm12: &str, f: &mut crate::kma::JobFetch, log: &mut Vec<String>) {
     ));
 }
 
+/// 일일상황보고 첫 강수량 줄의 기간 시작 — 줄이 'N일간' 이면 기간 시작(`start`)이 있어도 그 날수대로 센다
+/// (예전에는 저장된 시작이 이겨 '5일간' 이름 아래 이틀 합이 들어갔다). 1일 줄은 `start` 그대로
+fn first_row_start(rows: Option<&[u32]>, start: Option<String>, tm12: &str) -> Option<String> {
+    match rows.and_then(|r| r.first()) {
+        Some(&d) if d != 1 => jaenan_core::rain::days_start(tm12, d),
+        _ => start,
+    }
+}
+
 /// 자료 받기 — 보고서 [만들기]와 실시간 미리보기가 같이 쓴다. 기상 옵션(스방 · 다우지점 · 강수 기간 · 특보)은 모두 `p` 에서.
 /// `f` · `bang` 은 받은 것을 기억한다 — 미리보기는 같은 것을 넘겨, 기상 옵션을 바꿔도 이미 받은 주소 · 기간은 다시 묻지 않는다.
 /// `maps` 가 있으면 날씨누리 특보 지도를 다시 받지 않는다
@@ -499,7 +517,7 @@ pub fn gather(
 ) -> Gathered {
     let root = home::root();
     let calls0 = f.calls;
-    let mut ko = crate::kma::opts_from(p);
+    let mut ko = crate::kma::opts_from(p, tm12);
     ko.alerts.pre = p.get(pre_key).and_then(|v| v.as_bool()).unwrap_or(true); // 보고서 옵션 '예비특보 포함' — 기본 켬(사용자 2026-12-14)
     ko.alerts.now = kind == Kind::Daily; // 일일 — 특보는 만드는 때 것(기온 · 강수만 06시, 사용자 2026-12-16)
     // 일일상황보고 강수량 줄(N일간 · 없음) — 첫 줄이 1일이 아니면 그 기간으로(사용자 2026-12-13)
@@ -508,12 +526,7 @@ pub fn gather(
             p.get("rain1").and_then(|v| v.as_str()),
             p.get("rain2").and_then(|v| v.as_str()),
         );
-        if let Some(&d) = ko.rain_rows.as_ref().and_then(|r| r.first())
-            && d != 1
-            && ko.precip_start.is_none()
-        {
-            ko.precip_start = jaenan_core::rain::days_start(tm12, d);
-        }
+        ko.precip_start = first_row_start(ko.rain_rows.as_deref(), ko.precip_start.take(), tm12);
     }
     // 일일상황보고 — 강수량 · [다우지점] 출처(스방 선택). 스방은 기상청보다 먼저 받는다(그래야 강수량을 기상청에 물을지 안다)
     // 단계마다 걸린 시간 — 미리보기 기록(logs/live.log)에서 어디가 오래 걸렸나 본다(사용자 2026-12-16)
@@ -859,7 +872,9 @@ pub fn kakao_args(
             .get("precip_start")
             .and_then(Value::as_str)
             .filter(|v| !v.trim().is_empty())
-            .map(String::from),
+            .map(String::from)
+            // 창 · ▶ · [05시 대기] 모두 — 그날 판에 적은 시작만(어제 적은 것은 쓰지 않는다)
+            .or_else(|| jaenan_ui::opts::day_value(p, "kk_start", "kk_start_day", tm12)),
         show_places: pb("alert_show_places", true),
         pre_no_fc: pb("kakao_pre_no_fc", false),
         tidy: !raw_mode,
@@ -2073,6 +2088,67 @@ mod samples {
             }
         }
         assert!(bad.is_empty(), "샘플로 못 만든 보고서: {bad:?}");
+    }
+}
+
+#[cfg(test)]
+mod saved_day_tests {
+    //! 날짜가 박힌 저장값(강수 시작 · 훈련 시군)이 다음 날 보고에 쓰이지 않는다(2026-12-27)
+    use serde_json::{Map, Value, json};
+    fn m(v: Value) -> Map<String, Value> {
+        v.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn 고른_날수만큼_더한다() {
+        let f = |rows: Option<&[u32]>, s: Option<&str>| {
+            super::first_row_start(rows, s.map(String::from), "202612270600")
+        };
+        let saved = Some("2026-12-26 00");
+        assert_eq!(f(Some(&[5]), saved).as_deref(), Some("2026122200"));
+        assert_eq!(
+            f(Some(&[1, 5]), saved).as_deref(),
+            saved,
+            "1일 줄은 정한 시작 그대로"
+        );
+        assert_eq!(f(None, saved).as_deref(), saved);
+        assert_eq!(f(Some(&[]), None), None);
+    }
+
+    #[test]
+    fn 카톡_강수_시작은_그날_것만() {
+        let p = m(
+            json!({"precip_start": "2026-12-20 00", "kk_start": "2026-12-25 00", "kk_start_day": "20261226"}),
+        );
+        let start = |args: Value, tm: &str| {
+            super::kakao_args(&p, &args, tm, &mut vec![], false).precip_start
+        };
+        assert_eq!(
+            start(json!({}), "202612261700").as_deref(),
+            Some("2026-12-25 00")
+        );
+        assert_eq!(
+            start(json!({}), "202612270500"),
+            None,
+            "[05시 대기] · ▶ 도 같은 길"
+        );
+        assert_eq!(
+            start(json!({"precip_start": "2026122600"}), "202612270500").as_deref(),
+            Some("2026122600"),
+            "이번에 준 값은 그대로"
+        );
+    }
+
+    #[test]
+    fn 행안부가_없으면_받지_못함으로_훈련_시군은_그날만() {
+        let p = m(
+            json!({"p2_ndms_kind": "대설", "p2_ndms_sigun": "창원, 진주", "p2_ndms_day": "20261226"}),
+        );
+        let pg = |tm: &str| super::page2(&p, tm, &mut vec![], false).unwrap();
+        let a = pg("202612260600");
+        assert!(a.missing && a.ndms_sigun == "창원, 진주");
+        let b = pg("202612270600");
+        assert!(b.missing && b.ndms_sigun.is_empty() && b.ndms_kind == "대설");
     }
 }
 
