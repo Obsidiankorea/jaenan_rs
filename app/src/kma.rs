@@ -362,6 +362,8 @@ pub struct JobFetch {
     pub stat: HashMap<String, (u32, u32, String)>,
     /// 한 번 만드는 동안 같은 주소는 한 번만(파이썬 서버판 kma_cache 와 같은 뜻 — 단기예보 전국 파일을 여러 번 부른다)
     memo: HashMap<String, Vec<u8>>,
+    /// 아직 못 받은 주소 — 다시 물어 받으면 뺀다(결국 받은 것은 못 받음이 아니다)
+    lost: std::collections::HashSet<String>,
     /// 실제로 부른 주소 수
     pub calls: usize,
     /// 마지막 지도 서버 답의 x-anal(산사태 그림)
@@ -374,18 +376,69 @@ impl JobFetch {
         self.memo.insert(url, body);
     }
 
-    /// 끝내 실패한 자료 — "통보문 2/3(HTTP 504)" 꼴, 많이 실패한 것부터
+    /// 끝내 실패한 자료 — "통보문 2/3(HTTP 504)" 꼴, 많이 실패한 것부터. 화면으로는 [`warn_of`] 가 옮긴다
     pub fn summary(&self) -> Vec<String> {
-        let mut v: Vec<_> = self.stat.iter().filter(|(_, s)| s.1 > 0).collect();
+        let lost: std::collections::HashSet<String> = self.lost.iter().map(|u| label(u)).collect();
+        // 받은 수 — 미리 받아 둔 예보(preload)도 받은 것이다(그 자료를 '통째로 못 받음'으로 세지 않게)
+        let mut have: HashMap<String, u32> = HashMap::new();
+        for u in self.memo.keys() {
+            *have.entry(label(u)).or_default() += 1;
+        }
+        let mut v: Vec<(&String, u32, u32, &String)> = self
+            .stat
+            .iter()
+            .filter(|(k, s)| s.1 > 0 && lost.contains(*k))
+            .map(|(k, (ok, f, w))| (k, (*ok).max(have.get(k).copied().unwrap_or(0)), *f, w))
+            .collect();
         v.sort_by(|a, b| {
-            (b.1.1 * (a.1.0 + a.1.1))
-                .cmp(&(a.1.1 * (b.1.0 + b.1.1)))
+            (b.2 * (a.1 + a.2))
+                .cmp(&(a.2 * (b.1 + b.2)))
                 .then(a.0.cmp(b.0))
         });
         v.into_iter()
-            .map(|(k, (ok, f, w))| format!("{k} {f}/{}({w})", ok + f))
+            .map(|(k, ok, f, w)| format!("{k} {f}/{}({w})", ok + f))
             .collect()
     }
+}
+
+#[cfg(test)]
+impl JobFetch {
+    /// 시험용 — 모든 자료를 '계속 실패한 것'으로 해 둔다(부르지 않고 건너뛴다)
+    pub fn stop_all(&mut self) {
+        for u in [
+            "surveyTideLevel",
+            "wrn_now_data",
+            "nph-wrn7",
+            "awsh.php",
+            "nph-aws2_min",
+            "kma_sfctm",
+            "aws",
+            "fct_afs_do",
+            "fct_afs_dl",
+            "fct_afs_wc",
+            "fct_afs_wl",
+            "getWthrSituation",
+            "fct_afs_ds",
+            "qpf",
+            "vsrt",
+            "dfs_",
+            "warning.do",
+        ] {
+            self.stat.insert(label(u), (0, BREAK_N, "HTTP 502".into()));
+        }
+    }
+}
+
+/// 로그 줄 머리 — 뒤에 [`JobFetch::summary`] 한 줄
+pub const LOST: &str = "⚠️ 기상청 못 받음 — ";
+
+/// '⚠️ 기상청 못 받음 — 통보문 2/3(HTTP 504)' → 화면 `warn` 한 칸 {label, fail, total, why}(보고서 서버 답과 같은 꼴)
+pub fn warn_of(line: &str) -> Option<serde_json::Value> {
+    static RE: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"(?s)^(.+?) (\d+)/(\d+)\((.*)\)$").unwrap());
+    let m = RE.captures(line.strip_prefix(LOST)?)?;
+    let n = |i: usize| m[i].parse::<u32>().ok();
+    Some(serde_json::json!({"label": &m[1], "fail": n(2)?, "total": n(3)?, "why": &m[4]}))
 }
 
 impl jaenan_core::Fetch for JobFetch {
@@ -405,6 +458,7 @@ impl jaenan_core::Fetch for JobFetch {
         if s.1 >= BREAK_N && s.1 > s.0 {
             s.1 += 1;
             s.2 = "기상청이 계속 답하지 않아 건너뜀".into();
+            self.lost.insert(url.to_string());
             return Err(format!("{l} — {}", s.2));
         }
         // 같이 도는 보고서와 나눠 받기 — 같은 주소는 한 번만(부르는 중이면 기다렸다 같은 답) · 2분 기억
@@ -424,6 +478,7 @@ impl jaenan_core::Fetch for JobFetch {
         self.anal = if shared { None } else { anal };
         if let Ok(b) = &r {
             self.memo.insert(url.to_string(), b.clone());
+            self.lost.remove(url);
         }
         let s = self.stat.entry(l).or_default();
         match &r {
@@ -433,6 +488,7 @@ impl jaenan_core::Fetch for JobFetch {
             Err(e) => {
                 s.1 += 1;
                 s.2 = e.clone();
+                self.lost.insert(url.to_string());
             }
         }
         r
@@ -538,6 +594,37 @@ mod tests {
                 BREAK_N + 2
             )]
         );
+    }
+
+    /// 화면으로 옮길 못 받은 자료 — 통째로(fail == total) · 일부 · 결국 받은 것은 빼고 · 미리 받아 둔 예보는 받은 것으로
+    #[test]
+    fn 못_받은_자료를_화면_꼴로() {
+        let h = "https://apihub-pub.kma.go.kr/api/typ01/url";
+        let mut f = JobFetch::default();
+        let fail = |f: &mut JobFetch, u: String, n: u32| {
+            f.stat.insert(label(&u), (0, n, "HTTP 502".into()));
+            f.lost.insert(u);
+        };
+        fail(&mut f, format!("{h}/awsh.php?tm=1&authKey="), 2);
+        // 단기예보는 서버가 받아 둔 것이 있고 한 주소만 못 받았다 — 통째로가 아니다
+        f.preload(format!("{h}/fct_afs_dl.php?tmfc=1&authKey="), b"x".to_vec());
+        fail(&mut f, format!("{h}/fct_afs_dl.php?tmfc=2&authKey="), 1);
+        // 파고는 한 번 실패했지만 다시 물어 받았다
+        f.stat.insert("파고".into(), (1, 1, "HTTP 504".into()));
+        let v: Vec<_> = f
+            .summary()
+            .iter()
+            .filter_map(|x| warn_of(&format!("{LOST}{x}")))
+            .collect();
+        assert_eq!(
+            v,
+            vec![
+                serde_json::json!({"label": "기온(관측)", "fail": 2, "total": 2, "why": "HTTP 502"}),
+                serde_json::json!({"label": "단기 · 중기예보", "fail": 1, "total": 2, "why": "HTTP 502"}),
+            ]
+        );
+        assert!(warn_of("[특보] 예비특보 포함 켬").is_none());
+        assert!(JobFetch::default().summary().is_empty(), "정상이면 빈 목록");
     }
 
     /// 실제로 받아 칸 값 — `KMA_LIVE=<기상|일일>[:YYYYMMDDHHMM] cargo test -p jaenan-app live_values -- --nocapture`

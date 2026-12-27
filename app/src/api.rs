@@ -722,11 +722,12 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
                 );
             }
             let (file, lines) = r?;
+            let meta = meta_of(&lines, &dt);
             for l in lines {
                 push(&mut log, l);
             }
             push(&mut log, format!("만듦 {}", file.display()));
-            return Ok((vec![file], json!({"basis": [], "warn": [], "base": dt})));
+            return Ok((vec![file], meta));
         }
         // 옵션 판(⚙)에 저장된 것 위에 옵션 창 칸을 얹는다 — 호우 대처상황 보고처럼 판(기간 · 이름)과 창(제목)이 같이 있는 카드
         let mut args = prefs_args(&key);
@@ -756,6 +757,7 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
             }
             if let Some(r) = pr {
                 let (files, lines) = r?;
+                let meta = meta_of(&lines, &dt);
                 for l in lines {
                     push(&mut log, l);
                 }
@@ -770,7 +772,7 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
                 {
                     let _ = app.opener().open_path(t.to_string_lossy(), None::<&str>);
                 }
-                return Ok((files, json!({"basis": [], "warn": [], "base": dt})));
+                return Ok((files, meta));
             }
             let sm = smp.clone();
             let hook = steps.hook(&app, jid);
@@ -787,17 +789,12 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
             }
             if let Some(r) = cr {
                 let (file, lines) = r?;
-                // 쓴 자료의 발표 · 기준 시각(풍수해보고 · 상황판단회의 — local.rs 가 '[기준] 이름 — 시각' 줄로) → [자료 기준] 창
-                let basis: Vec<Value> = lines
-                    .iter()
-                    .filter_map(|l| l.strip_prefix("[기준] ")?.split_once(" — "))
-                    .map(|(n, a)| json!({"name": n, "at": a}))
-                    .collect();
+                let meta = meta_of(&lines, &dt);
                 for l in lines {
                     push(&mut log, l);
                 }
                 push(&mut log, format!("만듦 {}", file.display()));
-                return Ok((vec![file], json!({"basis": basis, "warn": [], "base": dt})));
+                return Ok((vec![file], meta));
             }
         }
         if smp.is_some() {
@@ -860,6 +857,19 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
     let took = t0.elapsed().as_secs();
     match result {
         Ok((files, r)) => {
+            // 내보내기 전 점검 — 사람이 채우거나 확인할 칸이 남았나(세어 알리기만, 못 세면 0)
+            let left = {
+                let job = job_of(&key, &task).map_or("", |j| j.0);
+                let docs = files.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    jaenan_reports::check::leftovers_in(&home::root(), job, &docs)
+                })
+                .await
+                .unwrap_or_default()
+            };
+            if let Some(l) = jaenan_reports::check::line(&left) {
+                push(&mut log, l);
+            }
             // 한글 조판 확장(설정 › 한글 조판 확장) — 켜져 있으면 한글로 다시 조판해 hwp 로. 실패하면 rhwp 결과 그대로
             if crate::hwpjob::enabled() {
                 ev(json!({"t": "job", "id": jid, "step": "한글로 다시 조판"}));
@@ -870,7 +880,8 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
             }
             let warn = r["warn"].clone();
             let n_warn = warn.as_array().map(|a| a.len()).unwrap_or(0);
-            if n_warn > 0 {
+            // 이 PC 에서 만든 것은 자료마다 이미 한 줄씩 적었다(⚠️ 기상청 못 받음)
+            if n_warn > 0 && r["names"].is_array() {
                 push(
                     &mut log,
                     format!("⚠️ 기상청 조회 실패 — 칸이 비었거나 지난 값일 수 있다: {warn}"),
@@ -906,6 +917,7 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
             }
             ev(
                 json!({"t": "job", "id": jid, "key": key, "src": src, "changes": changes, "state": "done", "took": took, "log": file, "warn": n_warn,
+                      "lost": jaenan_ui::lost(&r["warn"]), "left": left.len(),
                       "files": files.iter().map(|p| json!({"path": p, "name": p.file_name().map(|x| x.to_string_lossy()).unwrap_or_default()})).collect::<Vec<_>>()}),
             );
         }
@@ -918,6 +930,21 @@ async fn run_job(app: AppHandle, jid: u64, key: String, task: String, dt: String
         }
     }
     st.inner.lock().unwrap().running.remove(&jid);
+}
+
+/// 이 PC 에서 만든 보고서의 로그 줄(local.rs) → {basis, warn, base} — 보고서 서버 답과 같은 꼴.
+/// '[기준] 이름 — 시각' 은 [자료 기준] 창, '⚠️ 기상청 못 받음 — 통보문 2/3(까닭)' 은 못 받은 자료
+fn meta_of(lines: &[String], base: &str) -> Value {
+    let basis: Vec<Value> = lines
+        .iter()
+        .filter_map(|l| l.strip_prefix("[기준] ")?.split_once(" — "))
+        .map(|(n, a)| json!({"name": n, "at": a}))
+        .collect();
+    let warn: Vec<Value> = lines
+        .iter()
+        .filter_map(|l| crate::kma::warn_of(l))
+        .collect();
+    json!({"basis": basis, "warn": warn, "base": base})
 }
 
 /// 「원문 [소방] 경로」 줄 → (소방, 경로). 같은 원문이 두 번 찍혀도 화면이 한 번만 연다
@@ -1176,6 +1203,35 @@ mod tests {
         v.dedup();
         assert_eq!(v.len(), 8);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// 이 PC 에서 만든 보고서도 못 받은 자료 · 기준 시각이 화면까지 간다 — 정상인 날에는 못 받은 것이 빈 목록
+    #[test]
+    fn 못_받은_자료와_기준이_화면까지_간다() {
+        let l = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let m = meta_of(
+            &l(&[
+                "[기준 일시] 일일상황보고는 06시 자료 — 17:00 → 1227 06:00",
+                "[기준] 기상특보 — 12.27. 06:43 기준",
+                "[기준] 스방 강우/강풍 — 못 씀(스방에 닿지 않음) — 기상청 AWS 로 대신",
+                "⚠️ 기상청 못 받음 — 통보문 2/2(HTTP 502)",
+                "⚠️ 기상청 못 받음 — 기상특보 1/8(응답 없음(시간 초과))",
+            ]),
+            "202612270600",
+        );
+        assert_eq!(
+            m["basis"],
+            json!([{"name": "기상특보", "at": "12.27. 06:43 기준"},
+                   {"name": "스방 강우/강풍", "at": "못 씀(스방에 닿지 않음) — 기상청 AWS 로 대신"}])
+        );
+        assert_eq!(m["warn"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            jaenan_ui::lost(&m["warn"]),
+            ["통보문"],
+            "일부만 못 받은 것은 이름을 띄우지 않는다"
+        );
+        let ok = meta_of(&l(&["[기준] 기상특보 — 12.27. 06:43 기준"]), "202612270600");
+        assert_eq!(ok["warn"], json!([]));
     }
 
     #[test]

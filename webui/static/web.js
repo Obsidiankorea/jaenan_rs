@@ -44,6 +44,19 @@
   // 서버 하나를 여러 사람이 같이 쓴다 — 내가 건 작업(run 이 돌려준 번호)의 소식만 화면에
   const MINE = new Set();
   LOCAL.run = (...a) => post("run", a).then(id => { MINE.add(id); return id; });
+  // [로그] · [자료 기준] — 서버는 여러 사람이 같이 써서 기록을 내주지 않는다. 이 창에서 만든 것만 이 창이 기억한다(새로 고치면 비운다)
+  const LOGS = new Map(), stamp = () => { const t = new Date(); return new Date(t - t.getTimezoneOffset() * 6e4).toISOString().slice(0, 19).replace("T", " "); };
+  const keep = d => {
+    const l = LOGS.get(d.id) || { file: String(d.id), name: "", start: stamp(), state: "run", took: null, basis: [], warn: [], lines: [] };
+    LOGS.set(d.id, l);
+    if (d.name) l.name = d.name;
+    if (d.t === "log") l.lines.push(`${stamp().slice(11)} ${d.text}`);
+    if (!d.state) return;
+    Object.assign(l, { state: d.state, took: d.took ?? l.took, basis: d.basis || l.basis, warn: d.warns || l.warn, text: d.text || "" });
+    if (d.state === "done" || d.state === "fail") d.log = l.file;   // 열어 둔 창을 다시 그리게(app.js)
+  };
+  LOCAL.job_logs = () => [...LOGS.values()].reverse().map(({ lines, ...l }) => l);
+  LOCAL.job_log = n => LOGS.get(+n)?.lines.join("\n") || "";
   const api = new Proxy({}, {
     get: (_, k) => (typeof k !== "string" ? undefined : (...a) => (LOCAL[k] ? Promise.resolve(LOCAL[k](...a)) : post(k, a))),
   });
@@ -59,7 +72,7 @@
         const now = Date.now(), all = HOLD.concat(after == null ? [] : j.ev.map(d => ({ d, t: now })));
         HOLD = [];
         for (const x of all) {
-          if (MINE.has(x.d.id)) { try { window.ui && window.ui.ev(x.d); } catch (e) { console.error(e); } }
+          if (MINE.has(x.d.id)) { try { keep(x.d); window.ui && window.ui.ev(x.d); } catch (e) { console.error(e); } }
           else if (now - x.t < 3000) HOLD.push(x);
         }
         after = j.n; wait = 1000;

@@ -829,8 +829,8 @@ async function dailyDlg(force, peek) {
       const bx = ov.querySelector(".dbx"), st = ov.querySelector(".dwxst"); if (!bx) return;
       const find = re => (r.basis || []).find(x => re.test(x.name || ""));
       bx.innerHTML = [["개황", /기상개황|통보문/], ["단기", /단기예보/], ["중기", /중기/], ["특보", /특보/]].map(([k, re]) => {
-        const x = find(re), h = (x?.at || "").match(/(\d{1,2})시/);
-        return `<a href="#" data-url="${URLS[k]}" title="${esc(x ? `${x.name} ${x.at}` : `${k} 못 받음`)} — 기상청에서 보기"><i>${k}</i><b${h ? "" : ' class="no"'}>${h ? h[1].padStart(2, "0") : "—"}<small>${h ? "시" : ""}</small></b></a>`;
+        const x = find(re), h = (x?.at || "").match(/(\d{1,2})(?:시|(:\d\d))/);   // '05시 발표' · '06:43 기준'(일일 특보는 만드는 때 것)
+        return `<a href="#" data-url="${URLS[k]}" title="${esc(x ? `${x.name} ${x.at}` : `${k} 못 받음`)} — 기상청에서 보기"><i>${k}</i><b${h ? "" : ' class="no"'}>${h ? h[1].padStart(2, "0") : "—"}<small>${h ? h[2] || "시" : ""}</small></b></a>`;
       }).join("");
       const warn = (r.log || []).filter(l => /^(⚠|📢)/.test(l));
       st.textContent = warn.length ? `알림 ${warn.length}` : ""; st.title = (r.log || []).join("\n");
@@ -1407,8 +1407,8 @@ async function weatherDlg() {
       const find = re => (r.basis || []).find(x => re.test(x.name || ""));
       const hr = re => +((find(re)?.at || "").match(/(\d{1,2})시/) || [])[1];
       ov.querySelector(".dbx").innerHTML = [["개황", /기상개황|통보문/], ["단기", /단기예보/], ["중기", /중기/], ["특보", /특보/]].map(([k, re]) => {
-        const x = find(re), h = (x?.at || "").match(/(\d{1,2})시/);
-        return `<a href="#" data-url="${URLS[k]}" title="${esc(x ? `${x.name} ${x.at}` : `${k} 못 받음`)} — 기상청에서 보기"><i>${k}</i><b${h ? "" : ' class="no"'}>${h ? h[1].padStart(2, "0") : "—"}<small>${h ? "시" : ""}</small></b></a>`;
+        const x = find(re), h = (x?.at || "").match(/(\d{1,2})(?:시|(:\d\d))/);   // '05시 발표' · '06:43 기준'(일일 특보는 만드는 때 것)
+        return `<a href="#" data-url="${URLS[k]}" title="${esc(x ? `${x.name} ${x.at}` : `${k} 못 받음`)} — 기상청에서 보기"><i>${k}</i><b${h ? "" : ' class="no"'}>${h ? h[1].padStart(2, "0") : "—"}<small>${h ? h[2] || "시" : ""}</small></b></a>`;
       }).join("");
       const warn = (r.log || []).filter(l => /^(⚠|📢)/.test(l)), st = ov.querySelector(".dwxst");
       st.textContent = warn.length ? `알림 ${warn.length}` : (r.when ? `${r.when} 조회` : ""); st.title = (r.log || []).join("\n"); st.classList.toggle("warn", !!warn.length);
@@ -1961,7 +1961,7 @@ function wdiff(a, b) {
   return o.replace(/\n/g, "<br>");
 }
 /* 만든 뒤 확인 — 원문에서 바뀐 글만 표로(자리 · 원문 · 바뀐 글), 원문 열기(사용자 2026-12-16) */
-async function srcAsk(src, changes = [], key = "daily") {
+async function srcAsk(src, changes = [], key = "daily", more = "") {
   const seen = new Set(), L = src.filter(x => x.path && !seen.has(x.path) && seen.add(x.path));
   if (!L.length && !changes.length) return;
   const nm = p => p.split(/[\\/]/).pop();
@@ -1970,7 +1970,7 @@ async function srcAsk(src, changes = [], key = "daily") {
     : `<p style="margin:4px 0 8px">바뀐 글 없음 — 원문 그대로 넣었습니다.</p>`;
   const nmK = { daily: "일일상황보고", weather: "기상상황보고" }[key] || "보고서";
   const a = await askBox(`${nmK} — 원문에서 바뀐 글 ${changes.length}곳`,
-    tbl + (L.length ? `<p style="margin:10px 0 0;font-size:12.5px;color:var(--ink2)">원문: ${L.map(x => `<b>${esc(x.name)}</b> ${esc(nm(x.path))}`).join(" · ")}</p>` : ""),
+    (more ? `<p class="tmore" style="margin:0 0 8px">${more}</p>` : "") + tbl + (L.length ? `<p style="margin:10px 0 0;font-size:12.5px;color:var(--ink2)">원문: ${L.map(x => `<b>${esc(x.name)}</b> ${esc(nm(x.path))}`).join(" · ")}</p>` : ""),
     L.length ? [["no", "확인"], ["open", "원문 열기", 1]] : [["no", "확인", 1]], true);
   if (a !== "open") return;
   for (const x of L) if ((await API.open_file(x.path)) === false) toast(`<b style="color:var(--bad)">원문을 못 열었습니다</b> ${esc(x.path)}`, 5000);
@@ -2050,6 +2050,13 @@ function runT(k, opts) {
   if (at) return at;
   return S.pinned ? baseT() : baseT().slice(0, 8) + "1100";
 }
+/* 다 만든 뒤 한 줄 — 통째로 못 받은 자료 이름 · 사람이 볼 칸 수. 둘 다 없으면(정상) 빈 글. 일부만 못 받은 것은 여기 넣지 않는다([자료 기준] 빨간 점만) */
+function doneMore(d) {
+  const L = d.lost || [], out = [];
+  if (L.length) out.push(`못 받음 ${L.slice(0, 4).join(", ")}${L.length > 4 ? ` 외 ${L.length - 4}` : ""}`);
+  if (d.left) out.push(`확인할 칸 ${d.left}`);
+  return out;
+}
 const ui = window.ui = {
   ev(d) {
     if (d.t === "status") { $("status").textContent = d.text || ""; return; }
@@ -2061,8 +2068,13 @@ const ui = window.ui = {
     if (d.state) { j.state = d.state; if (d.state === "run") { j.t0 = Date.now(); j.est = d.est || 60; } }
     if (d.step) { j.step = d.step; j.stepped = true; }
     if (d.t === "log") { j.log.push(d.text); if (!j.stepped && !j.stopping) j.step = d.text; if (j.log.length > 200) j.log.shift(); }   // 단계 알림이 없는 작업(서버판)은 마지막 로그 줄 — 첫 줄에 박혀 멈춘 것처럼 보였다
-    if (d.state === "done") { j.step = `다 됐다 · ${d.took}초`; j.files = d.files || []; toast(`<b>✓</b> ${esc(j.name)} 만들었다`); loadFiles(); dot("jobs"); if (j.files.length) dot("files"); if (d.warn) { dot("basis"); dot("logs"); } }
-    if (d.state === "done" && window.__TAURI__ && (d.changes?.length || (d.key === "daily" && d.src?.length))) srcAsk(d.src || [], d.changes || [], d.key);
+    if (d.state === "done") {
+      const more = doneMore(d), html = more.map((x, i) => `<span${i === 0 && d.lost?.length ? ' class="lost"' : ""}>${esc(x)}</span>`).join(" · ");
+      j.step = [`다 됐다 · ${d.took}초`, ...more].join(" · "); j.files = d.files || [];
+      toast(`<b>✓</b> <span>${esc(j.name)} 만들었다${html ? `<small class="tmore">${html}</small>` : ""}</span>`, html ? 9000 : undefined);
+      loadFiles(); dot("jobs"); if (j.files.length) dot("files"); if (d.warn) dot("basis"); if (more.length) dot("logs");
+      if (window.__TAURI__ && (d.changes?.length || (d.key === "daily" && d.src?.length))) srcAsk(d.src || [], d.changes || [], d.key, html);
+    }
     if (d.log && (S.tt === "logs" || S.tt === "basis")) loadLogs();
     if (d.state === "stop") { j.step = d.text || "중지했습니다"; toast(`<b style="color:var(--warn)">■</b> ${esc(j.name)} — ${esc(d.text || "중지했습니다")}`, d.text ? 7000 : undefined); }   // text = 만들 수 없는 까닭(태풍이 없다 등)
     if (d.state === "fail") { dot("jobs"); dot("logs"); j.step = d.text; toast(`<b style="color:var(--bad)">✕</b> ${esc(j.name)} — ${esc(d.text).slice(0, 120)}`, 7000); }
@@ -2506,7 +2518,7 @@ async function loadLogs() {
   $("basis").innerHTML = bs.map(l => `<div class="bs"><div class="r1"><b>${esc(l.name)}</b><small>${언제(l.start)}</small></div>
     ${l.warn?.length ? `<div class="bw">⚠️ 기상청에서 못 받음 — ${l.warn.map(w => `${esc(w.label)} ${w.fail}/${w.total}번${w.fail === w.total ? "(못 받음)" : ""}`).join(" · ")}<br><small>칸이 비었거나 지난 값일 수 있습니다</small></div>` : ""}
     ${l.basis?.length ? `<dl>${l.basis.map(b => `<dt>${esc(b.name)}</dt><dd>${esc(b.at)}</dd>`).join("")}</dl>`
-      : `<div class="lt">자료 기준을 남기지 않는 보고서입니다(이 PC 한글 기능).</div>`}</div>`).join("")
+      : `<div class="lt">자료 기준을 남기지 않는 보고서입니다.</div>`}</div>`).join("")
     || `<div class="empty">아직 만든 보고서가 없습니다.</div>`;
 }
 $("logs").onclick = async e => {

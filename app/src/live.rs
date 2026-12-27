@@ -341,7 +341,7 @@ fn wx_table(g: &crate::local::Gathered, p: &serde_json::Map<String, Value>) -> V
 }
 
 /// [기상 자료] 줄 — 쓴 자료 기준 시각에, 강수량 줄 아래로 스방 강우/강풍 · 평균강수량 · 다우지점 출처
-fn basis_rows(g: &crate::local::Gathered) -> Vec<Value> {
+pub(crate) fn basis_rows(g: &crate::local::Gathered) -> Vec<Value> {
     let row = |n: &str, at: &str, src: bool| json!({"name": n, "at": at, "src": src});
     let mut out = vec![];
     let mut put = false;

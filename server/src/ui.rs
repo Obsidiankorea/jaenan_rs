@@ -445,6 +445,13 @@ pub async fn call(app: &Arc<App>, name: &str, a: &[Value]) -> Result<Value, Stri
     })
 }
 
+/// 다 됐다는 소식 — PC 앱(app/src/api.rs)과 같은 꼴에 `warns`(못 받은 자료 목록 — 웹은 기록 파일이 없어 web.js 가 [자료 기준] 창에 쓴다)
+fn done_ev(jid: u64, took: u64, r: &Value, files: Vec<Value>, dt: &str) -> Value {
+    json!({"t": "job", "id": jid, "state": "done", "took": took, "files": files, "basis": r["basis"], "base": dt,
+           "warn": r["warn"].as_array().map_or(0, |a| a.len()), "warns": r["warn"],
+           "lost": jaenan_ui::lost(&r["warn"]), "left": r["left"].as_u64().unwrap_or(0)})
+}
+
 fn start_run(app: &Arc<App>, key: String, task: String, dt: String, opts: Value) -> u64 {
     let jid = {
         let mut g = app.ui.inner.lock().unwrap();
@@ -599,7 +606,6 @@ async fn run_job(
             if !r["ok"].as_bool().unwrap_or(false) {
                 return fail(app.mask(&s(&r["error"])));
             }
-            let warn = r["warn"].as_array().map(|a| a.len()).unwrap_or(0);
             let files: Vec<Value> = r["names"]
                 .as_array()
                 .into_iter()
@@ -619,11 +625,39 @@ async fn run_job(
                 }
                 g.made.truncate(30);
             }
-            ui.emit(json!({"t": "job", "id": jid, "state": "done", "took": took, "warn": warn, "files": files,
-                           "basis": r["basis"], "base": dt}));
+            ui.emit(done_ev(jid, took, &r, files, &dt));
         }
         Err(RunError::Waiting(st)) => fail(format!("17시 발표를 기다리는 중 — {st}")),
         Err(RunError::NotPorted(w)) => fail(format!("아직 Rust 서버에 없는 기능 — {w}")),
         Err(RunError::Failed(e)) => fail(app.mask(&e)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 통째로 못 받은 자료는 이름까지, 일부만 못 받은 것은 수만(빨간 점) — 정상인 날에는 둘 다 빈다
+    #[test]
+    fn 완료_소식에_못_받은_자료가_실린다() {
+        let r = json!({"basis": [{"name": "기상특보", "at": "12.27. 06:43 기준"}], "left": 2, "warn": [
+            {"label": "통보문", "fail": 3, "total": 3, "why": "HTTP 502"},
+            {"label": "기상특보", "fail": 1, "total": 9, "why": "HTTP 504"}]});
+        let e = done_ev(7, 12, &r, vec![], "202612270600");
+        assert_eq!(e["lost"], json!(["통보문"]));
+        assert_eq!((e["warn"].as_u64(), e["left"].as_u64()), (Some(2), Some(2)));
+        assert_eq!(e["warns"].as_array().unwrap().len(), 2);
+        assert_eq!(e["basis"][0]["at"], "12.27. 06:43 기준");
+        let ok = done_ev(
+            8,
+            12,
+            &json!({"basis": [], "warn": [], "left": 0}),
+            vec![],
+            "202612270600",
+        );
+        assert_eq!(
+            (&ok["lost"], ok["warn"].as_u64(), ok["left"].as_u64()),
+            (&json!([]), Some(0), Some(0))
+        );
     }
 }

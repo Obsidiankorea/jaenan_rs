@@ -376,7 +376,7 @@ pub fn situation(kind: Kind, tm: &str) -> Result<(PathBuf, Vec<String>), String>
         let t6 = jaenan_core::dates::daily_tm(&tm12);
         if t6 != tm12 {
             log.push(format!(
-                "[기준] 일일상황보고는 06시 자료 — {}:{} → {} 06:00",
+                "[기준 일시] 일일상황보고는 06시 자료 — {}:{} → {} 06:00",
                 &tm12[8..10],
                 &tm12[10..12],
                 &t6[4..8]
@@ -405,6 +405,14 @@ pub fn situation(kind: Kind, tm: &str) -> Result<(PathBuf, Vec<String>), String>
     );
     let made = fill(&g, &p, tpl, wicon_key, &out, &mut log, true);
     log.extend(g.tail.iter().cloned());
+    // 쓴 자료의 기준 시각 → [자료 기준] 창(api.rs `meta_of`)
+    log.extend(crate::live::basis_rows(&g).iter().map(|b| {
+        format!(
+            "[기준] {} — {}",
+            b["name"].as_str().unwrap_or(""),
+            b["at"].as_str().unwrap_or("")
+        )
+    }));
     notes(&mut log);
     let made = made?;
     log.push(format!(
@@ -605,7 +613,7 @@ pub fn gather(
         f.calls - calls0
     )];
     for x in f.summary() {
-        tail.push(format!("⚠️ 기상청 못 받음 — {x}"));
+        tail.push(format!("{}{x}", crate::kma::LOST));
     }
     let mut src = vec![];
     if let Some((o, plan, off)) = daily {
@@ -1099,6 +1107,13 @@ pub fn respond_live(
         );
         let d = respond_gather(over, &tm12, &mut ctx, &env, &mut pre);
         let _ = jaenan_reports::climate::set_temp_override(None);
+        drop(ctx);
+        // 못 받은 자료 — 창 위 '알림 N'(기상 · 일일 창과 같은 줄)
+        pre.extend(
+            f.summary()
+                .iter()
+                .map(|x| format!("{}{x}", crate::kma::LOST)),
+        );
         pre.extend(
             jaenan_core::temps::take_notes()
                 .into_iter()
@@ -1153,6 +1168,7 @@ pub fn kakao_live(
         p.extend(o.iter().map(|(k, v)| (k.clone(), v.clone())));
     }
     let mut log = vec![];
+    jaenan_core::temps::take_notes(); // 지난 작업이 남긴 것(같은 일꾼 스레드)
     let a = kakao_args(&p, over, &tm12, &mut log, false);
     let mut ctx = Ctx {
         tm: tm12.clone(),
@@ -1161,6 +1177,14 @@ pub fn kakao_live(
         fetch: f,
     };
     let m = jaenan_reports::kakao::make_ex(&mut ctx, &home::root(), &a)?;
+    drop(ctx);
+    // 못 받은 자료 — 창 위 '알림 N'(기상 · 일일 창과 같은 줄)
+    log.extend(
+        f.summary()
+            .iter()
+            .map(|x| format!("{}{x}", crate::kma::LOST)),
+    );
+    notes(&mut log);
     let mut wx = serde_json::Map::new();
     for (k, v) in &m.raw {
         wx.insert(k.clone(), json!(v));
@@ -1586,7 +1610,7 @@ pub fn climate(
             f.calls
         ));
         for x in f.summary() {
-            log.push(format!("⚠️ 기상청 못 받음 — {x}"));
+            log.push(format!("{}{x}", crate::kma::LOST));
         }
         log.extend(
             basis
@@ -1839,6 +1863,7 @@ pub fn pics(
                 if m.used == "fixed" {
                     log.push("[기상] 창에서 다듬은 기상 글을 씁니다".into());
                 }
+                log.extend(m.basis.iter().map(|(n, at)| format!("[기준] {n} — {at}")));
                 let (txt, png) = (m.text, m.png);
                 let stem = format!("카톡보고_{}_{}시", &tm12[..8], &tm12[8..10]);
                 files.push(save(&format!("{stem}.txt"), &kakao::file_text(&txt))?);
@@ -1961,7 +1986,7 @@ pub fn pics(
             ),
         );
         for x in f.summary() {
-            log.push(format!("⚠️ 기상청 못 받음 — {x}"));
+            log.push(format!("{}{x}", crate::kma::LOST));
         }
         if files.is_empty() && job != "alert" {
             return Err("만든 파일이 없습니다".into());
@@ -2059,8 +2084,14 @@ mod samples {
             .unwrap();
             match r {
                 Some(Ok((f, _))) => println!(
-                    "✔ {key} ({file}) → {} · 녹화에 없던 자료 {missed}",
-                    f.display()
+                    "✔ {key} ({file}) → {} · 녹화에 없던 자료 {missed} · {}",
+                    f.display(),
+                    jaenan_reports::check::line(&jaenan_reports::check::leftovers_in(
+                        &crate::home::root(),
+                        job,
+                        &[&f]
+                    ))
+                    .unwrap_or_else(|| "확인할 칸 없음".into())
                 ),
                 Some(Err(e)) => {
                     println!("✘ {key} ({file}): {e} · 녹화에 없던 자료 {missed}");
@@ -2073,6 +2104,34 @@ mod samples {
             }
         }
         assert!(bad.is_empty(), "샘플로 못 만든 보고서: {bad:?}");
+    }
+}
+
+#[cfg(test)]
+mod live_warn_tests {
+    /// 카톡보고 창 — 못 받은 자료가 답의 log 에 실린다('알림 N'). 바깥을 부르지 않는다: 이미 계속 실패한 것으로 해 두면
+    /// 묻지 않고 건너뛴다(kma.rs BREAK)
+    #[test]
+    fn 카톡_창에_못_받은_자료를_알린다() {
+        let tm = "202612270900";
+        let mut f = crate::kma::JobFetch::default();
+        f.stop_all();
+        *super::KAKAO_LIVE.lock().unwrap() = Some((tm.into(), f));
+        let r = super::kakao_live(tm, &serde_json::json!({"precip_src": "aws"}), false);
+        let calls = super::KAKAO_LIVE.lock().unwrap().take().unwrap().1.calls;
+        assert_eq!(calls, 0, "바깥을 불렀다");
+        let r = r.unwrap();
+        let log: Vec<&str> = r["log"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|x| x.as_str())
+            .collect();
+        assert!(
+            log.iter()
+                .any(|l| crate::kma::warn_of(l).is_some_and(|w| w["label"] == "기상특보")),
+            "{log:?}"
+        );
     }
 }
 
