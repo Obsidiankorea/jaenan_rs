@@ -33,6 +33,34 @@ pub fn step_line(v: &[(String, std::time::Instant)], end: std::time::Instant) ->
     })
 }
 
+/// 통째로 못 받은 자료 이름 — `warn` = [{label, fail, total}]. 완료 알림이 이 이름을 띄운다.
+/// 일부만 못 받은 것은 넣지 않는다 — 기상청은 날마다 한둘씩 늦어, 그것까지 알리면 아무도 안 보게 된다([자료 기준] 빨간 점으로만)
+pub fn lost(warn: &Value) -> Vec<String> {
+    // 받는 쪽이 이름을 모르는 주소는 파일 이름으로 온다(`jaenan_core::source::item`)
+    const NAMES: [(&str, &str); 7] = [
+        ("river", "하천 수위"),
+        ("wrn_met_data", "특보 이력"),
+        ("wrn_reg", "특보 구역"),
+        ("kma_snow", "적설"),
+        ("rdr", "레이더"),
+        ("sat_file", "위성영상"),
+        ("list.do", "날씨해설"),
+    ];
+    warn.as_array()
+        .into_iter()
+        .flatten()
+        .filter(|w| w["fail"].as_u64().is_some_and(|f| f > 0) && w["fail"] == w["total"])
+        .filter_map(|w| w["label"].as_str())
+        .map(|l| {
+            NAMES
+                .iter()
+                .find(|(k, _)| l.contains(k))
+                .map_or(l, |(_, n)| n)
+                .to_string()
+        })
+        .collect()
+}
+
 /// 특보 자료 주소(기상청 API허브 — 키는 받는 쪽이 붙인다)
 pub fn alerts_url(tm: &str) -> String {
     format!(
@@ -219,6 +247,19 @@ mod tests {
             "[단계] 특보 이력 12.3초 · 강수 표 40.1초"
         );
         assert!(step_line(&[], t).is_none());
+    }
+
+    /// 완료 알림 — 통째로 못 받은 것만, 정상이면 아무것도
+    #[test]
+    fn 통째로_못_받은_것만_이름을_댄다() {
+        let w = json!([
+            {"label": "통보문", "fail": 2, "total": 2, "why": "HTTP 502"},
+            {"label": "기상특보", "fail": 1, "total": 207, "why": "HTTP 504"},
+            {"label": "wrn_met_data.php", "fail": 1, "total": 1, "why": "HTTP 502"},
+        ]);
+        assert_eq!(lost(&w), ["통보문", "특보 이력"]);
+        assert!(lost(&json!([])).is_empty());
+        assert!(lost(&Value::Null).is_empty());
     }
 
     #[test]

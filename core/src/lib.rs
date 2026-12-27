@@ -219,17 +219,21 @@ pub fn full(ctx: &mut Ctx, o: &Opts) -> Full {
             format!("{} 발표", tm_text(s))
         }
     };
-    // 실제로 쓴 정시를 적는다 — 06시 자료가 없어 05시 값을 넣고 '06시 관측' 이라고 적지 않게(사용자 2026-12-27)
-    let temp_at = match &temp_tm {
-        Some(u) if u.get(..10) != tm.get(..10) => format!(
-            "{} 관측({}시 자료 없음)",
-            tm_text(u),
-            tm.get(8..10).unwrap_or("?")
-        ),
-        None if !ctx.kind.skip("현재기온") => "못 받음".to_string(),
-        _ => format!("{} 관측", tm_text(&tm)),
-    };
-    let mut basis = vec![("현재기온".to_string(), temp_at)];
+    // 현재기온 — 그 칸이 있는 보고서만(기상상황보고는 묻지 않는다). 실제로 쓴 정시를 적는다 — 06시 자료가 없어 05시 값을 넣고
+    // '06시 관측' 이라고 적지 않게(사용자 2026-12-27). 한 곳도 못 받았으면 시각을 적지 않는다
+    let mut basis: Vec<(String, String)> = vec![];
+    if !ctx.kind.skip("현재기온") {
+        let at = match &temp_tm {
+            Some(u) if u.get(..10) != tm.get(..10) => format!(
+                "{} 관측({}시 자료 없음)",
+                tm_text(u),
+                tm.get(8..10).unwrap_or("?")
+            ),
+            Some(_) => format!("{} 관측", tm_text(&tm)),
+            None => "못 받음".to_string(),
+        };
+        basis.push(("현재기온".into(), at));
+    }
     basis.push(("기상개황(통보문)".into(), issued(&notice.issue)));
     if o.rain_rows.as_ref().is_none_or(|r| !r.is_empty()) {
         let st = o
@@ -241,7 +245,7 @@ pub fn full(ctx: &mut Ctx, o: &Opts) -> Full {
     }
     basis.push(("단기예보".into(), issued(&sh.issue)));
     basis.push(("디지털중기예보".into(), issued(&md.issue))); // 2026-12 부터 매일 18시 한 번
-    basis.push(("기상특보".into(), format!("{} 기준", tm_text(&tm))));
+    basis.push(("기상특보".into(), alert_at(ctx, &v, o.alerts.now)));
     Full {
         v,
         basis,
@@ -254,12 +258,86 @@ pub fn full(ctx: &mut Ctx, o: &Opts) -> Full {
     }
 }
 
+/// [자료 기준]의 기상특보 줄 — 실제로 물은 시각([`alerts::fill`] 과 같은 규칙: 일일상황보고는 만드는 때, 기준이 '지금' 뒤면 지금 것).
+/// 조회에 실패했으면 '못 받음'
+fn alert_at(ctx: &Ctx, v: &Values, at_now: bool) -> String {
+    let t = v.get("특보").map_or("none", |s| s.as_str());
+    if t == "none" || t.contains("조회 실패") || t.contains("받지 못") {
+        return "못 받음".into();
+    }
+    let now = ctx.now.format("%Y%m%d%H%M").to_string();
+    let tm: String = ctx.tm.chars().take(12).collect();
+    let at = if at_now || tm >= now { now } else { tm };
+    format!("{} 기준", tm_text(&at))
+}
+
 /// 파이썬 str(float) 과 같은 글자 — 13.0 → "13.0", 14.7 → "14.7"
 pub fn py_float(f: f64) -> String {
     if f.fract() == 0.0 && f.abs() < 1e16 {
         format!("{f:.1}")
     } else {
         format!("{f}")
+    }
+}
+
+#[cfg(test)]
+mod basis_tests {
+    use super::*;
+
+    /// 특보 · 매분 관측만 답하는 가짜 받기(`up` 이 거짓이면 모두 실패)
+    struct F {
+        up: bool,
+    }
+    impl Fetch for F {
+        fn get(&mut self, url: &str) -> Result<Vec<u8>, String> {
+            if self.up && url.contains("wrn_now_data") {
+                Ok("# 발효 중인 특보 없음\n".into())
+            } else if self.up && url.contains("nph-aws2_min") {
+                Ok("202612270600 155 0 0 0 0 0 0 3.2 0\n".into())
+            } else {
+                Err("응답 없음".into())
+            }
+        }
+    }
+
+    /// 06:43 에 만든다 — 보고서 기준 `tm`
+    fn at(kind: Kind, tm: &str, up: bool) -> BTreeMap<String, String> {
+        let mut f = F { up };
+        let mut ctx = Ctx {
+            tm: tm.into(),
+            now: chrono::NaiveDate::from_ymd_opt(2026, 12, 27)
+                .unwrap()
+                .and_hms_opt(6, 43, 0)
+                .unwrap(),
+            kind,
+            fetch: &mut f,
+        };
+        let mut o = Opts::default();
+        o.alerts.now = kind == Kind::Daily;
+        let b = full(&mut ctx, &o).basis.into_iter().collect();
+        temps::take_notes();
+        b
+    }
+
+    #[test]
+    fn 일일_특보는_만든_시각을_적는다() {
+        let b = at(Kind::Daily, "202612270600", true);
+        assert_eq!(b["기상특보"], "12.27. 06:43 기준");
+        assert_eq!(b["현재기온"], "12.27. 06시 관측");
+        assert_eq!(b["기상개황(통보문)"], "못 받음");
+        // 기상상황보고는 보고 시각의 특보를 묻는다 — 지난 시각이면 그 시각, 아직 안 온 시각이면 지금 것
+        let b = at(Kind::Weather, "202612270600", true);
+        assert_eq!(b["기상특보"], "12.27. 06시 기준");
+        assert!(!b.contains_key("현재기온"), "묻지 않는 자료는 적지 않는다");
+        let b = at(Kind::Weather, "202612270700", true);
+        assert_eq!(b["기상특보"], "12.27. 06:43 기준");
+    }
+
+    #[test]
+    fn 하나도_못_받으면_시각을_적지_않는다() {
+        let b = at(Kind::Daily, "202612270600", false);
+        assert_eq!(b["기상특보"], "못 받음");
+        assert_eq!(b["현재기온"], "못 받음");
     }
 }
 

@@ -368,8 +368,10 @@ pub struct Outcome {
     pub notice: Vec<String>,
     /// 기준 시각 YYYYMMDDHHMM(tm 인자, 없으면 None = 지금)
     pub base: Option<String>,
-    /// 쓴 자료의 발표 · 기준 시각(응답 `basis`, jobs.기준들) — 풍수해보고 · 상황판단회의 · 한파 · 대설 · 기상전망
+    /// 쓴 자료의 발표 · 기준 시각(응답 `basis`, jobs.기준들) — 일일 · 기상상황보고 · 카톡보고 · 풍수해보고 · 상황판단회의 · 한파 · 대설 · 기상전망
     pub basis: Vec<jaenan_reports::Basis>,
+    /// 사람이 채우거나 확인할 칸의 글(응답 `left` 는 그 수) — `jaenan_reports::check`
+    pub left: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -462,7 +464,11 @@ pub fn run(job: &str, args: &Map<String, Value>, env: &Env) -> Result<Outcome, J
             rp.hits, rp.misses
         ));
     }
-    r.map(|_| o)
+    r?;
+    // 내보내기 전 점검 — 세어 알리기만(못 세면 0). 웹 화면 완료 줄의 '확인할 칸 N'
+    o.left = jaenan_reports::check::leftovers_in(&env.conf.root, job, &o.files);
+    o.log.extend(jaenan_reports::check::line(&o.left));
+    Ok(o)
 }
 
 fn logo(env: &Env) -> Option<PathBuf> {
@@ -902,6 +908,11 @@ fn situation(
         fetch: f,
     };
     let full = jaenan_core::full(&mut ctx, &ko);
+    o.basis.extend(
+        full.basis
+            .iter()
+            .map(|(n, at)| jaenan_reports::Basis::new(n, at)),
+    );
     jaenan_core::steps::step("다우지점");
     let daw = if kind == Kind::Daily && !daw_blank {
         jaenan_reports::daily_daw_kma(
@@ -1333,7 +1344,13 @@ fn pics(
                     .unwrap_or(true),
                 ..Default::default() // 서버는 스방에 닿지 않는다 — 기상청 AWS
             };
-            let (txt, png) = kakao::make(&mut ctx, &root, &ka)?;
+            let m = kakao::make_ex(&mut ctx, &root, &ka)?;
+            o.basis.extend(
+                m.basis
+                    .iter()
+                    .map(|(n, at)| jaenan_reports::Basis::new(n, at)),
+            );
+            let (txt, png) = (m.text, m.png);
             let stem = format!("카톡보고_{}_{}시", &tm12[..8], &tm12[8..10]);
             files.push(save(env, &format!("{stem}.txt"), &kakao::file_text(&txt))?);
             files.push(save(env, &format!("{stem}.png"), &png)?);

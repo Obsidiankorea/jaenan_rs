@@ -405,7 +405,7 @@ impl Queue {
         let took = (t0.elapsed().as_secs_f64() * 10.0).round() / 10.0;
         let res = json!({
             "ok": !names.is_empty(), "job": job, "names": names, "took": took, "base": out.base, "basis": basis, "steps": steps,
-            "warn": warn, "notice": out.notice.iter().map(|l| self.mask(l)).collect::<Vec<_>>(), "marks": marks, "log": log[tail..].to_vec(),
+            "warn": warn, "left": out.left.len(), "notice": out.notice.iter().map(|l| self.mask(l)).collect::<Vec<_>>(), "marks": marks, "log": log[tail..].to_vec(),
         });
         tracing::info!(
             "[서버] {job} 끝 {took}초 · 파일 {} · 단계 {steps_line}",
