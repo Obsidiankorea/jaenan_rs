@@ -697,18 +697,18 @@ pub(crate) fn group_daw(t: &Table, per: usize, max: usize) -> Vec<(String, &rtab
                 .find(|x| x.0 == *s)
                 .map(|x| (*s, &x.1))
         })
-        .filter(|(_, l)| l.first().is_some_and(|d| d.v.total > 0.0))
+        .filter(|(_, l)| l.first().is_some_and(|d| d.v.known() > 0.0)) // 총계가 결측이어도 온 비는 보인다
         .collect();
     rained.sort_by(|a, b| {
         b.1[0]
             .v
-            .total
-            .partial_cmp(&a.1[0].v.total)
+            .known()
+            .partial_cmp(&a.1[0].v.known())
             .unwrap_or(std::cmp::Ordering::Equal)
     });
     let mut out = vec![];
     for (s, l) in rained {
-        for d in l.iter().filter(|d| d.v.total > 0.0).take(per) {
+        for d in l.iter().filter(|d| d.v.known() > 0.0).take(per) {
             if max > 0 && out.len() >= max {
                 return out;
             }

@@ -201,7 +201,9 @@ fn asc(c: &Canvas, ppem: f32, bold: bool) -> f32 {
 
 /// 0 · 없음은 '-', 그 밖은 소수 한 자리(_fmt_mm)
 fn mm(v: f64) -> String {
-    if v != 0.0 {
+    if v.is_nan() {
+        crate::table::LOST_MM.into() // 못 받은 조각(rtable) — 비가 안 온 '-' 와 다르게
+    } else if v != 0.0 {
         format!("{v:.1}")
     } else {
         "-".into()
@@ -2315,10 +2317,11 @@ pub fn combo(ctx: &mut Ctx, root: &Path, a: &ComboArgs) -> Result<Vec<(String, V
                     .position(|x| x == sigun)
                     .is_some_and(|i| jaenan_core::REP_STN[i].to_string() == *s)
             });
+            // 못 받은 조각(NaN)은 빼고 더한다 — 막대 · 순위가 셈할 수 있게(못 받았다는 알림은 표를 만들 때 났다)
             let total = if hour_mode {
-                rtable::round1(d.v.cols.iter().sum())
+                rtable::round1(d.v.cols.iter().filter(|v| !v.is_nan()).sum())
             } else {
-                d.v.total
+                rtable::round1(d.v.known())
             };
             sts.push(Stn {
                 sigun: sigun.clone(),

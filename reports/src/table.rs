@@ -50,7 +50,7 @@ fn py_round(x: f64) -> i64 {
 
 /// 누적강수 → 램프 상대 농도(자기 칸 최댓값 대비). floor 미만은 흰색(None)
 pub fn ramp(v: f64, vmax: f64, r: (Rgb, Rgb), floor: f64) -> Option<Rgb> {
-    if v <= 0.0 || v < floor || vmax <= 0.0 {
+    if v.is_nan() || v <= 0.0 || v < floor || vmax <= 0.0 {
         return None;
     }
     let t = (v / vmax).min(1.0);
@@ -59,14 +59,31 @@ pub fn ramp(v: f64, vmax: f64, r: (Rgb, Rgb), floor: f64) -> Option<Rgb> {
 }
 /// 시우량 → 파랑 5단계(5mm 미만 흰색)
 pub fn hr_rgb(v: f64) -> Option<Rgb> {
-    if v < 5.0 {
+    if v.is_nan() || v < 5.0 {
         return None;
     }
     Some(HR_RGB[HR_EDGES.iter().filter(|e| v >= **e).count()])
 }
-/// 강수량 글 — 0 은 '-', 그 밖은 소수 한 자리
+/// 못 받은 강수량(NaN)을 찍는 글 — 비가 안 온 '-' 와 다르게
+pub const LOST_MM: &str = "결측";
+/// 빨간 글씨 한 조각 — 자료를 못 받은 칸
+pub fn red(t: impl Into<String>) -> Vec<jaenan_hwp::Run> {
+    vec![jaenan_hwp::Run {
+        text: t.into(),
+        color: Some("#ff0000".into()),
+        ..Default::default()
+    }]
+}
+/// 못 받았다는 칸인가 — 표에서 빨갛게
+fn is_lost(t: &str) -> bool {
+    t == LOST_MM || t.contains("받지 못함")
+}
+
+/// 강수량 글 — 0 은 '-', 못 받은 것은 '결측', 그 밖은 소수 한 자리
 pub fn mm(v: f64) -> String {
-    if v != 0.0 {
+    if v.is_nan() {
+        LOST_MM.into()
+    } else if v != 0.0 {
         format!("{v:.1}")
     } else {
         "-".into()
@@ -98,7 +115,7 @@ pub fn make(doc: &mut Doc, field: &str, g: &Grid) -> Result<(), String> {
                     &t,
                     r as u16,
                     c as u16,
-                    json!({"textColor": "#000000", "bold": false, "italic": false}),
+                    json!({"textColor": if is_lost(s) { "#ff0000" } else { "#000000" }, "bold": false, "italic": false}),
                     None,
                 )?; // keepStyle 끔 = 검정 글씨
             }
@@ -135,7 +152,7 @@ pub fn make(doc: &mut Doc, field: &str, g: &Grid) -> Result<(), String> {
                     let _ = doc.cell_char(&t, r, c as u16, json!({"textColor": "#ffffff"}), None);
                 }
             }
-            if !s.is_empty() && is_num(s) {
+            if !s.is_empty() && (is_num(s) || s == LOST_MM) {
                 let _ = doc.cell_para(&t, r, c as u16, json!({"alignment": "right"}));
             }
         }
@@ -302,6 +319,7 @@ pub fn rain_grid(t: &Table) -> Grid {
         let (mut vals, mut f) = line(sigun_name(&r.sigun), &r.v, true);
         vals.push(match &r.daw {
             Some((nm, v)) if *v > 0.0 => format!("{nm}({})", mm(*v)),
+            Some((_, v)) if v.is_nan() => LOST_MM.into(),
             _ => String::new(),
         });
         f.push(None);
@@ -329,6 +347,15 @@ pub fn rain_grid(t: &Table) -> Grid {
     }
     widths.push(1.9);
     let mut merges: Vec<(u16, u16, u16, u16)> = vec![];
+    if let Some(m) = jaenan_core::rtable::missing(t) {
+        // 못 받은 조각이 있으면 맨 아래 한 줄로
+        let mut row = vec![String::new(); ncol];
+        row[0] = format!("※ 강수 자료 일부({m})를 받지 못함 — '결측' 칸은 직접 확인");
+        let r = grid.len() as u16;
+        merges.push((r, 0, r, ncol as u16 - 1));
+        grid.push(row);
+        fills.push(vec![None; ncol]);
+    }
     if n >= 2 {
         merges.push((0, h0 as u16, 0, (h0 + n - 1) as u16));
     }
