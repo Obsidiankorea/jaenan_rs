@@ -161,7 +161,7 @@ fn detail_name(up: &str, reg: &str) -> String {
 /// 지금 발효 특보 — 받기 실패면 None(두 번 묻는다). tm 은 '' = 지금
 pub fn fetch_alerts(ctx: &mut Ctx) -> Option<Alerts> {
     let url = format!("{API}/typ01/url/wrn_now_data.php?fe=f&tm=&disp=0&help=0&authKey=");
-    let text = (0..2).find_map(|_| ctx.fetch.get(&url).ok().map(|b| kma::text(&b)))?;
+    let text = (0..2).find_map(|_| kma::get_text(ctx.fetch, &url))?;
     let mut lines = alerts::data_lines(&text);
     let base = ctx.now.format("%Y%m%d%H%M").to_string();
     for (before, keys) in alerts::pending(&lines, &base) {
@@ -517,31 +517,26 @@ pub fn precip_line_with(
     let Some((st, en)) = rain::period(tm, start) else {
         return "▶ 시군별 누적강수량(mm) — 기상청 AWS 대표지점 : 데이터 없음".into();
     };
-    let ps = rain::pieces(st, en);
-    let mut got: HashMap<String, HashMap<String, Option<f64>>> = HashMap::new();
-    for (t, _) in &ps {
-        if got.contains_key(t) {
-            continue;
-        }
-        let mut m = HashMap::new();
-        if let Some(txt) = kma::get_text(
-            ctx.fetch,
-            &format!("{API}/typ01/url/awsh.php?tm={t}&help=0&authKey="),
-        ) {
-            for l in txt.trim().split('\n') {
-                if l.starts_with('#') || l.trim().is_empty() {
-                    continue;
-                }
-                let p: Vec<&str> = l.split_whitespace().collect();
-                if p.len() >= 6 {
-                    m.insert(
-                        p[1].to_string(),
-                        p[5].parse::<f64>().ok().filter(|x| *x >= 0.0),
-                    );
-                }
+    // 일일상황보고와 같은 셈 — 조각(전날 총량 · 오늘 누계)이 하나라도 빠진 시군은 값을 내지 않는다('-').
+    // 스방 값만 적을 때는 기상청을 부르지 않는다
+    let need = avg.is_none() || both;
+    let got = rain::station_sums(ctx, st, en, if need { &REP_STN } else { &[] });
+    let lost: Vec<&str> = SIGUN
+        .iter()
+        .zip(REP_STN)
+        .filter(|(_, s)| need && !got.contains_key(s))
+        .map(|(c, _)| *c)
+        .collect();
+    if !lost.is_empty() {
+        let all = lost.len() == SIGUN.len();
+        jaenan_core::temps::push_note(format!(
+            "누적강수량: {} 기상청 강수 자료를 받지 못함 — '-' 로 둠, 직접 확인해 주세요",
+            if all {
+                "모든 시군".into()
+            } else {
+                lost.join(" · ")
             }
-        }
-        got.insert(t.clone(), m);
+        ));
     }
     let back = if en.month() != st.month() {
         format!("{}.{}.", en.month(), en.day())
@@ -558,18 +553,10 @@ pub fn precip_line_with(
         .iter()
         .zip(REP_STN)
         .map(|(c, s)| {
-            let (mut sum, mut any) = (0.0, false);
-            for (t, sign) in &ps {
-                if let Some(Some(v)) = got.get(t).and_then(|m| m.get(&s.to_string())) {
-                    sum += sign * v;
-                    any = true;
-                }
-            }
-            let aws = if any {
-                format!("{:.1}", f64::max(0.0, sum))
-            } else {
-                "-".into()
-            };
+            let aws = got
+                .get(&s)
+                .map(|v| format!("{v:.1}"))
+                .unwrap_or_else(|| "-".into());
             match avg {
                 Some(m) => {
                     let a = rain::find(m, c)
@@ -593,7 +580,11 @@ pub fn precip_line_with(
     format!(
         "▶ 시군별 누적강수량(mm) — {what}{tail} : {}",
         parts.join(", ")
-    )
+    ) + match (lost.len() == SIGUN.len(), both) {
+        (true, false) => " (강수 자료를 받지 못함 — 직접 확인)",
+        (true, true) => " (기상청 강수 자료를 받지 못함 — 직접 확인)", // 스방 값은 있다
+        _ => "",
+    }
 }
 
 /// 단기예보(fct_afs_dl2) 오늘 → (예상최고, 강수확률 오전, 오후) — get_city_forecast_data
@@ -604,8 +595,7 @@ pub fn city_forecast(ctx: &mut Ctx) -> [HashMap<&'static str, f64>; 3] {
         .and_then(|i| i.get(..10).map(String::from))
         .and_then(|i| kma::get_text(ctx.fetch, &jaenan_core::short::url_for(&i)))
         .filter(|t| t.lines().any(|l| l.starts_with("11H20301")));
-    let Some(t) = issue.or_else(|| kma::get_text(ctx.fetch, &jaenan_core::short::url_for("")))
-    else {
+    let Some(t) = issue.or_else(|| jaenan_core::short::guess(ctx).map(|g| g.2)) else {
         return out;
     };
     let lines: Vec<&str> = t.trim().split('\n').collect();
@@ -764,17 +754,27 @@ pub fn make_ex(ctx: &mut Ctx, _root: &std::path::Path, a: &KakaoArgs) -> Result<
     if !sum.is_empty() {
         lines.push(format!(" - 종합: 도내 {sum}"));
     } else {
+        // 종합이 없으면 날씨를 지어 쓰지 않는다 — 통보문을 못 받은 때와, 왔는데 종합 글만 없는 때를 갈라 적는다
+        let why = if sum0.is_empty() && fc0.is_empty() {
+            jaenan_core::notice::note_lost();
+            jaenan_core::notice::LOST
+        } else {
+            jaenan_core::temps::push_note(
+                "카톡보고 종합: 통보문에 도내 종합 글이 없음 — 직접 적어 주세요".into(),
+            );
+            "(작성) 통보문에 도내 종합 글이 없음 — 직접 확인"
+        };
         let v: Vec<f64> = temps.values().copied().collect();
         let r = if v.is_empty() {
-            "(--~--)".to_string()
+            String::new()
         } else {
             format!(
-                "({:.1}~{:.1})",
+                ", 오늘 아침 기온({:.1}~{:.1})",
                 v.iter().cloned().fold(f64::INFINITY, f64::min),
                 v.iter().cloned().fold(f64::NEG_INFINITY, f64::max)
             )
         };
-        lines.push(format!(" - 종합: 도내 대체로 맑음, 오늘 아침 기온{r}"));
+        lines.push(format!(" - 종합: {why}{r}"));
     }
     lines.push(if fc.is_empty() {
         " - 전망: 데이터 없음".into()
@@ -844,7 +844,7 @@ pub fn make_ex(ctx: &mut Ctx, _root: &std::path::Path, a: &KakaoArgs) -> Result<
 }
 
 /// 통보문 글 다듬기 — 상황판단회의 [`crate::nature::wx_polish`] 와 같은 길(종합 → now · 전망 → d1 · 예상 강수 → prc).
-/// 빈 글은 그대로 둔다(종합이 비면 기온으로 채우는 줄 · '데이터 없음')
+/// 빈 글은 그대로 둔다(종합이 비면 '받지 못함' 줄 · '데이터 없음')
 pub fn wx_tidy(
     sum: &mut String,
     fc: &mut String,

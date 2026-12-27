@@ -1283,9 +1283,37 @@ pub fn outlook_parts(
     (
         sum,
         days,
-        jaenan_core::notice::precip_sentence(&o.precip),
+        jaenan_core::notice::precip_text(&o),
         natural::parse_time(&o.issue),
     )
+}
+
+/// 강수 자료를 못 받은 칸 — '강우 없음'(받은 값이 모두 0) 과 다르게
+pub const LOST_RAIN: &str = "강수 자료를 받지 못함 — 직접 확인";
+
+/// [기상요약] · [예상강수량] 칸 — 통보문을 못 받았으면 둘 다 빨간 글로 그렇게 적는다(통보문은 왔는데 종합만 없으면 '통보문 종합 없음')
+fn outlook_summary(
+    sum: String,
+    days: &[(String, String)],
+    precip: &str,
+    g: &mut BTreeMap<String, String>,
+    rich: &mut Vec<(String, Vec<Run>)>,
+) {
+    let precip = precip.replacen("예상강수량", "예상 강수량", 1);
+    if sum.is_empty() && days.is_empty() {
+        rich.push(("기상요약".into(), table::red(jaenan_core::notice::LOST)));
+        rich.push(("예상강수량".into(), table::red(precip)));
+        return;
+    }
+    g.insert(
+        "기상요약".into(),
+        if sum.is_empty() {
+            "통보문 종합 없음".into()
+        } else {
+            sum
+        },
+    );
+    g.insert("예상강수량".into(), precip);
 }
 
 fn outlook_text(sum: &str, days: &[(String, String)]) -> String {
@@ -1750,20 +1778,9 @@ pub fn outlook(ctx: &mut Ctx, env: &Env, a: &TitleArgs, out: &Path) -> Result<()
         a.title.clone().unwrap_or_else(|| title_outlook(t)),
     );
     g.insert("기준".into(), basis_text(t));
-    g.insert(
-        "기상요약".into(),
-        if sum.is_empty() {
-            "통보문 종합 없음".into()
-        } else {
-            sum
-        },
-    );
     let (mut rich, mut drops) = (vec![], vec![]);
     day_lines(&days, &mut rich, &mut drops);
-    g.insert(
-        "예상강수량".into(),
-        precip.replacen("예상강수량", "예상 강수량", 1),
-    );
+    outlook_summary(sum, &days, &precip, &mut g, &mut rich);
     let (cells, _) = dist_cells(ctx, t, "R06", "3", 3);
     let pics = pic(
         "분포도",
@@ -1991,23 +2008,13 @@ pub fn rainfc(ctx: &mut Ctx, env: &Env, a: &RainFcArgs, out: &Path) -> Result<()
     );
     g.insert("기준".into(), basis_text(end));
     g.insert("특보현황".into(), alert_line(&st, end));
-    g.insert(
-        "기상요약".into(),
-        if sum.is_empty() {
-            "통보문 종합 없음".into()
-        } else {
-            sum
-        },
-    );
-    g.insert(
-        "예상강수량".into(),
-        precip.replacen("예상강수량", "예상 강수량", 1),
-    );
     g.insert("누적평균강우량".into(), avg_text(avg, start, end));
     g.insert("분포기준".into(), natural::short_time(basis));
     let (mut rich, mut drops) = (vec![], vec![]);
     day_lines(&days, &mut rich, &mut drops);
+    outlook_summary(sum, &days, &precip, &mut g, &mut rich);
     let mut nums: Vec<(f64, String)> = vec![];
+    let mut lost: Vec<&str> = vec![]; // 값이 없는 시군
     for (i, s) in SIGUN.iter().enumerate() {
         let v = &vals[i];
         let v = if ["", "none", "None"].contains(&v.as_str()) {
@@ -2021,11 +2028,32 @@ pub fn rainfc(ctx: &mut Ctx, env: &Env, a: &RainFcArgs, out: &Path) -> Result<()
         );
         if let Ok(x) = v.parse::<f64>() {
             nums.push((x, sigun_full(s)));
+        } else {
+            lost.push(s);
         }
     }
     if avg.is_none() && !nums.is_empty() {
         avg = Some(nums.iter().map(|x| x.0).sum::<f64>() / nums.len() as f64);
-        g.insert("누적평균강우량".into(), avg_text(avg, start, end));
+        g.insert(
+            "누적평균강우량".into(),
+            format!(
+                "{} ({}곳 중 {}곳 기준)",
+                avg_text(avg, start, end),
+                SIGUN.len(),
+                nums.len()
+            ),
+        );
+    }
+    if !lost.is_empty() {
+        jaenan_core::temps::push_note(if nums.is_empty() {
+            "시군별 강우량을 하나도 받지 못함 — 강우 현황을 직접 확인해 주세요".into()
+        } else {
+            format!(
+                "시군별 강우량 {}곳을 받지 못함({}) — 평균 · 순위는 받은 곳만, 직접 확인해 주세요",
+                lost.len(),
+                lost.join(" · ")
+            )
+        });
     }
     let mut sorted = nums.clone();
     sorted.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
@@ -2035,17 +2063,24 @@ pub fn rainfc(ctx: &mut Ctx, env: &Env, a: &RainFcArgs, out: &Path) -> Result<()
         .filter(|x| x.0 > 0.0)
         .map(|(v, n)| format!("{n} {v:.1} ㎜"))
         .collect();
-    g.insert(
-        "강우순위".into(),
-        format!(
-            "※ 강우 순위 : {}",
-            if top.is_empty() {
-                "강우 없음".into()
-            } else {
-                top.join(", ")
-            }
-        ),
-    );
+    if nums.is_empty() {
+        rich.push((
+            "강우순위".into(),
+            table::red(format!("※ 강우 순위 : {LOST_RAIN}")),
+        ));
+    } else {
+        g.insert(
+            "강우순위".into(),
+            format!(
+                "※ 강우 순위 : {}",
+                if top.is_empty() {
+                    "강우 없음".into()
+                } else {
+                    top.join(", ")
+                }
+            ),
+        );
+    }
     let picked = tb
         .as_ref()
         .map(|t| jaenan_core::rtable::top_stations(t, 1, 3))
@@ -2059,17 +2094,24 @@ pub fn rainfc(ctx: &mut Ctx, env: &Env, a: &RainFcArgs, out: &Path) -> Result<()
             )
         })
         .collect();
-    g.insert(
-        "다우시군".into(),
-        format!(
-            "다우 시군 : {}",
-            if dw.is_empty() {
-                "강우 없음".into()
-            } else {
-                dw.join(", ")
-            }
-        ),
-    );
+    if tb.as_ref().is_none_or(|t| t.avg.total.is_nan()) {
+        rich.push((
+            "다우시군".into(),
+            table::red(format!("다우 시군 : {LOST_RAIN}")),
+        ));
+    } else {
+        g.insert(
+            "다우시군".into(),
+            format!(
+                "다우 시군 : {}",
+                if dw.is_empty() {
+                    "강우 없음".into()
+                } else {
+                    dw.join(", ")
+                }
+            ),
+        );
+    }
     let mut pics = vec![];
     for (f, p) in [
         ("특보", pic_alert),
@@ -2109,7 +2151,7 @@ pub fn rainfc(ctx: &mut Ctx, env: &Env, a: &RainFcArgs, out: &Path) -> Result<()
         ..table::rain_grid(t)
     });
     if grid.is_none() {
-        g.insert("표_강수량".into(), "강수량 자료 없음".into());
+        rich.push(("표_강수량".into(), table::red(LOST_RAIN)));
     }
     fill_with(
         env,

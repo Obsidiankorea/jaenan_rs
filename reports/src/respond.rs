@@ -43,12 +43,14 @@ pub struct Data {
     pub precip: String,
     pub st: Option<Status>,
     pub cur: Vec<Option<f64>>,
-    /// 대신 채운 현재기온 칸(빨간 글씨)
+    /// 대신 채운 현재기온 칸 · 통보문을 못 받은 칸(빨간 글씨)
     pub red: Vec<(String, String)>,
     pub used: Option<String>,
     pub d1: NaiveDate,
     pub mins: Vec<Option<f64>>,
     pub snow: Vec<Option<f64>>,
+    /// 신적설을 받았나 — 못 받았으면 빈 칸이 '-'(눈 없음) 가 아니라 '미확인'
+    pub snow_ok: bool,
     pub rain: Vec<Option<f64>>,
     pub daw: Vec<(f64, String, String)>,
     pub pics: Vec<Pic>,
@@ -170,6 +172,7 @@ pub fn gather(ctx: &mut Ctx, env: &Env, a: &GatherArgs) -> Data {
         .unwrap_or_else(|| t.date().and_hms_opt(0, 0, 0).unwrap_or(t));
     // 기상상황 — 통보문(일일 · 기상상황보고와 같은 규칙: 부산 · 울산 빼기 · 경남 줄여 쓰기)
     let (mut sum, mut fc, mut pr, _) = crate::kakao::situation(ctx).unwrap_or_default();
+    let lost = sum.is_empty() && fc.is_empty();
     crate::kakao::wx_tidy(&mut sum, &mut fc, &mut pr, None);
     let days: Vec<String> = fc
         .split('○')
@@ -179,7 +182,18 @@ pub fn gather(ctx: &mut Ctx, env: &Env, a: &GatherArgs) -> Data {
     let st = c::alert_status(ctx, t);
     let (fcst, issue) = c::forecast_temps(ctx);
     let (now_t, used) = c::current_temps(ctx);
-    let red = c::take_red();
+    let mut red = c::take_red();
+    let (mut wx1, mut precip) = (
+        days.first().cloned().unwrap_or_else(|| sum.clone()),
+        c::icing_precip(&pr),
+    );
+    if lost {
+        jaenan_core::notice::note_lost();
+        wx1 = jaenan_core::notice::LOST.into();
+        precip = jaenan_core::notice::LOST_PRECIP.into();
+        red.push(("기상1".into(), wx1.clone()));
+        red.push(("예상".into(), precip.clone()));
+    }
     let cur: Vec<Option<f64>> = SIGUN
         .iter()
         .map(|s| now_t.iter().find(|x| x.0 == *s).map(|x| x.1))
@@ -189,7 +203,14 @@ pub fn gather(ctx: &mut Ctx, env: &Env, a: &GatherArgs) -> Data {
         .iter()
         .map(|s| fcst.get(&(d1, "min")).and_then(|m| m.get(s).copied()))
         .collect();
-    let sn = c::new_snow(ctx, &env.root, t).unwrap_or_default();
+    let sn = c::new_snow(ctx, &env.root, t);
+    let snow_ok = sn.is_some();
+    if !snow_ok {
+        jaenan_core::temps::push_note(
+            "신적설을 받지 못함 — 적설량 칸은 '미확인', 직접 확인해 주세요".into(),
+        );
+    }
+    let sn = sn.unwrap_or_default();
     let snow: Vec<Option<f64>> = SIGUN.iter().map(|s| sn.get(*s).map(|x| x.0)).collect();
     let kind = ctx.kind;
     ctx.kind = jaenan_core::Kind::Daily; // 시군 강수량은 일일상황보고 길(기상상황보고 종류는 건너뛴다)
@@ -210,9 +231,9 @@ pub fn gather(ctx: &mut Ctx, env: &Env, a: &GatherArgs) -> Data {
     Data {
         t,
         start,
-        wx1: days.first().cloned().unwrap_or_else(|| sum.clone()),
+        wx1,
         wx2: days.get(1).cloned().unwrap_or_default(),
-        precip: c::icing_precip(&pr),
+        precip,
         st,
         cur,
         red,
@@ -220,6 +241,7 @@ pub fn gather(ctx: &mut Ctx, env: &Env, a: &GatherArgs) -> Data {
         d1,
         mins,
         snow,
+        snow_ok,
         rain,
         daw,
         pics,
@@ -428,6 +450,20 @@ pub fn fill(env: &Env, d: &Data, s: &Show, out: &Path) -> Result<(), String> {
             )
         })
         .collect();
+    if !d.snow_ok {
+        // 신적설을 못 받음 — 칸이 좁아 작은 글씨로(그대로 두면 두 줄로 꺾인다)
+        for i in (1..=d.snow.len()).filter(|i| d.snow[i - 1].is_none()) {
+            rich.push((
+                format!("적설{i}"),
+                vec![Run {
+                    text: "미확인".into(),
+                    color: Some("#ff0000".into()),
+                    pt: Some(6.5),
+                    ..Default::default()
+                }],
+            ));
+        }
+    }
     if d.daw.is_empty() {
         g.insert("다우".into(), "※ 다우 지역 : -".into());
     } else {

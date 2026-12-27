@@ -75,10 +75,10 @@ fn get_lines(ctx: &mut Ctx, q: &str) -> Option<Vec<String>> {
     )
 }
 
-/// 그 해 태풍 목록(typ_lst)
-pub fn list(ctx: &mut Ctx, yy: i32) -> Vec<Typhoon> {
+/// 그 해 태풍 목록(typ_lst) — 못 받으면 None(빈 목록 = 그 해 태풍 없음)
+pub fn list(ctx: &mut Ctx, yy: i32) -> Option<Vec<Typhoon>> {
     let mut out = vec![];
-    for l in get_lines(ctx, &format!("typ_lst.php?YY={yy}&disp=0&help=0")).unwrap_or_default() {
+    for l in get_lines(ctx, &format!("typ_lst.php?YY={yy}&disp=0&help=0"))? {
         let f: Vec<&str> = l.split_whitespace().collect();
         if f.len() < 8 {
             continue;
@@ -99,8 +99,9 @@ pub fn list(ctx: &mut Ctx, yy: i32) -> Vec<Typhoon> {
             rem,
         });
     }
-    out
+    Some(out)
 }
+const LIST_FAIL: &str = "태풍 목록을 기상청에서 받지 못했습니다 — 잠시 뒤 다시 만들어 주세요";
 
 /// 보고서에 쓸 태풍 — typ 를 주면 그것(없으면 목록 전체에서), 진행 중인 것 가운데 마지막. 진행 중인 것이 없으면 Err(파이썬 태풍없음).
 /// any_state = 진행 여부를 보지 않고 typ 그대로(기준 시험 · 지난 태풍 재현 — 녹화 때 FORCE_TYP 와 같다)
@@ -110,14 +111,17 @@ pub fn pick(
     typ: Option<u32>,
     any_state: bool,
 ) -> Result<Typhoon, String> {
-    let mut lst = list(ctx, t.year());
-    if lst.is_empty() {
-        lst = list(ctx, t.year() - 1);
+    let mut lst = list(ctx, t.year()).ok_or(LIST_FAIL)?;
+    // 해를 넘긴 태풍 — 올해 것이 없거나, 1 · 2월에 올해 목록에 진행 중인 것이 없으면 지난해 목록도(올해 것을 뒤에 — 뒤에서부터 찾는다)
+    if lst.is_empty() || (t.month() <= 2 && !lst.iter().any(|x| x.now)) {
+        let mut old = list(ctx, t.year() - 1).ok_or(LIST_FAIL)?;
+        old.append(&mut lst);
+        lst = old;
     }
     if any_state && let Some(n) = typ {
         return lst
             .into_iter()
-            .find(|x| x.typ == n)
+            .rfind(|x| x.typ == n)
             .ok_or_else(|| format!("제{n}호 태풍이 목록에 없다"));
     }
     if let Some(n) = typ {
@@ -129,6 +133,74 @@ pub fn pick(
     lst.into_iter()
         .rfind(|x| x.now)
         .ok_or_else(|| "현재 태풍이 없어서 만들 수 없습니다".into())
+}
+
+#[cfg(test)]
+mod pick_tests {
+    use super::*;
+
+    /// 해 → 목록(없으면 못 받음)
+    struct Lists(Vec<(i32, &'static str)>, usize);
+    impl jaenan_core::Fetch for Lists {
+        fn get(&mut self, url: &str) -> Result<Vec<u8>, String> {
+            self.1 += 1;
+            self.0
+                .iter()
+                .find(|(y, _)| url.contains(&format!("YY={y}&")))
+                .map(|(_, t)| format!("#START7777\n{t}#7777END\n").into_bytes())
+                .ok_or("HTTP 504".into())
+        }
+    }
+    fn at(
+        l: Vec<(i32, &'static str)>,
+        month: u32,
+        typ: Option<u32>,
+    ) -> (Result<u32, String>, usize) {
+        let now = chrono::NaiveDate::from_ymd_opt(2027, month, 3)
+            .unwrap()
+            .and_hms_opt(9, 0, 0)
+            .unwrap();
+        let mut f = Lists(l, 0);
+        let mut ctx = Ctx {
+            tm: now.format("%Y%m%d%H%M").to_string(),
+            now,
+            kind: jaenan_core::Kind::Weather,
+            fetch: &mut f,
+        };
+        let r = pick(&mut ctx, now, typ, false).map(|x| x.typ);
+        (r, f.1)
+    }
+    const OLD: &str = "2026 31 1 3 202612280000 202701050000 인파 IN-FA 불꽃놀이\n";
+    const DONE: &str = "2027 1 0 3 202701010000 202701020000 하나 HANA 첫째\n";
+
+    /// 목록을 못 받은 것과 태풍이 없는 것을 가른다
+    #[test]
+    fn 못_받은_목록은_태풍_없음이_아니다() {
+        let none = "현재 태풍이 없어서 만들 수 없습니다";
+        assert_eq!(at(vec![], 8, None).0.unwrap_err(), LIST_FAIL);
+        assert!(LIST_FAIL.contains("받지 못"));
+        assert_eq!(at(vec![(2027, DONE)], 8, None), (Err(none.into()), 1));
+        assert_eq!(at(vec![(2027, "")], 8, None).0.unwrap_err(), LIST_FAIL); // 지난해 목록도 못 물었다
+        assert_eq!(
+            at(vec![(2027, ""), (2026, "")], 8, None).0.unwrap_err(),
+            none
+        );
+    }
+
+    /// 새해 — 올해 첫 태풍이 끝났어도 지난해 끝에 생겨 아직 진행 중인 태풍을 찾는다. 그 밖의 달은 예전처럼 올해 것만
+    #[test]
+    fn 해를_넘긴_태풍도_찾는다() {
+        let both = || vec![(2027, DONE), (2026, OLD)];
+        assert_eq!(at(both(), 1, None).0, Ok(31));
+        assert_eq!(at(both(), 1, Some(31)).0, Ok(31));
+        assert!(at(both(), 3, None).0.is_err());
+        let live = "2027 1 1 3 202701010000 202701060000 하나 HANA 첫째\n";
+        assert_eq!(
+            at(vec![(2027, live)], 1, None),
+            (Ok(1), 1),
+            "올해 것이 있으면 묻지 않는다"
+        );
+    }
 }
 
 /// typ_data 한 줄
@@ -1029,7 +1101,8 @@ pub fn meeting(ctx: &mut Ctx, env: &Env, a: &TyphoonArgs, out: &Path) -> Result<
         "제목".into(),
         a.title.clone().unwrap_or_else(|| meeting_title(&ty)),
     );
-    let (_, days, precip, _) = climate::outlook_parts(ctx, t.date());
+    let (sum, days, precip, _) = climate::outlook_parts(ctx, t.date());
+    let lost = sum.is_empty() && days.is_empty(); // 통보문을 못 받음
     let head = regex::Regex::new(r"^(\S+), (\d+일)$").unwrap();
     let (mut rich, mut drops) = (vec![], vec![]);
     for i in 1..=3usize {
@@ -1049,14 +1122,17 @@ pub fn meeting(ctx: &mut Ctx, env: &Env, a: &TyphoonArgs, out: &Path) -> Result<
                 ..Default::default()
             });
             rich.push((format!("전망{i}"), runs));
+        } else if lost && i == 1 {
+            rich.push(("전망1".into(), crate::table::red(jaenan_core::notice::LOST)));
         } else {
             drops.push((format!("전망{i}"), 0, false));
         }
     }
-    g.insert(
-        "예상강수량".into(),
-        precip.replacen("예상강수량", "예상강우량", 1),
-    );
+    let precip = precip.replacen("예상강수량", "예상강우량", 1);
+    if lost {
+        rich.push(("예상강수량".into(), crate::table::red(precip.clone())));
+    }
+    g.insert("예상강수량".into(), precip);
     let ent = entries(&an, &fc);
     for (k, v) in &ent {
         g.insert(format!("{k}진입"), entry_text(*v));
