@@ -692,7 +692,8 @@ mod tests {
             let p = d.join(dir).join("gn-server");
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             if !p.exists() {
-                std::os::unix::fs::symlink("/bin/cat", &p).unwrap(); // 들어올 글을 기다리며 떠 있는다
+                // 들어올 글을 기다리며 떠 있는 것. cat 은 안 된다 — 우분투 26.04 의 cat 은 이름으로 할 일을 골라 gn-server 로 부르면 바로 꺼진다
+                std::os::unix::fs::symlink("/bin/sh", &p).unwrap();
             }
             let c = Command::new(&p)
                 .args(args)
