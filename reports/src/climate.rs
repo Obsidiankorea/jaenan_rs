@@ -955,15 +955,22 @@ pub fn station_sigun(root: &Path) -> HashMap<String, String> {
     m
 }
 
-/// {시군: (cm, 지점)} — 시군에서 24시간 신적설이 가장 많은 지점(0 은 뺀다). 조회 실패면 None(climate.신적설 — 504 가 잦아 세 번)
+/// 최근 24시간 신적설 — 보고서 표의 '24h신적설'·적설량 칸(대설특보 기준과 같은 셈)
+pub const SNOW_24H: &str = "24h";
+/// 오늘 0시부터의 신적설 — 자정 전에 온 눈은 빠진다. 전에는 표의 24시간 칸에도 이것을 썼다(사용자 2026-12-28 에 고침)
+pub const SNOW_TODAY: &str = "day";
+
+/// {시군: (cm, 지점)} — 시군에서 신적설이 가장 많은 지점(0 은 뺀다). `span` 은 [`SNOW_24H`] · [`SNOW_TODAY`].
+/// 조회 실패면 None(climate.신적설 — 504 가 잦아 세 번)
 pub fn new_snow(
     ctx: &mut Ctx,
     root: &Path,
     t: NaiveDateTime,
+    span: &str,
 ) -> Option<HashMap<String, (f64, String)>> {
     let of = station_sigun(root);
     let url = format!(
-        "{}/typ01/url/kma_snow1.php?sd=day&tm={}00&help=0&authKey=",
+        "{}/typ01/url/kma_snow1.php?sd={span}&tm={}00&help=0&authKey=",
         natural::API,
         t.format("%Y%m%d%H")
     );
@@ -1354,10 +1361,15 @@ pub fn snow(
     let mut g: BTreeMap<String, String> = BTreeMap::new();
     let mut rich = vec![];
     let (_, used) = now_temps(ctx, t, &mut g, &mut rich);
-    let snow = new_snow(ctx, &env.root, t);
+    let snow = new_snow(ctx, &env.root, t, SNOW_24H);
     if snow.is_none() {
         note_snow_lost();
     }
+    // '현재 강설 지역' 문장은 오늘 온 눈만 — 24시간으로 세면 어제 그친 곳까지 '현재'가 된다
+    let today = snow
+        .is_some()
+        .then(|| new_snow(ctx, &env.root, t, SNOW_TODAY))
+        .flatten();
     let title = a.title.clone().unwrap_or_else(|| title_snow(&st, t));
     g.insert("제목".into(), title);
     g.insert("기준".into(), basis_text(t));
@@ -1375,7 +1387,7 @@ pub fn snow(
         &mut g,
         &mut rich,
         "강설지역",
-        match &snow {
+        match &today {
             None => "신적설을 받지 못함 — 직접 확인".into(),
             Some(m) if m.is_empty() => format!("{when} 현재 강설 지역 없음"),
             Some(m) => format!(

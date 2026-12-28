@@ -32,8 +32,18 @@ fn lost(
     drop: &[&str],
     make: impl FnOnce(&mut Ctx, &climate::Env, &std::path::Path) -> Result<(), String>,
 ) -> (HashMap<String, String>, String, String) {
+    let (rec, f) = without(name, drop);
+    replayed(name, &rec, f, make)
+}
+
+/// 재생 하나로 만든 문서 — [`lost`] 와 같은 것을 돌려준다(받은 자료를 고쳐 넣은 날에도 쓴다)
+fn replayed(
+    name: &str,
+    rec: &Value,
+    mut f: Replay,
+    make: impl FnOnce(&mut Ctx, &climate::Env, &std::path::Path) -> Result<(), String>,
+) -> (HashMap<String, String>, String, String) {
     jaenan_core::temps::take_notes();
-    let (rec, mut f) = without(name, drop);
     let mut ctx = Ctx {
         tm: rec["tm"].as_str().unwrap().into(),
         now: chrono::NaiveDateTime::parse_from_str(
@@ -107,7 +117,16 @@ fn load(name: &str) -> Value {
     )
     .read_to_string(&mut s)
     .unwrap();
-    serde_json::from_str(&s).unwrap()
+    let mut rec: Value = serde_json::from_str(&s).unwrap();
+    // 녹화할 때는 24시간 칸도 '오늘 0시부터'(sd=day)로 물었다(2026-12-28 에 고침) — 눈이 없던 날이라 24시간 답도 같은 것으로 둔다
+    let http = rec["http"].as_object_mut().unwrap();
+    let day: Vec<(String, Value)> = http
+        .iter()
+        .filter(|(k, _)| k.contains("kma_snow1.php?sd=day&"))
+        .map(|(k, v)| (k.replace("sd=day&", "sd=24h&"), v.clone()))
+        .collect();
+    http.extend(day);
+    rec
 }
 
 /// 녹화 하나로 만들고 견준다 — make(ctx, env, out)
@@ -318,6 +337,15 @@ fn respond() {
     assert!(
         d.st.as_ref().is_some_and(|x| x.is_empty()),
         "한파 녹화 — 발효 중 특보 없음"
+    );
+    let snow: Vec<_> = f
+        .missed
+        .iter()
+        .filter(|u| u.contains("kma_snow1"))
+        .collect();
+    assert!(
+        !snow.is_empty() && snow.iter().all(|u| u.contains("sd=24h&")),
+        "적설량 칸은 24시간 신적설: {snow:?}"
     );
     let no_alert = d.clone();
     // 특보는 가짜로 둘 — 한파주의보(발효 중) · 건조주의보(내일 발효 예정)
@@ -698,6 +726,42 @@ fn 기온과_적설을_못_받으면_미확인() {
         (g["적설1"].as_str(), n.contains("신적설")),
         ("-", false),
         "눈이 없던 날"
+    );
+}
+
+/// 대설 — 표의 '24h신적설' 은 최근 24시간 값, '현재 강설 지역' 은 오늘 0시부터의 값. 밤새 온 눈이 표에서 빠지지 않는다(사용자 2026-12-28)
+#[test]
+fn 대설_표는_24시간_신적설() {
+    let made = |h24: &str, day: &str| {
+        let (rec, mut f) = without("snow_202611261700", &[]);
+        for (span, cm) in [("sd=24h&", h24), ("sd=day&", day)] {
+            let q = f
+                .http
+                .iter_mut()
+                .find(|(k, _)| k.contains("kma_snow1") && k.contains(span));
+            let line = format!("202611261700,   284, 거창, 127.9, 35.6, 000-----, {cm},=\n");
+            q.unwrap().1[0]["body"] = base64::engine::general_purpose::STANDARD
+                .encode(line)
+                .into();
+        }
+        replayed("snow_202611261700_24h", &rec, f, |ctx, env, out| {
+            climate::snow(ctx, env, &climate::TitleArgs::default(), out).map(|_| ())
+        })
+        .0
+    };
+    let g = made("3.4", "0.0"); // 어제 저녁에 그친 눈
+    assert!(g["적설17"].starts_with("3.4"), "{}", g["적설17"]);
+    assert!(
+        g["강설지역"].contains("현재 강설 지역 없음"),
+        "{}",
+        g["강설지역"]
+    );
+    let g = made("3.4", "1.2"); // 밤새 이어진 눈
+    assert!(g["적설17"].starts_with("3.4"), "{}", g["적설17"]);
+    assert!(
+        g["강설지역"].contains("1개 시군(거창)"),
+        "{}",
+        g["강설지역"]
     );
 }
 

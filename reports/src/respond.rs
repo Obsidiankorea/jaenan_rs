@@ -212,7 +212,7 @@ pub fn gather(ctx: &mut Ctx, env: &Env, a: &GatherArgs) -> Data {
         .iter()
         .map(|s| fcst.get(&(d1, "min")).and_then(|m| m.get(s).copied()))
         .collect();
-    let sn = c::new_snow(ctx, &env.root, t);
+    let sn = c::new_snow(ctx, &env.root, t, c::SNOW_24H);
     let snow_ok = sn.is_some();
     if !snow_ok {
         c::note_snow_lost();
