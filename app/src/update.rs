@@ -351,6 +351,8 @@ static READY: Mutex<Option<(velopack::UpdateManager, velopack::UpdateInfo)>> = M
 #[derive(Clone)]
 struct OsHttp {
     base: String,
+    /// 한도(초) → 보내는 연결 — 앱 공용(시스템 프록시). 시험은 프록시 없는 것을 끼운다
+    client: fn(u64) -> reqwest::Client,
 }
 
 fn vp_err(e: impl std::fmt::Display) -> velopack::Error {
@@ -366,11 +368,7 @@ impl velopack::sources::UpdateSource for OsHttp {
     ) -> Result<velopack::VelopackAssetFeed, velopack::Error> {
         let url = format!("{}/releases.{channel}.json", self.base);
         let b = tauri::async_runtime::block_on(async {
-            let r = crate::server::client(60)
-                .get(&url)
-                .send()
-                .await
-                .map_err(vp_err)?;
+            let r = (self.client)(60).get(&url).send().await.map_err(vp_err)?;
             if !r.status().is_success() {
                 return Err(vp_err(format!("HTTP {} — {url}", r.status().as_u16())));
             }
@@ -388,11 +386,7 @@ impl velopack::sources::UpdateSource for OsHttp {
         use std::io::Write;
         let url = format!("{}/{}", self.base, asset.FileName);
         tauri::async_runtime::block_on(async {
-            let mut r = crate::server::client(3600)
-                .get(&url)
-                .send()
-                .await
-                .map_err(vp_err)?;
+            let mut r = (self.client)(3600).get(&url).send().await.map_err(vp_err)?;
             if !r.status().is_success() {
                 return Err(vp_err(format!("HTTP {} — {url}", r.status().as_u16())));
             }
@@ -435,6 +429,15 @@ pub fn test_on() -> bool {
         .unwrap_or(false)
 }
 
+/// 그 채널만 묻는 옵션 — `downgrade` 면 지금보다 낮은 판도 받는다
+fn options(test: bool, downgrade: bool) -> Option<velopack::UpdateOptions> {
+    Some(velopack::UpdateOptions {
+        AllowVersionDowngrade: downgrade,
+        ExplicitChannel: Some(channel(test).to_string()),
+        MaximumDeltasBeforeFallback: 10,
+    })
+}
+
 /// 받는 곳 하나로 — 시험 폴더(GISANG_UPDATE_SOURCE)가 있으면 그것만.
 /// NAS = 보고서 서버 배포 거울 `/release/app/`(테스트판은 `/release/test/`), GitHub = 공개 배포 저장소(relsrc.rs)
 fn manager(
@@ -443,11 +446,7 @@ fn manager(
     downgrade: bool,
 ) -> Result<velopack::UpdateManager, String> {
     use crate::relsrc::Src;
-    let opts = Some(velopack::UpdateOptions {
-        AllowVersionDowngrade: downgrade,
-        ExplicitChannel: Some(channel(test).to_string()),
-        MaximumDeltasBeforeFallback: 10,
-    });
+    let opts = options(test, downgrade);
     let r = match std::env::var("GISANG_UPDATE_SOURCE")
         .ok()
         .filter(|s| !s.trim().is_empty())
@@ -463,7 +462,8 @@ fn manager(
                 (Src::Github, false) => format!("{RELEASE_REPO}/releases/latest/download"),
                 (Src::Github, true) => format!("{RELEASE_REPO}/releases/download/test"),
             };
-            velopack::UpdateManager::new(OsHttp { base }, opts, None)
+            let client = crate::server::client;
+            velopack::UpdateManager::new(OsHttp { base, client }, opts, None)
         }
     };
     r.map_err(|e| e.to_string())
@@ -516,60 +516,88 @@ pub fn current_version() -> Option<String> {
 
 /// → {state: none | ready | not-installed | error, ver, here, err, src}. 새 판이 있으면 받아 둔다(바뀌는 것은 다음 켤 때 · apply).
 /// 고른 곳(설정 › 업데이트, 기본 NAS)을 먼저 묻고, 묻기 · 받기가 안 되면 다른 곳으로 — 행망에서 github.com 이 막힐 때가 있다
+/// 정식판은 못 묻고 테스트판만 받았으면 그 까닭이 stable_err 에(거꾸로 테스트판만 못 물었으면 test_err)
 pub fn check_and_download() -> serde_json::Value {
-    use serde_json::json;
     if !installed() && std::env::var("GISANG_UPDATE_SOURCE").is_err() {
-        return json!({"state": "not-installed"});
+        return serde_json::json!({"state": "not-installed"});
     }
-    let mut errs = vec![];
     let test = test_on();
-    for src in crate::relsrc::order() {
-        let r = (|| -> Result<serde_json::Value, String> {
-            // 테스트판이 깔렸는데 체크가 꺼졌으면 정식 최신으로 되돌린다(더 낮은 판이어도) — H5
-            let back = !test && on_test_channel();
-            let ask = |t: bool| -> Result<
-                Option<(velopack::UpdateManager, velopack::UpdateInfo)>,
-                String,
-            > {
-                let um = manager(src, t, back && !t)?;
-                Ok(match um.check_for_updates().map_err(|e| e.to_string())? {
-                    velopack::UpdateCheck::UpdateAvailable(info) => Some((um, *info)),
-                    _ => None,
-                })
-            };
-            let here = manager(src, false, false)?.get_current_version_as_string();
-            let stable = ask(false)?;
+    // 테스트판이 깔렸는데 체크가 꺼졌으면 정식 최신으로 되돌린다(더 낮은 판이어도) — H5
+    let back = !test && on_test_channel();
+    check_with(&crate::relsrc::order(), test, back, manager)
+}
+
+/// `check_and_download` 의 몸 — `make`(곳, 테스트 채널인가, 낮은 판도)가 그 곳을 묻는 관리자를 준다(시험은 loopback 을 끼운다)
+fn check_with(
+    order: &[crate::relsrc::Src],
+    test: bool,
+    back: bool,
+    make: impl Fn(crate::relsrc::Src, bool, bool) -> Result<velopack::UpdateManager, String>,
+) -> serde_json::Value {
+    use serde_json::{Value, json};
+    type Found = (velopack::UpdateManager, velopack::UpdateInfo);
+    let ask = |src, t: bool| -> Result<Option<Found>, String> {
+        let um = make(src, t, back && !t)?;
+        Ok(match um.check_for_updates().map_err(|e| e.to_string())? {
+            velopack::UpdateCheck::UpdateAvailable(info) => Some((um, *info)),
+            _ => None,
+        })
+    };
+    let take = |src: crate::relsrc::Src,
+                (um, info): Found,
+                is_test: bool|
+     -> Result<Value, String> {
+        um.download_updates(&info, None)
+            .map_err(|e| e.to_string())?;
+        let here = um.get_current_version_as_string();
+        let ver = info.TargetFullRelease.Version.clone();
+        *READY.lock().unwrap() = Some((um, info));
+        Ok(
+            json!({"state": "ready", "ver": ver, "here": here, "src": src.label(), "test": is_test, "back": back && !is_test}),
+        )
+    };
+    let cut = |e: String, n| e.chars().take(n).collect::<String>();
+    let mut errs = vec![];
+    let mut stable_read = false;
+    for &src in order {
+        let r = (|| -> Result<Value, String> {
+            let here = make(src, false, false)?.get_current_version_as_string();
+            let stable = ask(src, false)?;
+            stable_read = true;
             // 테스트판은 덤 — 못 물어도(아직 안 올렸거나 막힘) 정식판 결과는 쓴다
             let (t, test_err) = if test {
-                match ask(true) {
+                match ask(src, true) {
                     Ok(t) => (t, None),
-                    Err(e) => (None, Some(e.chars().take(100).collect::<String>())),
+                    Err(e) => (None, Some(cut(e, 100))),
                 }
             } else {
                 (None, None)
             };
-            match pick(stable, t) {
-                Some((um, info, is_test)) => {
-                    um.download_updates(&info, None)
-                        .map_err(|e| e.to_string())?;
-                    let ver = info.TargetFullRelease.Version.clone();
-                    *READY.lock().unwrap() = Some((um, info));
-                    Ok(
-                        json!({"state": "ready", "ver": ver, "here": here, "src": src.label(), "test": is_test, "back": back && !is_test, "test_err": test_err}),
-                    )
-                }
-                None => Ok(
-                    json!({"state": "none", "ver": here, "src": src.label(), "test": test, "test_err": test_err}),
-                ),
-            }
+            let mut v = match pick(stable, t) {
+                Some((um, info, is_test)) => take(src, (um, info), is_test)?,
+                None => json!({"state": "none", "ver": here, "src": src.label(), "test": test}),
+            };
+            v["test_err"] = json!(test_err);
+            Ok(v)
         })();
         match r {
             Ok(v) => return v,
-            Err(e) => errs.push(format!(
-                "{}: {}",
-                src.label(),
-                e.chars().take(140).collect::<String>()
-            )),
+            Err(e) => errs.push(format!("{}: {}", src.label(), cut(e, 140))),
+        }
+    }
+    // 정식판 목록을 어느 곳에서도 못 읽었다(맥용 파일이 빠진 정식판은 404, 2026-12-27) — 테스트판만이라도 받는다.
+    // 더 새 테스트판이 없으면 실패 그대로 — 정식판은 모르는 것이라 '최신'이라고 하지 않는다
+    if test && !stable_read {
+        let stable_err = errs.join(" · ");
+        for &src in order {
+            match ask(src, true).and_then(|t| t.map(|t| take(src, t, true)).transpose()) {
+                Ok(Some(mut v)) => {
+                    v["stable_err"] = json!(stable_err);
+                    return v;
+                }
+                Ok(None) => {}
+                Err(e) => errs.push(format!("{} 테스트판: {}", src.label(), cut(e, 140))),
+            }
         }
     }
     json!({"state": "error", "err": errs.join(" · ")})
@@ -593,6 +621,7 @@ pub fn apply() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::relsrc::Src;
 
     #[test]
     fn 덮어쓰기_설치는_옛_폴더_자료를_새_판으로_옮긴다() {
@@ -741,6 +770,177 @@ mod tests {
             }
         );
         assert!(super::channel(true).ends_with("-test"));
+    }
+
+    /// 깔린 앱 흉내 — 임시 폴더에 판 정보와 빈 갱신 프로그램만. 받은 묶음은 그 아래 packages 로 간다
+    fn fake_install(name: &str, ver: &str) -> velopack::locator::VelopackLocatorConfig {
+        let d = std::env::temp_dir().join(format!("jaenan_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("packages")).unwrap();
+        std::fs::write(d.join("Update.exe"), "").unwrap();
+        std::fs::write(
+            d.join("sq.version"),
+            format!(
+                "<package><metadata><id>JaenanGisang</id><version>{ver}</version>\
+                 <channel>{}</channel><mainExe>a.exe</mainExe></metadata></package>",
+                channel(false)
+            ),
+        )
+        .unwrap();
+        velopack::locator::VelopackLocatorConfig {
+            UpdateExePath: d.join("Update.exe"),
+            PackagesDir: d.join("packages"),
+            ManifestPath: d.join("sq.version"),
+            CurrentBinaryDir: d.clone(),
+            RootAppDir: d,
+            IsPortable: false,
+        }
+    }
+
+    /// 가짜 배포 서버(루프백) — `up`(곳, 테스트판인가, 판)에 올린 목록 · 묶음만 200, 나머지는 404. 부른 길을 차례로 적는다
+    fn fake_release(up: &[(Src, bool, &str)]) -> (String, std::sync::Arc<Mutex<Vec<String>>>) {
+        use sha2::Digest;
+        use std::io::{Read, Write};
+        let mut files = std::collections::HashMap::new();
+        for (src, test, ver) in up {
+            let (dir, ch) = (place(*src, *test), channel(*test));
+            let body = format!("가짜 묶음 {ver}").into_bytes();
+            let name = format!("JaenanGisang-{ver}-{ch}-full.nupkg");
+            let list = serde_json::json!({"Assets": [{
+                "PackageId": "JaenanGisang", "Version": ver, "Type": "Full", "FileName": name,
+                "SHA1": "", "SHA256": format!("{:X}", sha2::Sha256::digest(&body)), "Size": body.len(),
+            }]});
+            files.insert(
+                format!("{dir}/releases.{ch}.json"),
+                list.to_string().into_bytes(),
+            );
+            files.insert(format!("{dir}/{name}"), body);
+        }
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        let hits = std::sync::Arc::new(Mutex::new(vec![]));
+        let h2 = hits.clone();
+        std::thread::spawn(move || {
+            for mut c in l.incoming().flatten() {
+                let (mut got, mut buf) = (Vec::new(), [0u8; 4096]);
+                while !got.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match c.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => got.extend_from_slice(&buf[..n]),
+                    }
+                }
+                let req = String::from_utf8_lossy(&got).into_owned();
+                let path = req.split(' ').nth(1).unwrap_or("").to_string();
+                let (st, body) = match files.get(&path) {
+                    Some(b) => ("200 OK", b.as_slice()),
+                    None => ("404 Not Found", b"".as_slice()),
+                };
+                h2.lock().unwrap().push(path);
+                let _ = write!(
+                    c,
+                    "HTTP/1.1 {st}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = c.write_all(body);
+            }
+        });
+        (url, hits)
+    }
+
+    /// 가짜 서버 안 그 곳 · 채널의 자리
+    fn place(src: Src, test: bool) -> String {
+        format!("/{}/{}", src.label(), if test { "test" } else { "app" })
+    }
+
+    /// 프록시 없는 연결 — 같이 도는 시험이 HTTP_PROXY 를 죽은 자리로 바꿔 둔다(bangjae.rs)
+    fn direct(secs: u64) -> reqwest::Client {
+        reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(secs))
+            .no_proxy()
+            .build()
+            .unwrap()
+    }
+
+    /// 깔린 판 `here` 로 NAS → GitHub 차례로 확인 → (답, 받아 둔 묶음 이름, 부른 길)
+    fn check_fake(
+        name: &str,
+        here: &str,
+        test: bool,
+        up: &[(Src, bool, &str)],
+    ) -> (serde_json::Value, Vec<String>, Vec<String>) {
+        let loc = fake_install(name, here);
+        let (url, hits) = fake_release(up);
+        let r = check_with(&[Src::Nas, Src::Github], test, false, |src, t, down| {
+            let base = format!("{url}{}", place(src, t));
+            let http = OsHttp {
+                base,
+                client: direct,
+            };
+            velopack::UpdateManager::new(http, options(t, down), Some(loc.clone()))
+                .map_err(|e| e.to_string())
+        });
+        let got = std::fs::read_dir(&loc.PackagesDir)
+            .unwrap()
+            .flatten()
+            .map(|f| f.file_name().to_string_lossy().into_owned())
+            .filter(|f| f.ends_with(".nupkg"))
+            .collect();
+        let _ = std::fs::remove_dir_all(&loc.RootAppDir);
+        let hits = hits.lock().unwrap().clone();
+        (r, got, hits)
+    }
+
+    /// 2026-12-27 — GitHub 가 맥 빌드 장비를 내주지 않아 정식판에 맥용 파일이 빠졌더니(목록 404) 멀쩡한 테스트판도 못 받았다
+    #[test]
+    fn 정식판_목록이_아무_데도_없어도_테스트판은_받는다() {
+        let (old, new) = ("2026.12.220958", "2026.12.272147");
+        let (r, got, _) = check_fake("upd_test", old, true, &[(Src::Nas, true, new)]);
+        assert_eq!(r["state"], "ready", "{r}");
+        assert_eq!((&r["ver"], &r["here"]), (&new.into(), &old.into()));
+        assert_eq!((&r["test"], &r["src"]), (&true.into(), &"NAS".into()));
+        assert!(r["stable_err"].as_str().unwrap().contains("404"), "{r}");
+        assert_eq!(
+            got,
+            [format!("JaenanGisang-{new}-{}-full.nupkg", channel(true))]
+        );
+        // NAS 거울이 아직 옛 테스트판이면(10분마다 받는다) GitHub 에서
+        let up = [(Src::Nas, true, "2026.12.190437"), (Src::Github, true, new)];
+        let (r, got, _) = check_fake("upd_late", old, true, &up);
+        assert_eq!((&r["ver"], &r["src"]), (&new.into(), &"GitHub".into()));
+        assert_eq!(got.len(), 1);
+    }
+
+    /// 정식판을 읽는 곳이 하나라도 있으면 거기서 둘 중 새 것 — 먼저 물은 곳의 옛 테스트판을 덥석 받지 않는다
+    #[test]
+    fn 정식판을_읽는_곳이_있으면_거기서_고른다() {
+        let up = [
+            (Src::Nas, true, "2026.12.250900"),
+            (Src::Github, false, "2026.12.271914"),
+            (Src::Github, true, "2026.12.250900"),
+        ];
+        let (r, _, hits) = check_fake("upd_pick", "2026.12.220958", true, &up);
+        assert_eq!(r["ver"], "2026.12.271914", "{r}");
+        assert_eq!((&r["test"], &r["src"]), (&false.into(), &"GitHub".into()));
+        assert!(!hits.iter().any(|h| h.starts_with(&place(Src::Nas, true))));
+    }
+
+    /// 정식판을 못 물었으면 '최신'이라고 하지 않는다 — 더 새 테스트판이 없을 때도, 테스트판을 안 받는 PC 도
+    #[test]
+    fn 정식판을_모르면_최신이라고_하지_않는다() {
+        let now = "2026.12.272147";
+        let (r, got, _) = check_fake("upd_none", now, true, &[(Src::Nas, true, now)]);
+        assert_eq!(r["state"], "error", "{r}");
+        assert!(
+            r["err"].as_str().unwrap().starts_with("NAS: HTTP 404"),
+            "{r}"
+        );
+        assert!(got.is_empty());
+        // 체크를 안 켰으면 테스트 채널은 묻지도 않는다
+        let up = [(Src::Nas, true, now), (Src::Github, true, now)];
+        let (r, got, hits) = check_fake("upd_off", "2026.12.220958", false, &up);
+        assert_eq!(r["state"], "error", "{r}");
+        assert_eq!(hits.len(), 2, "정식판 목록만 두 곳에: {hits:?}");
+        assert!(got.is_empty() && !hits.iter().any(|h| h.contains("/test/")));
     }
 
     #[test]
