@@ -81,12 +81,45 @@ impl Fire {
 /// 소방 hwpx 를 열어 나눈다
 pub fn read(path: &std::path::Path) -> Result<Fire, String> {
     let doc = jaenan_hwp::Doc::open_path(path)?;
-    let f = parse(&doc.all_lines_ruby());
+    let mut f = parse(&doc.all_lines_ruby());
     if f.start.is_none() && f.items.is_empty() && f.total() == 0 {
         return Err("소방활동 일일상황보고 꼴이 아닙니다(기간 · 갈래를 못 찾음)".into());
     }
+    if f.start.is_none() {
+        let name = path.file_name().map(|n| n.to_string_lossy());
+        if let Some(end) = name.and_then(|n| name_day(&n, chrono::Local::now().date_naive())) {
+            by_day(&mut f, end);
+        }
+    }
     Ok(f)
 }
+
+/// 파일 이름의 보고일 — '소방활동 일일상황보고(1. 1. 금. 06시 기준).hwpx'. 해는 적혀 있지 않아 오늘에 가장 가까운 것
+fn name_day(name: &str, today: NaiveDate) -> Option<NaiveDate> {
+    static R: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\(\s*(\d{1,2})\.\s*(\d{1,2})\.").unwrap());
+    let c = R.captures(name)?;
+    (-1..=1)
+        .filter_map(|k| NaiveDate::from_ymd_opt(today.year() + k, num(&c[1]), num(&c[2])))
+        .min_by_key(|d| (*d - today).num_days().abs())
+}
+
+/// 문서에서 기간을 못 읽었을 때 — 보고일(파일 이름) 앞 하루로 날짜 칸을 채우고, 그렇게 했다고 알린다
+fn by_day(f: &mut Fire, end: NaiveDate) {
+    f.start = end.pred_opt();
+    f.end = Some(end);
+    for it in &mut f.items {
+        it.date = day_of(f.start, f.end, &it.time);
+    }
+    f.warn.retain(|w| !w.starts_with(NO_PERIOD));
+    f.warn.push(format!(
+        "{NO_PERIOD}해 파일 이름의 날짜({}. {}.)로 넣었습니다 — 날짜 칸을 확인하세요",
+        end.month(),
+        end.day()
+    ));
+}
+
+const NO_PERIOD: &str = "소방 문서에서 보고 기간(【… 06:00 ~ … 06:00】)을 찾지 못";
 
 fn num(s: &str) -> u32 {
     s.replace(',', "").parse().unwrap_or(0)
@@ -111,8 +144,11 @@ fn tidy(s: &str) -> String {
     out.join(" ")
 }
 
-static PERIOD: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})\.[^~]*~\s*(\d{1,2})\.\s*(\d{1,2})\.").unwrap()
+static PERIOD: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})\.").unwrap());
+/// 기간 끝 날 — 해가 바뀌는 날은 '~ 2027. 1. 1.(금)' 처럼 연도가 붙어 온다(2027-01-01 날짜 · 꼭지가 다 빠졌다). 평소에는 연도가 없다
+static PERIOD_END: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"[~∼～]\s*(?:['‘’]?\d{2,4}\.\s*)?(\d{1,2})\.\s*(\d{1,2})\.").unwrap()
 });
 static HEAD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -233,9 +269,16 @@ pub fn parse(lines: &[String]) -> Fire {
             && let Some(c) = PERIOD.captures(s)
         {
             let y: i32 = c[1].parse().unwrap_or(2000);
-            let (m1, d1, m2, d2) = (num(&c[2]), num(&c[3]), num(&c[4]), num(&c[5]));
+            let (m1, d1) = (num(&c[2]), num(&c[3]));
             f.start = NaiveDate::from_ymd_opt(y, m1, d1);
-            f.end = NaiveDate::from_ymd_opt(if m2 < m1 { y + 1 } else { y }, m2, d2);
+            f.end = PERIOD_END
+                .captures(s)
+                .and_then(|e| {
+                    let (m2, d2) = (num(&e[1]), num(&e[2]));
+                    NaiveDate::from_ymd_opt(if m2 < m1 { y + 1 } else { y }, m2, d2)
+                })
+                // 끝 날을 못 읽어도 시작 날이 있으면 그다음 날 — 보고는 늘 하루치(06시 ~ 이튿날 06시)
+                .or_else(|| f.start.and_then(|d| d.succ_opt()));
             continue;
         }
         if s.replace(' ', "").starts_with("국내주요") {
@@ -339,7 +382,8 @@ pub fn parse(lines: &[String]) -> Fire {
         ));
     }
     if f.start.is_none() && seen.iter().any(|s| *s) {
-        f.warn.push("소방 문서에서 보고 기간(【… 06:00 ~ … 06:00】)을 찾지 못했습니다 — 날짜 칸을 확인하세요".into());
+        f.warn
+            .push(format!("{NO_PERIOD}했습니다 — 날짜 칸을 확인하세요"));
     }
     f
 }
@@ -805,7 +849,8 @@ pub fn fill(doc: &mut jaenan_hwp::Doc, p: &Page1) -> Result<(), String> {
             )?;
         }
         doc.set_cell_para(&t, n, 1, 1, &[(r.time.clone(), time_id)])?;
-        let boxed = if r.date.is_empty() {
+        // '특이사항 없음' 줄만 꼭지가 없다 — 날짜를 못 읽은 줄도 꼭지는 넣는다
+        let boxed = if p.rows.is_empty() {
             String::new()
         } else {
             BOX.to_string()
@@ -1157,6 +1202,55 @@ mod tests {
         );
         assert_eq!(f.start, NaiveDate::from_ymd_opt(2026, 12, 10));
         assert_eq!(f.end, NaiveDate::from_ymd_opt(2026, 12, 11));
+    }
+
+    /// 해가 바뀌는 날 — 끝 날에 연도가 붙어도, 안 붙어도, 못 읽어도 날짜가 나온다(2027-01-01)
+    #[test]
+    fn 해가_바뀌는_날의_기간() {
+        for p in [
+            "【2026. 12. 31.(목) 06:00 ~ 1. 1.(금) 06:00】",
+            "【2026. 12. 31.(목) 06:00 ~ 2027. 1. 1.(금) 06:00】",
+            "【2026. 12. 31.(목) 06:00 ~ ’27. 1. 1.(금) 06:00】",
+            "【2026. 12. 31.(목) 06:00 ∼ 익일 06:00】",
+        ] {
+            let l: Vec<String> = sample()
+                .into_iter()
+                .map(|s| if s.contains('【') { p.into() } else { s })
+                .collect();
+            let f = parse(&l);
+            assert_eq!(f.start, NaiveDate::from_ymd_opt(2026, 12, 31), "{p}");
+            assert_eq!(f.end, NaiveDate::from_ymd_opt(2027, 1, 1), "{p}");
+            assert_eq!(f.items[0].row().date, "12.\u{2007}31.(목)");
+            assert_eq!(f.items[1].row().date, "1.\u{2007}\u{2007}1.(금)");
+            assert!(f.warn.is_empty(), "{:?}", f.warn);
+        }
+    }
+
+    /// 기간 줄을 아예 못 읽으면 파일 이름의 보고일로 — 해는 오늘에 가까운 쪽
+    #[test]
+    fn 기간을_못_읽으면_파일_이름의_날짜로() {
+        let d = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap();
+        let n = "소방활동 일일상황보고(1. 1. 금. 06시 기준).hwpx";
+        assert_eq!(name_day(n, d(2027, 1, 1)), Some(d(2027, 1, 1)));
+        assert_eq!(name_day(n, d(2026, 12, 31)), Some(d(2027, 1, 1)));
+        let n = "fire__소방활동 일일상황보고(12. 31. 목. 06시 기준).hwpx";
+        assert_eq!(name_day(n, d(2027, 1, 1)), Some(d(2026, 12, 31)));
+        assert_eq!(name_day("소방.hwpx", d(2027, 1, 1)), None);
+        let l: Vec<String> = sample().into_iter().filter(|s| !s.contains('【')).collect();
+        let mut f = parse(&l);
+        assert!(
+            f.items[0].date.is_none() && f.warn.len() == 1,
+            "{:?}",
+            f.warn
+        );
+        by_day(&mut f, d(2027, 1, 1));
+        assert_eq!(f.items[0].row().date, "12.\u{2007}31.(목)");
+        assert_eq!(f.items[1].row().date, "1.\u{2007}\u{2007}1.(금)");
+        assert!(
+            f.warn.len() == 1 && f.warn[0].contains("파일 이름"),
+            "{:?}",
+            f.warn
+        );
     }
 
     #[test]
